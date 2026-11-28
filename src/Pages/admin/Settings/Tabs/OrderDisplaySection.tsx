@@ -329,34 +329,44 @@ export default function OrderDisplaySection({
                            Order List — Default Statuses
                         </Typography>
                         <CustomAutocomplete
-                           multiple
-                           arrow
                            size="small"
                            options={statusOptions}
                            getOptionLabel={(o: any) => o.label}
                            isOptionEqualToValue={(a: any, b: any) => a.value === b.value}
-                           value={statusOptions.filter((o) =>
-                              defaultStatuses.includes(o.value),
-                           )}
+                           value={
+                              statusOptions.find(
+                                 (o) => o.value === defaultStatuses[0],
+                              ) ?? null
+                           }
                            onChange={(next: any) =>
-                              // CustomAutocomplete calls onChange
-                              // value-first (see the note in
-                              // OrderCreateDefaultsSection). Only
-                              // known status values are written.
+                              // Single select (RP-7): the stored
+                              // value stays the same key and shape —
+                              // an array with at most one status —
+                              // so the resolver and the Order page's
+                              // one-shot default-filter effect keep
+                              // working unchanged. Value-first
+                              // onChange (see OrderCreateDefaults-
+                              // Section); no arrow prop, so the
+                              // field is clearable (empty = show
+                              // all). Only a picked option object
+                              // with a known status value is
+                              // written — typed freeSolo text is
+                              // ignored, never stored.
                               onConfigChange(
                                  ORDER_LIST_DEFAULT_STATUSES_KEY,
-                                 (next || [])
-                                    .map((o: any) => o.value)
-                                    .filter((v: any) =>
-                                       ALL_STATUS_VALUES.includes(v),
-                                    ),
+                                 next &&
+                                    typeof next === "object" &&
+                                    ALL_STATUS_VALUES.includes(next.value)
+                                    ? [next.value]
+                                    : [],
                               )
                            }
-                           placeholder="All statuses"
+                           placeholder="Select default status"
                         />
                         <Typography variant="caption" color="text.secondary">
-                           The order list opens filtered to these
-                           statuses. Leave empty to show all statuses.
+                           The Order page opens with this status
+                           selected as its filter. Leave empty to
+                           show all orders.
                         </Typography>
                      </Stack>
                   </Grid>

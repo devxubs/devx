@@ -78,6 +78,23 @@ export const settingsDesignSx = (theme: Theme) => ({
       paddingTop: "8px !important",
       paddingBottom: "8px !important",
    },
+   // Number inputs: no browser spinner arrows anywhere in
+   // Settings (Chromium/WebKit pseudo-elements + the Firefox
+   // appearance). type="number", keyboard entry and min/max/
+   // step behavior are untouched — this only hides the step
+   // buttons. Living in this layer, every current and future
+   // Settings number field inherits it.
+   "& input[type='number']": {
+      MozAppearance: "textfield",
+   },
+   "& input[type='number']::-webkit-outer-spin-button": {
+      WebkitAppearance: "none",
+      margin: 0,
+   },
+   "& input[type='number']::-webkit-inner-spin-button": {
+      WebkitAppearance: "none",
+      margin: 0,
+   },
    // Floating labels: one size and weight everywhere, muted
    // until the field is focused.
    "& .MuiInputLabel-outlined": {

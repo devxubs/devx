@@ -51,6 +51,44 @@ interface PaymentMethodsSectionProps {
  * inside a name behaves normally; switches, moves, remove and
  * the add form write through immediately.
  */
+// Modal layout (RP-7 redesign, same pattern as the Order
+// Display modals): the surface is a flex column capped to the
+// viewport, so the CustomModal title row and the footer stay
+// fixed while only the methods list scrolls.
+const MODAL_SURFACE_SX = {
+   maxHeight: "calc(100vh - 48px)",
+   display: "flex",
+   flexDirection: "column",
+   overflow: "hidden",
+} as const;
+
+const MODAL_SCROLL_SX = {
+   flex: 1,
+   minHeight: 0,
+   overflowY: "auto",
+   overflowX: "hidden",
+   pr: 0.5,
+   scrollbarWidth: "thin",
+   scrollbarColor: "rgba(128, 128, 128, 0.45) transparent",
+   "&::-webkit-scrollbar": { width: 6 },
+   "&::-webkit-scrollbar-thumb": {
+      backgroundColor: "rgba(128, 128, 128, 0.35)",
+      borderRadius: 3,
+   },
+} as const;
+
+// One payment method card: subtle border, comfortable padding,
+// gentle hover — rows stay visually separated without shadows.
+const METHOD_ROW_SX = {
+   px: 1.5,
+   py: 1.25,
+   border: 1,
+   borderColor: "divider",
+   borderRadius: "8px",
+   transition: "background-color 0.15s ease",
+   "&:hover": { bgcolor: "action.hover" },
+} as const;
+
 export default function PaymentMethodsSection({
    values,
    onChange,
@@ -215,154 +253,181 @@ export default function PaymentMethodsSection({
             open={editOpen}
             onClose={cancelEdit}
             title="Payment Methods"
-            size="lg"
+            size="md"
             closeIcon
+            sx={MODAL_SURFACE_SX}
          >
-            <Stack spacing={2} sx={{ mt: 1 }}>
+            <Stack spacing={2} sx={{ flex: 1, minHeight: 0, mt: 0.5 }}>
                <Typography variant="body2" color="text.secondary">
                   Renaming, deactivating or removing a method never changes
                   past payments — they keep the name they were recorded
                   with.
                </Typography>
 
-               <Stack spacing={1.25}>
-                  {methods.map((method, index) => (
-                     <Stack
-                        key={`${method.name}-${index}`}
-                        direction="row"
-                        alignItems="center"
-                        spacing={1.5}
-                        flexWrap="wrap"
-                        useFlexGap
-                     >
-                        <Typography
-                           variant="body2"
-                           color="text.secondary"
-                           sx={{ width: 22, textAlign: "right" }}
-                        >
-                           {index + 1}.
-                        </Typography>
-                        <TextField
-                           size="small"
-                           placeholder="Method name"
-                           value={draftNames[index] ?? method.name}
-                           onChange={(e) =>
-                              setDraftNames((d) => ({ ...d, [index]: e.target.value }))
-                           }
-                           onBlur={() => {
-                              const name = (draftNames[index] ?? method.name).trim();
-                              setDraftNames((d) => {
-                                 const copy = { ...d };
-                                 delete copy[index];
-                                 return copy;
-                              });
-                              if (name && name !== method.name) {
-                                 patchRow(index, { name });
-                              }
-                           }}
-                           sx={{ width: 190 }}
-                        />
-                        <TextField
-                           size="small"
-                           placeholder="Description (optional)"
-                           value={draftDescriptions[index] ?? method.description ?? ""}
-                           onChange={(e) =>
-                              setDraftDescriptions((d) => ({
-                                 ...d,
-                                 [index]: e.target.value,
-                              }))
-                           }
-                           onBlur={() => {
-                              const description = (
-                                 draftDescriptions[index] ??
-                                 method.description ??
-                                 ""
-                              ).trim();
-                              setDraftDescriptions((d) => {
-                                 const copy = { ...d };
-                                 delete copy[index];
-                                 return copy;
-                              });
-                              if (description !== (method.description ?? "")) {
-                                 patchRow(index, {
-                                    description: description || undefined,
-                                 });
-                              }
-                           }}
-                           sx={{ flex: 1, minWidth: 160 }}
-                        />
-                        <Stack direction="row" alignItems="center" spacing={0.5}>
-                           <Typography variant="caption" color="text.secondary">
-                              Active
-                           </Typography>
-                           <Switch
-                              size="small"
-                              checked={method.active}
-                              onChange={(e) => patchRow(index, { active: e.target.checked })}
-                           />
-                        </Stack>
-                        {/* RP-7 (X1): per-method TxID flag. The switch
-                            shows the EFFECTIVE value (explicit flag,
-                            or the legacy bKash/Nagad/Rocket fallback);
-                            toggling stores the explicit flag. */}
-                        <Stack direction="row" alignItems="center" spacing={0.5}>
-                           <Typography variant="caption" color="text.secondary">
-                              TxID
-                           </Typography>
-                           <Switch
-                              size="small"
-                              checked={paymentMethodRequiresTxId(
-                                 { [PAYMENT_METHODS_KEY]: methods },
-                                 method.name,
-                              )}
-                              onChange={(e) =>
-                                 patchRow(index, {
-                                    requiresTransactionId: e.target.checked,
-                                 })
-                              }
-                           />
-                        </Stack>
-                        <Stack direction="row">
-                           <Tooltip title="Move up">
-                              <span>
-                                 <IconButton
-                                    size="small"
-                                    disabled={index === 0}
-                                    onClick={() => move(index, -1)}
-                                 >
-                                    <Icon icon="solar:alt-arrow-up-bold-duotone" size="small" />
-                                 </IconButton>
-                              </span>
-                           </Tooltip>
-                           <Tooltip title="Move down">
-                              <span>
-                                 <IconButton
-                                    size="small"
-                                    disabled={index === methods.length - 1}
-                                    onClick={() => move(index, 1)}
-                                 >
-                                    <Icon icon="solar:alt-arrow-down-bold-duotone" size="small" />
-                                 </IconButton>
-                              </span>
-                           </Tooltip>
-                           <Tooltip title="Remove method">
-                              <span>
-                                 <IconButton
-                                    size="small"
-                                    color="error"
-                                    onClick={() => removeRow(index)}
-                                    aria-label={`Remove ${method.name}`}
-                                 >
-                                    <Icon icon="solar:trash-bin-trash-bold-duotone" size="small" />
-                                 </IconButton>
-                              </span>
-                           </Tooltip>
-                        </Stack>
-                     </Stack>
-                  ))}
-               </Stack>
+               {/* Scrollable methods list — only this region
+                   scrolls; the title, Add row and footer stay
+                   fixed. */}
+               <Box sx={MODAL_SCROLL_SX}>
+                  <Stack spacing={1}>
+                     {methods.map((method, index) => (
+                        <Stack key={`${method.name}-${index}`} spacing={1} sx={METHOD_ROW_SX}>
+                           {/* Line 1: position, name, row actions. */}
+                           <Stack direction="row" alignItems="center" spacing={1.5}>
+                              <Typography
+                                 variant="body2"
+                                 color="text.secondary"
+                                 sx={{ width: 22, textAlign: "right", flexShrink: 0 }}
+                              >
+                                 {index + 1}.
+                              </Typography>
+                              <TextField
+                                 size="small"
+                                 placeholder="Method name"
+                                 value={draftNames[index] ?? method.name}
+                                 onChange={(e) =>
+                                    setDraftNames((d) => ({ ...d, [index]: e.target.value }))
+                                 }
+                                 onBlur={() => {
+                                    const name = (draftNames[index] ?? method.name).trim();
+                                    setDraftNames((d) => {
+                                       const copy = { ...d };
+                                       delete copy[index];
+                                       return copy;
+                                    });
+                                    if (name && name !== method.name) {
+                                       patchRow(index, { name });
+                                    }
+                                 }}
+                                 sx={{ flex: 1, minWidth: 140 }}
+                              />
+                              <Stack direction="row" sx={{ flexShrink: 0 }}>
+                                 <Tooltip title="Move up">
+                                    <span>
+                                       <IconButton
+                                          size="small"
+                                          disabled={index === 0}
+                                          onClick={() => move(index, -1)}
+                                          aria-label="Move up"
+                                       >
+                                          <Icon icon="solar:alt-arrow-up-bold-duotone" size="16px" />
+                                       </IconButton>
+                                    </span>
+                                 </Tooltip>
+                                 <Tooltip title="Move down">
+                                    <span>
+                                       <IconButton
+                                          size="small"
+                                          disabled={index === methods.length - 1}
+                                          onClick={() => move(index, 1)}
+                                          aria-label="Move down"
+                                       >
+                                          <Icon icon="solar:alt-arrow-down-bold-duotone" size="16px" />
+                                       </IconButton>
+                                    </span>
+                                 </Tooltip>
+                                 <Tooltip title="Remove method">
+                                    <span>
+                                       <IconButton
+                                          size="small"
+                                          color="error"
+                                          onClick={() => removeRow(index)}
+                                          aria-label={`Remove ${method.name}`}
+                                       >
+                                          <Icon icon="solar:trash-bin-trash-bold-duotone" size="16px" />
+                                       </IconButton>
+                                    </span>
+                                 </Tooltip>
+                              </Stack>
+                           </Stack>
 
-               <Stack direction="row" spacing={1.5} alignItems="center">
+                           {/* Line 2: description + the two switches
+                               in fixed-width slots, so the switch
+                               columns align across every row. */}
+                           <Stack
+                              direction="row"
+                              alignItems="center"
+                              spacing={1.5}
+                              flexWrap="wrap"
+                              useFlexGap
+                              sx={{ pl: "38px" }}
+                           >
+                              <TextField
+                                 size="small"
+                                 placeholder="Description (optional)"
+                                 value={draftDescriptions[index] ?? method.description ?? ""}
+                                 onChange={(e) =>
+                                    setDraftDescriptions((d) => ({
+                                       ...d,
+                                       [index]: e.target.value,
+                                    }))
+                                 }
+                                 onBlur={() => {
+                                    const description = (
+                                       draftDescriptions[index] ??
+                                       method.description ??
+                                       ""
+                                    ).trim();
+                                    setDraftDescriptions((d) => {
+                                       const copy = { ...d };
+                                       delete copy[index];
+                                       return copy;
+                                    });
+                                    if (description !== (method.description ?? "")) {
+                                       patchRow(index, {
+                                          description: description || undefined,
+                                       });
+                                    }
+                                 }}
+                                 sx={{ flex: 1, minWidth: 160 }}
+                              />
+                              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 104, flexShrink: 0 }}>
+                                 <Typography variant="caption" color="text.secondary">
+                                    Active
+                                 </Typography>
+                                 <Switch
+                                    size="small"
+                                    checked={method.active}
+                                    onChange={(e) => patchRow(index, { active: e.target.checked })}
+                                 />
+                              </Stack>
+                              {/* RP-7 (X1): per-method TxID flag. The
+                                  switch shows the EFFECTIVE value
+                                  (explicit flag, or the legacy
+                                  bKash/Nagad/Rocket fallback);
+                                  toggling stores the explicit flag. */}
+                              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 84, flexShrink: 0 }}>
+                                 <Typography variant="caption" color="text.secondary">
+                                    TxID
+                                 </Typography>
+                                 <Switch
+                                    size="small"
+                                    checked={paymentMethodRequiresTxId(
+                                       { [PAYMENT_METHODS_KEY]: methods },
+                                       method.name,
+                                    )}
+                                    onChange={(e) =>
+                                       patchRow(index, {
+                                          requiresTransactionId: e.target.checked,
+                                       })
+                                    }
+                                 />
+                              </Stack>
+                           </Stack>
+                        </Stack>
+                     ))}
+                  </Stack>
+               </Box>
+
+               {/* Add row — fixed under the list, always reachable
+                   without scrolling. */}
+               <Stack
+                  direction="row"
+                  spacing={1.5}
+                  alignItems="center"
+                  flexWrap="wrap"
+                  useFlexGap
+                  sx={{ pt: 2, borderTop: 1, borderColor: "divider" }}
+               >
                   <TextField
                      size="small"
                      placeholder="New method name"
@@ -375,7 +440,7 @@ export default function PaymentMethodsSection({
                      placeholder="Description (optional)"
                      value={newDescription}
                      onChange={(e) => setNewDescription(e.target.value)}
-                     sx={{ flex: 1 }}
+                     sx={{ flex: 1, minWidth: 160 }}
                   />
                   <Button
                      variant="outlined"
@@ -387,11 +452,12 @@ export default function PaymentMethodsSection({
                   </Button>
                </Stack>
 
+               {/* Footer — fixed. */}
                <Stack
                   direction="row"
                   justifyContent="flex-end"
                   spacing={1.5}
-                  sx={{ pt: 1 }}
+                  sx={{ pt: 2, borderTop: 1, borderColor: "divider" }}
                >
                   <Button
                      variant="outlined"

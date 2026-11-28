@@ -523,6 +523,11 @@ const OrderTable = () => {
    useEffect(() => {
       if (defaultStatusAppliedRef.current || settingsLoading) return;
       defaultStatusAppliedRef.current = true;
+      // Respect a status filter that is already set when the
+      // page opens (e.g. handed over through the shared filter
+      // context from another page): the configured default is
+      // only an opening view when nothing else asked for one.
+      if ((filterQueryData.orderData as any)?.status) return;
       const defaults = resolveOrderListDefaultStatuses(settings?.customConfig);
       if (defaults.length === 0) return;
       if (defaults.length === 1) {
