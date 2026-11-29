@@ -21,6 +21,7 @@ import {
    isOrderStatusTransitionAllowed,
    ORDER_STATUSES,
 } from "@src/lib/orderStatus";
+import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
 import { resolveSubmittedCourierStatus } from "@src/lib/courierSubmission";
 
 // Bulk order actions (Phase 3B, roadmap 3.5).
@@ -510,11 +511,12 @@ export async function POST(request: NextRequest) {
                id: orderId,
                orderId: label,
                ok: false,
-               error:
-                  err instanceof InsufficientStockError ||
-                  err instanceof InvalidVariantError
-                     ? err.message
-                     : "Update failed",
+               error: isOrderStatusFkError(err)
+                  ? "Order status is not registered"
+                  : err instanceof InsufficientStockError ||
+                      err instanceof InvalidVariantError
+                    ? err.message
+                    : "Update failed",
             });
          }
       }

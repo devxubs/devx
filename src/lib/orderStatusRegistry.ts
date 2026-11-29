@@ -178,6 +178,38 @@ export function statusKeyFromLabel(label: unknown): string {
 }
 
 /**
+ * True when `err` is the database rejecting a write because
+ * Order.status points at a status key that is not registered
+ * in OrderStatusDef — i.e. Prisma's P2003 foreign-key error
+ * on the Order_status_fkey constraint (Push 3). This happens
+ * when a status is deleted/unregistered between the API's
+ * validation and the write. Callers map it to a client error
+ * (400 on assignment; the future status-management delete
+ * endpoint maps its own raced P2003 to 409 with a fresh usage
+ * count) instead of an unhandled 500.
+ *
+ * Deliberately duck-typed (no @prisma/client import) so this
+ * module stays client-safe, and deliberately narrow: P2003
+ * alone is not enough — orders carry many foreign keys
+ * (customer, employee, items…), so the constraint/field must
+ * actually mention "status" (constraint name
+ * "Order_status_fkey", field `status`).
+ */
+export function isOrderStatusFkError(err: unknown): boolean {
+   if (!err || typeof err !== "object") return false;
+   const e = err as {
+      code?: unknown;
+      meta?: { field_name?: unknown };
+      message?: unknown;
+   };
+   if (e.code !== "P2003") return false;
+   const haystack = [e.meta?.field_name, e.message]
+      .filter((v): v is string => typeof v === "string")
+      .join(" ");
+   return /status/i.test(haystack);
+}
+
+/**
  * The registration decision, as a pure function so it is
  * testable without a database: given the keys already present
  * in OrderStatusDef, return the system definitions that still

@@ -25,6 +25,7 @@ import {
    orderTxIdMethodErrorWithConfig,
 } from "@src/lib/payments";
 import { paymentMethodSelectionError } from "@src/lib/paymentMethods";
+import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
 import {
    normalizeOrderStatus,
    isOrderStatusTransitionAllowed,
@@ -1635,6 +1636,18 @@ export async function PUT(
          return NextResponse.json(
             { error: "Duplicate transaction ID", message: err.message },
             { status: 409 },
+         );
+      }
+      if (isOrderStatusFkError(err)) {
+         // Push 3: the status FK rejected the write — the
+         // status was deleted/unregistered after validation.
+         // A client error, not a server fault.
+         return NextResponse.json(
+            {
+               error: "Unknown order status",
+               message: "The order status is not registered.",
+            },
+            { status: 400 },
          );
       }
       // ORD-06 fix: do not leak raw internal error messages to clients.

@@ -380,6 +380,7 @@ model Order {
   orderId            String      @unique // Human-readable e.g. ORD_1
   invoiceNo          String      @unique // INV-6012
   status             String      @default("PENDING")
+  statusDef          OrderStatusDef @relation(fields: [status], references: [key], onDelete: Restrict, onUpdate: Restrict)
   orderNote          String?
   orderSource        String?
   paymentMethod      String?
@@ -486,6 +487,7 @@ model OrderStatusDef {
   isSystem  Boolean  @default(false)
   isActive  Boolean  @default(true)
   color     String?
+  orders    Order[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

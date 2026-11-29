@@ -32,6 +32,7 @@ import {
    VALID_ORDER_WHERE,
    type OrderStatusValue,
 } from "@src/lib/orderStatus";
+import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
 import {
    findOrderWithTxId,
    duplicateTxIdMessage,
@@ -1111,6 +1112,18 @@ export async function POST(request: NextRequest) {
          return NextResponse.json(
             { error: "Duplicate transaction ID", message: err.message },
             { status: 409 },
+         );
+      }
+      if (isOrderStatusFkError(err)) {
+         // Push 3: the status FK rejected the write — the
+         // status was deleted/unregistered after validation.
+         // A client error, not a server fault.
+         return NextResponse.json(
+            {
+               error: "Unknown order status",
+               message: "The order status is not registered.",
+            },
+            { status: 400 },
          );
       }
       return NextResponse.json(

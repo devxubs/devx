@@ -14,6 +14,7 @@ import {
    statusColorFor,
    statusKeyFromLabel,
    planSystemStatusRegistration,
+   isOrderStatusFkError,
    type OrderStatusDef,
 } from "@src/lib/orderStatusRegistry";
 
@@ -167,6 +168,57 @@ describe("idempotent registration planning (no database)", () => {
    it("never plans a key that already exists (no duplicates, no overwrites)", () => {
       const plan = planSystemStatusRegistration(["PENDING"]);
       expect(plan.some((d) => d.key === "PENDING")).toBe(false);
+   });
+});
+
+describe("isOrderStatusFkError (Push 3 FK failure detection)", () => {
+   it("matches a P2003 naming the status constraint", () => {
+      expect(
+         isOrderStatusFkError({
+            code: "P2003",
+            meta: { field_name: "Order_status_fkey" },
+         }),
+      ).toBe(true);
+      expect(
+         isOrderStatusFkError({
+            code: "P2003",
+            message:
+               "Foreign key constraint violated on the fields: (`status`)",
+         }),
+      ).toBe(true);
+      const err = new Error(
+         "Invalid invocation: Foreign key constraint violated on the fields: (`status`)",
+      ) as Error & { code?: string };
+      err.code = "P2003";
+      expect(isOrderStatusFkError(err)).toBe(true);
+   });
+
+   it("does NOT match P2003 from other foreign keys on an order", () => {
+      expect(
+         isOrderStatusFkError({
+            code: "P2003",
+            meta: { field_name: "Order_customerId_fkey" },
+            message:
+               "Foreign key constraint violated on the fields: (`customerId`)",
+         }),
+      ).toBe(false);
+      expect(
+         isOrderStatusFkError({
+            code: "P2003",
+            message:
+               "Foreign key constraint violated on the fields: (`productId`)",
+         }),
+      ).toBe(false);
+   });
+
+   it("does NOT match other errors, even ones mentioning status", () => {
+      expect(isOrderStatusFkError({ code: "P2002", message: "status" })).toBe(
+         false,
+      );
+      expect(isOrderStatusFkError(new Error("status exploded"))).toBe(false);
+      expect(isOrderStatusFkError(null)).toBe(false);
+      expect(isOrderStatusFkError("P2003")).toBe(false);
+      expect(isOrderStatusFkError({})).toBe(false);
    });
 });
 
