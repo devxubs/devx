@@ -164,18 +164,22 @@ export default function OrderDisplaySection({
    onConfigChange,
 }: OrderDisplaySectionProps) {
    const config = values?.customConfig;
-   const { orderStatusDefs: defs, refreshOrderStatusDefs } = useSettings();
+   const {
+      orderStatusDefs: defs,
+      refreshOrderStatusDefs,
+      settings,
+   } = useSettings();
+   // Mirrors the old autocomplete's behaviour inside the
+   // read-only fieldset: without the settings permission the
+   // display chips are not removable.
+   const canEdit = (settings as any)?.canUpdateSettings !== false;
    const { showSnackbar } = useSnackbar();
 
-   // These derivations are MEMOISED on (config, defs) — a
-   // hard requirement, not a nicety: the multiple-select
-   // Status Order field receives `value={statusOptions}`, and
-   // MUI Autocomplete clears its text input whenever the value
-   // array's identity changes. Rebuilding the options on every
-   // render (e.g. on each keystroke's pageInput state update)
-   // made MUI reset the input after every character, so typed
-   // text never stayed visible. Stable identities keep the
-   // typed text visible.
+   // These derivations are MEMOISED on (config, defs): the
+   // Default Statuses field and the modal autocompletes are
+   // fed these option objects, and MUI clears an autocomplete's
+   // text input whenever its value/options identities change —
+   // rebuilding them on every render would erase typed text.
    const statusOrder = useMemo(
       () => resolveOrderStatusOrder(config, defs),
       [config, defs],
@@ -217,7 +221,6 @@ export default function OrderDisplaySection({
    // ── Status management state ──────────────────────────────
    const [busyKey, setBusyKey] = useState<string | null>(null);
    const [createName, setCreateName] = useState("");
-   const [pageInput, setPageInput] = useState("");
    const createHighlightRef = useRef<any>(null);
    const [editingKey, setEditingKey] = useState<string | null>(null);
    const [renameDraft, setRenameDraft] = useState("");
@@ -326,6 +329,32 @@ export default function OrderDisplaySection({
       void createStatus(text);
    };
 
+   // Removing a chip on the page display writes the order
+   // without that status; the resolver appends it at the end —
+   // exactly what removing the chip from the old autocomplete
+   // selection did.
+   const removeStatusFromOrder = (status: string) =>
+      onConfigChange(
+         ORDER_STATUS_ORDER_KEY,
+         statusOrder.filter((s) => s !== status),
+      );
+
+   // Rename commit shared by Enter and blur. The settled ref
+   // guarantees at most one save per edit: Enter and Escape
+   // mark the edit settled, so the blur that follows them
+   // (focus leaving as the field unmounts or moves on) cannot
+   // save a second time — or resurrect an Escape-cancelled
+   // edit. An unchanged or empty draft just closes the editor.
+   const renameSettledRef = useRef(false);
+   const commitRename = (def: OrderStatusDef) => {
+      renameSettledRef.current = true;
+      setEditingKey(null);
+      const next = renameDraft.trim();
+      if (next && next !== def.label) {
+         void patchStatus(def, { label: next }, "Status renamed");
+      }
+   };
+
    const restoreSnapshot = (snap: Record<string, any> | null) => {
       if (!snap) return;
       for (const key of Object.keys(snap)) {
@@ -419,16 +448,17 @@ export default function OrderDisplaySection({
                   </Typography>
                </Box>
 
-               {/* Status order — a multiple-select autocomplete
-                   whose chips ARE the current order, with the
-                   Edit button beside it opening the dedicated
-                   reorder/manage modal. The order always covers
+               {/* Status order — a display-only chip list that
+                   mirrors the current order inside a container
+                   styled like the old autocomplete field (same
+                   border, radius and wrapping), with the Edit
+                   button beside it opening the dedicated
+                   reorder/manage modal. No input or dropdown
+                   lives here: creating and precise reordering
+                   happen in the modal. The order always covers
                    every status (the resolver appends any status
                    the saved order does not mention), so removing
-                   a chip moves that status to the end of the
-                   order. This field only selects and reorders
-                   existing statuses — custom statuses are created
-                   in the Edit modal. */}
+                   a chip moves that status to the end. */}
                <Stack spacing={0.75}>
                   <Stack direction="row" alignItems="center" spacing={0.5}>
                      <Typography
@@ -450,36 +480,36 @@ export default function OrderDisplaySection({
                      </Tooltip>
                   </Stack>
                   <Box
-                     sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}
+                     sx={{
+                        width: "100%",
+                        maxWidth: SETTINGS_FIELD_MAX_WIDTH,
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: 0.75,
+                        px: 1,
+                        py: 0.75,
+                        minHeight: 36,
+                        border: 1,
+                        borderColor: (theme: any) =>
+                           theme.palette.mode === "dark"
+                              ? "rgba(255,255,255,0.23)"
+                              : "rgba(0,0,0,0.23)",
+                        borderRadius: "8px",
+                     }}
                   >
-                        <CustomAutocomplete
-                           multiple
-                           arrow
+                     {statusOrder.map((status) => (
+                        <Chip
+                           key={status}
                            size="small"
-                           inputValue={pageInput}
-                           options={statusOptions}
-                           getOptionLabel={(o: any) => o.label}
-                           isOptionEqualToValue={(a: any, b: any) => a.value === b.value}
-                           value={statusOptions}
-                           onInputChange={(_e: any, v: string) =>
-                              setPageInput(v ?? "")
+                           label={labelOf(status)}
+                           onDelete={
+                              canEdit
+                                 ? () => removeStatusFromOrder(status)
+                                 : undefined
                            }
-                           onChange={(next: any) =>
-                              // Value-first (see the note in
-                              // OrderCreateDefaultsSection). The
-                              // selection's array order becomes
-                              // the saved status order.
-                              onConfigChange(
-                                 ORDER_STATUS_ORDER_KEY,
-                                 (next || [])
-                                    .map((o: any) => o.value)
-                                    .filter((v: any) =>
-                                       statusOrder.includes(v),
-                                    ),
-                              )
-                           }
-                           placeholder="Select statuses"
                         />
+                     ))}
                   </Box>
                   <Typography variant="caption" color="text.secondary">
                      Pickers and lists follow this order. Removing a
@@ -649,6 +679,7 @@ export default function OrderDisplaySection({
                   <Box sx={{ flex: 1 }}>
                      <Typography variant="caption">Status</Typography>
                   </Box>
+                  <Box sx={{ width: 28 }} />
                   <Typography variant="caption" sx={{ width: 72, textAlign: "center" }}>
                      Create
                   </Typography>
@@ -685,49 +716,94 @@ export default function OrderDisplaySection({
                                        onKeyDown={(e) => {
                                           if (e.key === "Enter" && def) {
                                              e.preventDefault();
-                                             setEditingKey(null);
-                                             void patchStatus(
-                                                def,
-                                                { label: renameDraft },
-                                                "Status renamed",
-                                             );
+                                             commitRename(def);
                                           }
                                           if (e.key === "Escape") {
+                                             // Settle first so the
+                                             // blur that follows
+                                             // cannot save the
+                                             // cancelled draft.
+                                             renameSettledRef.current = true;
                                              setEditingKey(null);
                                           }
+                                       }}
+                                       onBlur={() => {
+                                          if (!def) return;
+                                          if (renameSettledRef.current) {
+                                             renameSettledRef.current = false;
+                                             return;
+                                          }
+                                          commitRename(def);
                                        }}
                                        inputProps={{
                                           "aria-label": "Status name",
                                        }}
-                                       sx={{ flex: 1 }}
+                                       sx={{ width: 220, maxWidth: "100%" }}
                                     />
                                  ) : (
-                                    <Typography
-                                       variant="body2"
-                                       sx={{
-                                          flex: 1,
-                                          opacity: isActive ? 1 : 0.55,
-                                       }}
-                                    >
+                                    <>
                                        <Typography
-                                          component="span"
                                           variant="body2"
-                                          color="text.secondary"
+                                          sx={{
+                                             opacity: isActive ? 1 : 0.55,
+                                          }}
                                        >
-                                          {i + 1}.{" "}
+                                          <Typography
+                                             component="span"
+                                             variant="body2"
+                                             color="text.secondary"
+                                          >
+                                             {i + 1}.{" "}
+                                          </Typography>
+                                          {labelOf(status)}
+                                          <Typography
+                                             component="span"
+                                             variant="caption"
+                                             color="text.secondary"
+                                          >
+                                             {" "}
+                                             · {def?.isSystem ? "System" : "Custom"}
+                                             {!isActive ? " · Inactive" : ""}
+                                          </Typography>
                                        </Typography>
-                                       {labelOf(status)}
-                                       <Typography
-                                          component="span"
-                                          variant="caption"
-                                          color="text.secondary"
-                                       >
-                                          {" "}
-                                          · {def?.isSystem ? "System" : "Custom"}
-                                          {!isActive ? " · Inactive" : ""}
-                                       </Typography>
-                                    </Typography>
+                                       {isCustom && def && (
+                                          <Tooltip title="Rename status">
+                                             <span>
+                                                <IconButton
+                                                   size="small"
+                                                   aria-label={`Rename ${def.label}`}
+                                                   disabled={rowBusy}
+                                                   onClick={() => {
+                                                      renameSettledRef.current = false;
+                                                      setEditingKey(status);
+                                                      setRenameDraft(def.label);
+                                                   }}
+                                                >
+                                                   <Icon icon="solar:pen-2-bold-duotone" size="16px" />
+                                                </IconButton>
+                                             </span>
+                                          </Tooltip>
+                                       )}
+                                       <Box sx={{ flex: 1 }} />
+                                    </>
                                  )}
+                                 <Box sx={{ width: 28, textAlign: "center" }}>
+                                    {isCustom && def && (
+                                       <Tooltip title="Delete status">
+                                          <span>
+                                             <IconButton
+                                                size="small"
+                                                color="error"
+                                                aria-label={`Delete ${def.label}`}
+                                                disabled={rowBusy}
+                                                onClick={() => setDeleteTarget(def)}
+                                             >
+                                                <Icon icon="solar:trash-bin-trash-bold-duotone" size="16px" />
+                                             </IconButton>
+                                          </span>
+                                       </Tooltip>
+                                    )}
+                                 </Box>
                                  <Box sx={{ width: 72, textAlign: "center" }}>
                                     <Switch
                                        size="small"
@@ -765,8 +841,10 @@ export default function OrderDisplaySection({
                               </Stack>
 
                               {/* Custom-status management line:
-                                  palette color, Active toggle,
-                                  rename and delete. System
+                                  palette color and the Active
+                                  toggle. Rename sits beside the
+                                  name above and delete in the
+                                  row's control line. System
                                   statuses are protected and get
                                   no management controls. */}
                               {isCustom && def && (
@@ -782,7 +860,7 @@ export default function OrderDisplaySection({
                                        color={def.color ?? "default"}
                                        variant="outlined"
                                     />
-                                    <Box sx={{ width: 150 }}>
+                                    <Box sx={{ width: 120 }}>
                                        <CustomAutocomplete
                                           size="small"
                                           options={COLOR_OPTIONS}
@@ -830,34 +908,6 @@ export default function OrderDisplaySection({
                                           Active
                                        </Typography>
                                     </Stack>
-                                    <Tooltip title="Rename status">
-                                       <span>
-                                          <IconButton
-                                             size="small"
-                                             aria-label={`Rename ${def.label}`}
-                                             disabled={rowBusy}
-                                             onClick={() => {
-                                                setEditingKey(status);
-                                                setRenameDraft(def.label);
-                                             }}
-                                          >
-                                             <Icon icon="solar:pen-2-bold-duotone" size="16px" />
-                                          </IconButton>
-                                       </span>
-                                    </Tooltip>
-                                    <Tooltip title="Delete status">
-                                       <span>
-                                          <IconButton
-                                             size="small"
-                                             color="error"
-                                             aria-label={`Delete ${def.label}`}
-                                             disabled={rowBusy}
-                                             onClick={() => setDeleteTarget(def)}
-                                          >
-                                             <Icon icon="solar:trash-bin-trash-bold-duotone" size="16px" />
-                                          </IconButton>
-                                       </span>
-                                    </Tooltip>
                                  </Stack>
                               )}
                            </Stack>
