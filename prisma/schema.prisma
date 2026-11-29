@@ -468,6 +468,28 @@ enum OrderStatus {
   FAILED
 }
 
+/// Registry of every order status in this store (Custom Order
+/// Status, Phase A — foundation only). The 10 system statuses
+/// are registered by prisma/register-order-statuses.js and stay
+/// protected (isSystem = true); later phases may let admins add
+/// custom statuses. `key` is the immutable identifier that
+/// Order.status will reference once the enum is retired in a
+/// later phase — in Phase A the enum and Order.status are
+/// unchanged and nothing reads this table yet. Custom statuses
+/// are lifecycle-neutral: stock, completion, cancellation and
+/// revenue logic keys off the system keys in
+/// src/lib/orderStatus.ts only, never off registry rows.
+model OrderStatusDef {
+  key       String   @id
+  label     String
+  sortOrder Int      @default(0)
+  isSystem  Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  color     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model OrderItem {
   id        String   @id @default(cuid())
   orderId   String
