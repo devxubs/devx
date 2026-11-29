@@ -37,7 +37,6 @@ import {
    keyframes,
 } from "@mui/material";
 import AnimatedAvatar from "@src/components/AnimateAvatar";
-import CustomBox from "@src/components/CustomBox";
 import Icon from "@src/components/Icon";
 
 // Opening: fade in while rising slightly and scaling up from
@@ -152,11 +151,21 @@ export default function SidebarAccount({
                   animation: `${popState === "closing" ? popupOut : popupIn} ${popState === "closing" ? CLOSE_MS : 170}ms ease-out both`,
                }}
             >
-               <CustomBox
+               {/* Solid surface, NOT the shared CustomBox:
+                   CustomBox forces a translucent glass style
+                   (alpha 0.9 background + 20px backdrop blur,
+                   applied after consumer sx so it cannot be
+                   overridden), which made this popup look
+                   transparent over page content. The popup uses
+                   the theme's opaque paper surface with the
+                   same shadow CustomBox carried. */}
+               <Box
                   sx={{
                      width: 264,
                      borderRadius: 1,
                      py: 1,
+                     bgcolor: "background.paper",
+                     boxShadow: (theme) => theme.shadows[8],
                   }}
                >
                   {/* Profile identity */}
@@ -218,7 +227,7 @@ export default function SidebarAccount({
                         <Typography variant="body2">Log out</Typography>
                      </ButtonBase>
                   </Stack>
-               </CustomBox>
+               </Box>
             </Box>
          </ClickAwayListener>
       </Popper>

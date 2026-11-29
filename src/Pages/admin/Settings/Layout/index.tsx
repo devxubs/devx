@@ -538,9 +538,9 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                   setDiscardOpen(false);
                }}
                type="warning"
-               title="Discard unsaved changes? Your edits will be replaced with the last saved values."
+               title="Cancel unsaved changes? Your edits will be replaced with the last saved values."
                onConfirm={confirmDiscard}
-               confirmText="Discard changes"
+               confirmText="Cancel changes"
                cancelText="Keep editing"
             />
          </Stack>

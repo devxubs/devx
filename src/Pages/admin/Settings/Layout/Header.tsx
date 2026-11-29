@@ -21,8 +21,9 @@ interface HeaderProps {
    onSave: () => void;
    // Cleanup Phase 1: the header is now the SINGLE save location
    // (the fixed bottom bar was removed) — it also carries the
-   // Discard action and the unsaved-changes indicator that used
-   // to live in that bar. RP-4 dirty tracking itself is unchanged.
+   // Cancel (discard) action that used to live in that bar.
+   // RP-4 dirty tracking itself is unchanged; the header shows
+   // no unsaved-changes indicator (owner request, 2026-11-30).
    onDiscard?: () => void;
    isSaving?: boolean;
    // RP-3 (U3): hide the Save action for read-only roles.
@@ -91,15 +92,6 @@ const Header = ({
                alignItems="center"
                sx={{ flexShrink: 0 }}
             >
-               {isDirty && (
-                  <Chip
-                     label="Unsaved changes"
-                     size="small"
-                     color="warning"
-                     variant="outlined"
-                     sx={{ display: { xs: "none", sm: "inline-flex" } }}
-                  />
-               )}
                <Button
                   variant="outlined"
                   color="inherit"
@@ -108,7 +100,7 @@ const Header = ({
                   disabled={isSaving || !isDirty}
                   sx={{ whiteSpace: "nowrap" }}
                >
-                  Discard
+                  Cancel
                </Button>
                <Button
                   variant="contained"
@@ -134,7 +126,7 @@ const Header = ({
             <Chip label="Read-only" size="small" variant="outlined" />
          )}
          {/* The full-screen Settings modal has no Close (X) in
-             this header — Discard / Save Changes sit at the far
+             this header — Cancel / Save Changes sit at the far
              right. The modal still closes with Escape, routed
              through the layout's registered close handler, so
              the dirty-state discard confirmation still applies. */}

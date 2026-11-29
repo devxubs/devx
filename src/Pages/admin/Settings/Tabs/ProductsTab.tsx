@@ -8,7 +8,6 @@ import {
    Box,
    FormControlLabel,
    Switch,
-   MenuItem,
 } from "@mui/material";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import SettingsField from "./SettingsField";
@@ -123,19 +122,24 @@ export default function ProductsTab({ values, onChange, onConfigChange }: Produc
                label="Decrease Stock On"
                helper="Stock is deducted when an order reaches this status."
             >
-               <TextField
-                  select
-                  fullWidth
+               <CustomAutocomplete
+                  placeholder="Select status..."
+                  arrow
                   size="small"
-                  value={decreaseStockOn}
-                  onChange={(e) => onConfigChange("decreaseStockOn", e.target.value)}
-               >
-                  {DECREASE_STOCK_ON_OPTIONS.map((o) => (
-                     <MenuItem key={o.value} value={o.value}>
-                        {o.label}
-                     </MenuItem>
-                  ))}
-               </TextField>
+                  options={DECREASE_STOCK_ON_OPTIONS}
+                  value={
+                     DECREASE_STOCK_ON_OPTIONS.find(
+                        (o) => o.value === decreaseStockOn,
+                     ) ?? null
+                  }
+                  onChange={(val: any) => {
+                     if (val) onConfigChange("decreaseStockOn", val.value);
+                  }}
+                  getOptionLabel={(option: any) => option?.label || ""}
+                  isOptionEqualToValue={(option: any, value: any) =>
+                     option?.value === value?.value
+                  }
+               />
             </SettingsField>
 
             <FormControlLabel
