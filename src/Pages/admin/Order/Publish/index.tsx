@@ -44,6 +44,7 @@ import {
    resolveOrderCreateDefaultStatus,
    resolveOrderCreateDefaults,
 } from "@src/lib/orderStatusDisplay";
+import { statusLabelFor } from "@src/lib/orderStatusRegistry";
 import { resolveDefaultPaymentMethod } from "@src/lib/paymentMethods";
 
 const toTitleStatus = (s?: string | null) =>
@@ -55,7 +56,7 @@ const Publish = () => {
    const router = useRouter();
    const params = useSearchParams();
    const editId = params?.get("id");
-   const { settings, loading: settingsLoading } = useSettings();
+   const { settings, loading: settingsLoading, orderStatusDefs } = useSettings();
    const currencySymbol = settings.currencySymbol || "৳";
 
    const oc = useOrderCreate();
@@ -99,14 +100,14 @@ const Publish = () => {
          return;
       createDefaultsApplied.current = true;
 
-      const defaults = resolveOrderCreateDefaults(settings?.customConfig);
-      const statusValue = resolveOrderCreateDefaultStatus(settings?.customConfig);
+      const defaults = resolveOrderCreateDefaults(settings?.customConfig, orderStatusDefs);
+      const statusValue = resolveOrderCreateDefaultStatus(settings?.customConfig, orderStatusDefs);
       const patchData: Record<string, string> = {};
       if (defaults.source && orderSources.includes(defaults.source)) {
          patchData.orderSource = defaults.source;
       }
       if (statusValue) {
-         patchData.status = ORDER_STATUS_LABELS[statusValue];
+         patchData.status = statusLabelFor(statusValue, orderStatusDefs);
       }
       if (Object.keys(patchData).length > 0) patch(patchData);
 

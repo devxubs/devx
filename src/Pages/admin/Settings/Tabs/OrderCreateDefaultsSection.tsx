@@ -7,6 +7,7 @@ import {
    Typography,
 } from "@mui/material";
 import CustomAutocomplete from "@src/components/Autocomplete";
+import { useSettings } from "@src/lib/settingsContext";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
 import { orderSources } from "@src/Pages/admin/Order/data";
 import {
@@ -53,7 +54,8 @@ export default function OrderCreateDefaultsSection({
    onConfigChange,
 }: OrderCreateDefaultsSectionProps) {
    const config = values?.customConfig;
-   const defaults = resolveOrderCreateDefaults(config);
+   const { orderStatusDefs } = useSettings();
+   const defaults = resolveOrderCreateDefaults(config, orderStatusDefs);
 
    // ── Default product (server-searched, like Order Create) ──
    const [productOptions, setProductOptions] = useState<ProductOption[]>([]);
@@ -108,7 +110,7 @@ export default function OrderCreateDefaultsSection({
    const selectedProduct =
       productOptions.find((p) => p.id === defaults.productId) || null;
 
-   const statusOptions = statusOptionsFor("create", config);
+   const statusOptions = statusOptionsFor("create", config, orderStatusDefs);
    const selectedStatus =
       statusOptions.find((o) => o.value === defaults.status) || null;
 

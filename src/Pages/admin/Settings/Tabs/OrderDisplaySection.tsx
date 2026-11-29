@@ -4,21 +4,25 @@ import React, { useRef, useState } from "react";
 import {
    Box,
    Button,
+   Chip,
    Grid,
    IconButton,
    Stack,
    Switch,
+   TextField,
    Tooltip,
    Typography,
 } from "@mui/material";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
+import AlertDialog from "@src/components/AlertDialog";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
 import Icon from "@src/components/Icon";
+import { useSettings } from "@src/lib/settingsContext";
+import { useSnackbar } from "@src/lib/snackbarContext";
 import {
    ORDER_LIST_DEFAULT_STATUSES_KEY,
    ORDER_STATUS_HIDDEN_KEY,
-   ORDER_STATUS_LABELS,
    ORDER_STATUS_ORDER_KEY,
    ORDER_TABLE_COLUMNS_KEY,
    ORDER_TABLE_CONFIGURABLE_FIELDS,
@@ -27,7 +31,13 @@ import {
    resolveOrderStatusOrder,
    resolveOrderTableColumns,
 } from "@src/lib/orderStatusDisplay";
-import type { OrderStatusValue } from "@src/lib/orderStatus";
+import {
+   STATUS_COLOR_PALETTE,
+   statusKeyFromLabel,
+   statusLabelFor,
+   type OrderStatusDef,
+   type StatusColor,
+} from "@src/lib/orderStatusRegistry";
 
 interface OrderDisplaySectionProps {
    values: any;
@@ -35,7 +45,12 @@ interface OrderDisplaySectionProps {
 }
 
 const ALL_COLUMN_FIELDS = ORDER_TABLE_CONFIGURABLE_FIELDS.map((f) => f.field);
-const ALL_STATUS_VALUES = Object.keys(ORDER_STATUS_LABELS) as OrderStatusValue[];
+
+const COLOR_OPTIONS: Array<{ value: StatusColor; label: string }> =
+   STATUS_COLOR_PALETTE.map((c) => ({
+      value: c,
+      label: c.charAt(0).toUpperCase() + c.slice(1),
+   }));
 
 function move<T>(list: T[], index: number, delta: number): T[] {
    const next = [...list];
@@ -127,51 +142,162 @@ const MODAL_ROW_SX = {
 } as const;
 
 /**
- * Phase 2 — Order Display & Sorting settings (rendered inside
- * the Sales & POS tab). Everything writes through the tab's
- * onConfigChange into customConfig and persists via the shared
- * settings Save flow; nothing here saves on its own. Reordering
- * uses move buttons — the project ships no drag-and-drop library,
- * and the ordering model (a single saved array) is identical
- * either way.
+ * Order Display & Sorting settings (Sales & POS tab), including
+ * Custom Order Status management.
  *
- * Structure (after the Cleanup Phase 1 preview/modal split, the
- * Status Order modal split, the RP-7 C6 refinement, and the
- * RP-7 status-autocomplete redesign):
- * - The status order is shown on the page as a multiple-select
- *   autocomplete (chips in order) with an adjacent Edit button;
- *   the dedicated Status Order & Visibility modal remains the
- *   precise reorder tool (move buttons + Create/Filters
- *   visibility).
- * - "Order List — Default Statuses" is edited DIRECTLY on the
- *   page (label above the field, helper text below), no modal.
- * - Order List — Columns has its own modal (column order +
- *   visibility only), opened from its preview line's Edit.
- * - Statuses themselves are the Prisma OrderStatus enum — they
- *   cannot be created, renamed or deleted at runtime (see
- *   orderStatusDisplay.ts), so the autocomplete offers exactly
- *   the enum values and is NOT freeSolo.
- * Each modal snapshots ONLY its own config keys when it opens,
- * so cancelling one can never discard the other's edits;
- * "Done" keeps the edits in the form for the shared Settings
- * Save, exactly as the original single modal behaved.
+ * Two kinds of state live here, deliberately separate:
+ *  - DISPLAY config (status order, Create/Filters visibility,
+ *    list default, table columns) writes through onConfigChange
+ *    into customConfig and persists via the shared Settings
+ *    Save flow; each modal snapshots only its own config keys.
+ *  - STATUS DEFINITIONS (the registry) are managed through the
+ *    /api/settings/order-statuses endpoints, effective
+ *    immediately (create on Enter, rename, palette color,
+ *    Active/Inactive, delete, reorder-on-Done) and mirrored
+ *    into the settings context via refreshOrderStatusDefs —
+ *    never through the form, so a mid-edit form is never
+ *    clobbered. System statuses are protected: no rename,
+ *    recolor, deactivate or delete controls are offered for
+ *    them. Custom statuses are lifecycle-neutral by design.
  */
 export default function OrderDisplaySection({
    values,
    onConfigChange,
 }: OrderDisplaySectionProps) {
    const config = values?.customConfig;
+   const { orderStatusDefs: defs, refreshOrderStatusDefs } = useSettings();
+   const { showSnackbar } = useSnackbar();
 
-   const statusOrder = resolveOrderStatusOrder(config);
-   const hiddenInCreate = resolveHiddenStatuses(config, "create");
-   const hiddenInFilter = resolveHiddenStatuses(config, "filter");
-   const defaultStatuses = resolveOrderListDefaultStatuses(config);
+   const statusOrder = resolveOrderStatusOrder(config, defs);
+   const hiddenInCreate = resolveHiddenStatuses(config, "create", defs);
+   const hiddenInFilter = resolveHiddenStatuses(config, "filter", defs);
+   const defaultStatuses = resolveOrderListDefaultStatuses(config, defs);
    const columnLayout = resolveOrderTableColumns(config, ALL_COLUMN_FIELDS);
+
+   const defByKey = new Map(defs.map((d) => [d.key, d]));
+   const labelOf = (key: string) => statusLabelFor(key, defs);
+   const statusOptions = statusOrder.map((s) => ({
+      value: s,
+      label: labelOf(s),
+   }));
 
    const [statusEditOpen, setStatusEditOpen] = useState(false);
    const statusSnapshotRef = useRef<Record<string, any> | null>(null);
+   const orderAtOpenRef = useRef<string[] | null>(null);
    const [columnsEditOpen, setColumnsEditOpen] = useState(false);
    const columnsSnapshotRef = useRef<Record<string, any> | null>(null);
+
+   // ── Status management state ──────────────────────────────
+   const [busyKey, setBusyKey] = useState<string | null>(null);
+   const [createName, setCreateName] = useState("");
+   const [pageInput, setPageInput] = useState("");
+   const highlightRef = useRef<any>(null);
+   const [editingKey, setEditingKey] = useState<string | null>(null);
+   const [renameDraft, setRenameDraft] = useState("");
+   const [deleteTarget, setDeleteTarget] = useState<OrderStatusDef | null>(
+      null,
+   );
+
+   const apiCall = async (
+      method: string,
+      path: string,
+      body?: unknown,
+   ): Promise<any> => {
+      const res = await fetch(path, {
+         method,
+         headers: { "Content-Type": "application/json" },
+         body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+         throw new Error(
+            (typeof data?.message === "string" && data.message) ||
+               (typeof data?.error === "string" && data.error) ||
+               "Request failed",
+         );
+      }
+      return data;
+   };
+
+   const createStatus = async (rawName: string) => {
+      const name = rawName.trim();
+      if (!name || busyKey) return;
+      setBusyKey("create");
+      try {
+         const data = await apiCall("POST", "/api/settings/order-statuses", {
+            label: name,
+         });
+         await refreshOrderStatusDefs();
+         showSnackbar(`Status "${data?.def?.label ?? name}" created`, "success");
+         setCreateName("");
+         setPageInput("");
+      } catch (err: any) {
+         showSnackbar(err?.message || "Failed to create status", "error");
+      } finally {
+         setBusyKey(null);
+      }
+   };
+
+   const patchStatus = async (
+      def: OrderStatusDef,
+      patch: Record<string, unknown>,
+      successMessage?: string,
+   ) => {
+      setBusyKey(def.key);
+      try {
+         await apiCall(
+            "PATCH",
+            `/api/settings/order-statuses/${encodeURIComponent(def.key)}`,
+            patch,
+         );
+         await refreshOrderStatusDefs();
+         if (successMessage) showSnackbar(successMessage, "success");
+      } catch (err: any) {
+         showSnackbar(err?.message || "Failed to update status", "error");
+      } finally {
+         setBusyKey(null);
+      }
+   };
+
+   const confirmDelete = async () => {
+      const def = deleteTarget;
+      setDeleteTarget(null);
+      if (!def) return;
+      setBusyKey(def.key);
+      try {
+         await apiCall(
+            "DELETE",
+            `/api/settings/order-statuses/${encodeURIComponent(def.key)}`,
+         );
+         await refreshOrderStatusDefs();
+         showSnackbar(`Status "${def.label}" deleted`, "success");
+      } catch (err: any) {
+         // A 409 lands here with the server's message, which
+         // carries the exact used-by count.
+         showSnackbar(err?.message || "Failed to delete status", "error");
+      } finally {
+         setBusyKey(null);
+      }
+   };
+
+   // Enter-to-create on the page field: when the typed text
+   // does not exactly match an existing status and no option
+   // is highlighted for selection, Enter creates the status
+   // instead of selecting. Exact matches and highlighted
+   // options keep the normal autocomplete behaviour.
+   const handlePageKeyDown = (e: React.KeyboardEvent) => {
+      if (e.key !== "Enter") return;
+      const text = pageInput.trim();
+      if (!text || busyKey) return;
+      const exact = defs.some(
+         (d) => d.label.trim().toLowerCase() === text.toLowerCase(),
+      );
+      if (exact || highlightRef.current) return;
+      if (statusKeyFromLabel(text) === "") return;
+      e.preventDefault();
+      e.stopPropagation();
+      void createStatus(text);
+   };
 
    const restoreSnapshot = (snap: Record<string, any> | null) => {
       if (!snap) return;
@@ -185,12 +311,37 @@ export default function OrderDisplaySection({
          [ORDER_STATUS_ORDER_KEY]: config?.[ORDER_STATUS_ORDER_KEY],
          [ORDER_STATUS_HIDDEN_KEY]: config?.[ORDER_STATUS_HIDDEN_KEY],
       };
+      orderAtOpenRef.current = [...statusOrder];
       setStatusEditOpen(true);
    };
 
    const cancelStatusEdit = () => {
       restoreSnapshot(statusSnapshotRef.current);
       setStatusEditOpen(false);
+   };
+
+   const doneStatusEdit = () => {
+      setStatusEditOpen(false);
+      // Persist the same order as the registry sortOrder, so
+      // the registry's own ordering (used wherever no display
+      // config exists) matches what the admin arranged here.
+      // The display config above remains the primary source.
+      const before = orderAtOpenRef.current ?? [];
+      const changed =
+         before.length !== statusOrder.length ||
+         before.some((k, i) => k !== statusOrder[i]);
+      if (changed) {
+         apiCall("PUT", "/api/settings/order-statuses", {
+            keys: statusOrder,
+         })
+            .then(() => refreshOrderStatusDefs())
+            .catch((err: any) =>
+               showSnackbar(
+                  err?.message || "Failed to save status order",
+                  "error",
+               ),
+            );
+      }
    };
 
    const openColumnsEdit = () => {
@@ -207,12 +358,12 @@ export default function OrderDisplaySection({
 
    const writeHidden = (
       location: "create" | "filter",
-      status: OrderStatusValue,
+      status: string,
       hidden: boolean,
    ) => {
       const current = {
-         create: [...resolveHiddenStatuses(config, "create")],
-         filter: [...resolveHiddenStatuses(config, "filter")],
+         create: [...resolveHiddenStatuses(config, "create", defs)],
+         filter: [...resolveHiddenStatuses(config, "filter", defs)],
       };
       const list = current[location];
       current[location] = hidden
@@ -220,11 +371,6 @@ export default function OrderDisplaySection({
          : list.filter((s) => s !== status);
       onConfigChange(ORDER_STATUS_HIDDEN_KEY, current);
    };
-
-   const statusOptions = statusOrder.map((s) => ({
-      value: s,
-      label: ORDER_STATUS_LABELS[s],
-   }));
 
    const visibleColumns =
       columnLayout.order.length - columnLayout.hidden.length;
@@ -239,20 +385,21 @@ export default function OrderDisplaySection({
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                      Status order, picker visibility, list defaults and
-                     table columns for orders.
+                     table columns for orders. Custom statuses can be
+                     created here — they are neutral labels and never
+                     affect stock, delivery, revenue or reports.
                   </Typography>
                </Box>
 
                {/* Status order — a multiple-select autocomplete
                    whose chips ARE the current order, with the
                    Edit button beside it opening the dedicated
-                   reorder modal. The order always covers every
-                   status (the resolver appends any status the
-                   saved order does not mention), so removing a
-                   chip moves that status to the end of the
-                   order; the modal's move buttons are the
-                   precise reorder tool. Writes go through
-                   onConfigChange like every other field here. */}
+                   reorder/manage modal. The order always covers
+                   every status (the resolver appends any status
+                   the saved order does not mention), so removing
+                   a chip moves that status to the end of the
+                   order. Typing a NEW name and pressing Enter
+                   creates a custom status immediately. */}
                <Stack spacing={0.75}>
                   <Stack direction="row" alignItems="center" spacing={0.5}>
                      <Typography
@@ -273,7 +420,10 @@ export default function OrderDisplaySection({
                         </IconButton>
                      </Tooltip>
                   </Stack>
-                  <Box sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
+                  <Box
+                     sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}
+                     onKeyDownCapture={handlePageKeyDown}
+                  >
                         <CustomAutocomplete
                            multiple
                            arrow
@@ -282,6 +432,12 @@ export default function OrderDisplaySection({
                            getOptionLabel={(o: any) => o.label}
                            isOptionEqualToValue={(a: any, b: any) => a.value === b.value}
                            value={statusOptions}
+                           onInputChange={(_e: any, v: string) =>
+                              setPageInput(v ?? "")
+                           }
+                           onHighlightChange={(_e: any, o: any) => {
+                              highlightRef.current = o;
+                           }}
                            onChange={(next: any) =>
                               // Value-first (see the note in
                               // OrderCreateDefaultsSection). The
@@ -292,7 +448,7 @@ export default function OrderDisplaySection({
                                  (next || [])
                                     .map((o: any) => o.value)
                                     .filter((v: any) =>
-                                       ALL_STATUS_VALUES.includes(v),
+                                       statusOrder.includes(v),
                                     ),
                               )
                            }
@@ -300,12 +456,13 @@ export default function OrderDisplaySection({
                         />
                   </Box>
                   <Typography variant="caption" color="text.secondary">
-                     Pickers and lists follow this order. Removing a
-                     chip moves that status to the end — use Edit
-                     to reorder precisely and to set Create/Filters
-                     visibility ({hiddenInCreate.size} hidden in
-                     Create, {hiddenInFilter.size} hidden in
-                     Filters).
+                     Pickers and lists follow this order. Type a new
+                     status name and press Enter to create it.
+                     Removing a chip moves that status to the end —
+                     use Edit to reorder precisely, set Create/Filters
+                     visibility, and manage custom statuses (
+                     {hiddenInCreate.size} hidden in Create,{" "}
+                     {hiddenInFilter.size} hidden in Filters).
                   </Typography>
                </Stack>
 
@@ -339,24 +496,17 @@ export default function OrderDisplaySection({
                               ) ?? null
                            }
                            onChange={(next: any) =>
-                              // Single select (RP-7): the stored
-                              // value stays the same key and shape —
-                              // an array with at most one status —
-                              // so the resolver and the Order page's
-                              // one-shot default-filter effect keep
-                              // working unchanged. Value-first
-                              // onChange (see OrderCreateDefaults-
-                              // Section); no arrow prop, so the
-                              // field is clearable (empty = show
-                              // all). Only a picked option object
-                              // with a known status value is
-                              // written — typed freeSolo text is
-                              // ignored, never stored.
+                              // Single select: the stored value
+                              // stays an array with at most one
+                              // status. Only a picked option
+                              // object with a known status value
+                              // is written — typed freeSolo text
+                              // is ignored, never stored.
                               onConfigChange(
                                  ORDER_LIST_DEFAULT_STATUSES_KEY,
                                  next &&
                                     typeof next === "object" &&
-                                    ALL_STATUS_VALUES.includes(next.value)
+                                    statusOrder.includes(next.value)
                                     ? [next.value]
                                     : [],
                               )
@@ -416,7 +566,35 @@ export default function OrderDisplaySection({
                   One global order for statuses, applied to every status
                   selector. Hiding affects only the named picker —
                   status-change menus always offer every status.
+                  Custom statuses are managed here and apply
+                  immediately; system statuses are protected.
                </Typography>
+
+               {/* Create a custom status — Enter or Add. */}
+               <Stack direction="row" spacing={1} alignItems="flex-start">
+                  <TextField
+                     size="small"
+                     fullWidth
+                     placeholder="New status name"
+                     value={createName}
+                     disabled={busyKey === "create"}
+                     onChange={(e) => setCreateName(e.target.value)}
+                     onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                           e.preventDefault();
+                           void createStatus(createName);
+                        }
+                     }}
+                     inputProps={{ "aria-label": "New status name" }}
+                  />
+                  <Button
+                     variant="contained"
+                     disabled={!createName.trim() || busyKey === "create"}
+                     onClick={() => void createStatus(createName)}
+                  >
+                     Add
+                  </Button>
+               </Stack>
 
                {/* Column captions, aligned with the rows below. */}
                <Stack
@@ -439,60 +617,208 @@ export default function OrderDisplaySection({
                {/* Scrollable status list. */}
                <Box sx={MODAL_SCROLL_SX}>
                   <Stack spacing={1}>
-                     {statusOrder.map((status, i) => (
-                        <Stack
-                           key={status}
-                           direction="row"
-                           alignItems="center"
-                           spacing={1}
-                           sx={MODAL_ROW_SX}
-                        >
-                           <Typography variant="body2" sx={{ flex: 1 }}>
-                              <Typography
-                                 component="span"
-                                 variant="body2"
-                                 color="text.secondary"
+                     {statusOrder.map((status, i) => {
+                        const def = defByKey.get(status);
+                        const isCustom = def ? !def.isSystem : false;
+                        const isActive = def?.isActive ?? true;
+                        const rowBusy = busyKey === status;
+                        return (
+                           <Stack key={status} spacing={0.75} sx={MODAL_ROW_SX}>
+                              <Stack
+                                 direction="row"
+                                 alignItems="center"
+                                 spacing={1}
                               >
-                                 {i + 1}.{" "}
-                              </Typography>
-                              {ORDER_STATUS_LABELS[status]}
-                           </Typography>
-                           <Box sx={{ width: 72, textAlign: "center" }}>
-                              <Switch
-                                 size="small"
-                                 checked={!hiddenInCreate.has(status)}
-                                 onChange={(e) =>
-                                    writeHidden("create", status, !e.target.checked)
-                                 }
-                                 inputProps={{
-                                    "aria-label": `Show ${ORDER_STATUS_LABELS[status]} in create pickers`,
-                                 }}
-                              />
-                           </Box>
-                           <Box sx={{ width: 72, textAlign: "center" }}>
-                              <Switch
-                                 size="small"
-                                 checked={!hiddenInFilter.has(status)}
-                                 onChange={(e) =>
-                                    writeHidden("filter", status, !e.target.checked)
-                                 }
-                                 inputProps={{
-                                    "aria-label": `Show ${ORDER_STATUS_LABELS[status]} in filters`,
-                                 }}
-                              />
-                           </Box>
-                           <MoveButtons
-                              index={i}
-                              count={statusOrder.length}
-                              onMove={(delta) =>
-                                 onConfigChange(
-                                    ORDER_STATUS_ORDER_KEY,
-                                    move(statusOrder, i, delta),
-                                 )
-                              }
-                           />
-                        </Stack>
-                     ))}
+                                 {editingKey === status ? (
+                                    <TextField
+                                       size="small"
+                                       autoFocus
+                                       value={renameDraft}
+                                       disabled={rowBusy}
+                                       onChange={(e) =>
+                                          setRenameDraft(e.target.value)
+                                       }
+                                       onKeyDown={(e) => {
+                                          if (e.key === "Enter" && def) {
+                                             e.preventDefault();
+                                             setEditingKey(null);
+                                             void patchStatus(
+                                                def,
+                                                { label: renameDraft },
+                                                "Status renamed",
+                                             );
+                                          }
+                                          if (e.key === "Escape") {
+                                             setEditingKey(null);
+                                          }
+                                       }}
+                                       inputProps={{
+                                          "aria-label": "Status name",
+                                       }}
+                                       sx={{ flex: 1 }}
+                                    />
+                                 ) : (
+                                    <Typography
+                                       variant="body2"
+                                       sx={{
+                                          flex: 1,
+                                          opacity: isActive ? 1 : 0.55,
+                                       }}
+                                    >
+                                       <Typography
+                                          component="span"
+                                          variant="body2"
+                                          color="text.secondary"
+                                       >
+                                          {i + 1}.{" "}
+                                       </Typography>
+                                       {labelOf(status)}
+                                       <Typography
+                                          component="span"
+                                          variant="caption"
+                                          color="text.secondary"
+                                       >
+                                          {" "}
+                                          · {def?.isSystem ? "System" : "Custom"}
+                                          {!isActive ? " · Inactive" : ""}
+                                       </Typography>
+                                    </Typography>
+                                 )}
+                                 <Box sx={{ width: 72, textAlign: "center" }}>
+                                    <Switch
+                                       size="small"
+                                       checked={!hiddenInCreate.has(status)}
+                                       onChange={(e) =>
+                                          writeHidden("create", status, !e.target.checked)
+                                       }
+                                       inputProps={{
+                                          "aria-label": `Show ${labelOf(status)} in create pickers`,
+                                       }}
+                                    />
+                                 </Box>
+                                 <Box sx={{ width: 72, textAlign: "center" }}>
+                                    <Switch
+                                       size="small"
+                                       checked={!hiddenInFilter.has(status)}
+                                       onChange={(e) =>
+                                          writeHidden("filter", status, !e.target.checked)
+                                       }
+                                       inputProps={{
+                                          "aria-label": `Show ${labelOf(status)} in filters`,
+                                       }}
+                                    />
+                                 </Box>
+                                 <MoveButtons
+                                    index={i}
+                                    count={statusOrder.length}
+                                    onMove={(delta) =>
+                                       onConfigChange(
+                                          ORDER_STATUS_ORDER_KEY,
+                                          move(statusOrder, i, delta),
+                                       )
+                                    }
+                                 />
+                              </Stack>
+
+                              {/* Custom-status management line:
+                                  palette color, Active toggle,
+                                  rename and delete. System
+                                  statuses are protected and get
+                                  no management controls. */}
+                              {isCustom && def && (
+                                 <Stack
+                                    direction="row"
+                                    alignItems="center"
+                                    spacing={1}
+                                    sx={{ pl: 3.5, flexWrap: "wrap" }}
+                                 >
+                                    <Chip
+                                       size="small"
+                                       label={def.label}
+                                       color={def.color ?? "default"}
+                                       variant="outlined"
+                                    />
+                                    <Box sx={{ width: 150 }}>
+                                       <CustomAutocomplete
+                                          size="small"
+                                          options={COLOR_OPTIONS}
+                                          getOptionLabel={(o: any) => o.label}
+                                          isOptionEqualToValue={(a: any, b: any) =>
+                                             a.value === b.value
+                                          }
+                                          value={
+                                             COLOR_OPTIONS.find(
+                                                (o) =>
+                                                   o.value ===
+                                                   (def.color ?? "default"),
+                                             ) ?? null
+                                          }
+                                          disabled={rowBusy}
+                                          onChange={(next: any) => {
+                                             if (next && typeof next === "object") {
+                                                void patchStatus(def, {
+                                                   color: next.value,
+                                                });
+                                             }
+                                          }}
+                                          placeholder="Color"
+                                       />
+                                    </Box>
+                                    <Stack
+                                       direction="row"
+                                       alignItems="center"
+                                       spacing={0.5}
+                                    >
+                                       <Switch
+                                          size="small"
+                                          checked={isActive}
+                                          disabled={rowBusy}
+                                          onChange={(e) =>
+                                             void patchStatus(def, {
+                                                isActive: e.target.checked,
+                                             })
+                                          }
+                                          inputProps={{
+                                             "aria-label": `Status ${def.label} active`,
+                                          }}
+                                       />
+                                       <Typography variant="caption" color="text.secondary">
+                                          Active
+                                       </Typography>
+                                    </Stack>
+                                    <Tooltip title="Rename status">
+                                       <span>
+                                          <IconButton
+                                             size="small"
+                                             aria-label={`Rename ${def.label}`}
+                                             disabled={rowBusy}
+                                             onClick={() => {
+                                                setEditingKey(status);
+                                                setRenameDraft(def.label);
+                                             }}
+                                          >
+                                             <Icon icon="solar:pen-2-bold-duotone" size="16px" />
+                                          </IconButton>
+                                       </span>
+                                    </Tooltip>
+                                    <Tooltip title="Delete status">
+                                       <span>
+                                          <IconButton
+                                             size="small"
+                                             color="error"
+                                             aria-label={`Delete ${def.label}`}
+                                             disabled={rowBusy}
+                                             onClick={() => setDeleteTarget(def)}
+                                          >
+                                             <Icon icon="solar:trash-bin-trash-bold-duotone" size="16px" />
+                                          </IconButton>
+                                       </span>
+                                    </Tooltip>
+                                 </Stack>
+                              )}
+                           </Stack>
+                        );
+                     })}
                   </Stack>
                </Box>
 
@@ -510,15 +836,27 @@ export default function OrderDisplaySection({
                   >
                      Cancel
                   </Button>
-                  <Button
-                     variant="contained"
-                     onClick={() => setStatusEditOpen(false)}
-                  >
+                  <Button variant="contained" onClick={doneStatusEdit}>
                      Done
                   </Button>
                </Stack>
             </Stack>
          </CustomModal>
+
+         {/* Delete confirmation. */}
+         <AlertDialog
+            open={deleteTarget !== null}
+            onClose={() => setDeleteTarget(null)}
+            type="delete"
+            title={
+               deleteTarget
+                  ? `Delete status "${deleteTarget.label}"? This cannot be undone.`
+                  : ""
+            }
+            onConfirm={confirmDelete}
+            confirmText="Delete"
+            cancelText="Cancel"
+         />
 
          {/* ── Order List — Columns modal ── */}
          <CustomModal

@@ -69,10 +69,10 @@ const OrderFilterModal = ({
    const theme = useTheme();
    // Phase 2: status options from the central order-display
    // config (global order, filter-location visibility).
-   const { settings } = useSettings();
+   const { settings, orderStatusDefs } = useSettings();
    const statusFilterOptions = [
       "All",
-      ...statusLabelsFor("filter", settings?.customConfig),
+      ...statusLabelsFor("filter", settings?.customConfig, orderStatusDefs),
    ];
    const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
    const [filterData, setFilterData] = useState<OrderFilter>({

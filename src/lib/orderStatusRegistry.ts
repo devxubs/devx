@@ -1,4 +1,10 @@
-import { ORDER_STATUSES, type OrderStatusValue } from "./orderStatus";
+import {
+   ORDER_STATUSES,
+   isOrderStatusTransitionAllowed,
+   normalizeOrderStatus,
+   TERMINAL_ORDER_STATUSES,
+   type OrderStatusValue,
+} from "./orderStatus";
 import { ORDER_STATUS_LABELS } from "./orderStatusDisplay";
 
 /**
@@ -222,4 +228,290 @@ export function planSystemStatusRegistration(
 ): OrderStatusDef[] {
    const existing = new Set(existingKeys.map((k) => normalizeKey(k)));
    return getSystemStatusDefs().filter((def) => !existing.has(def.key));
+}
+
+// ── Full implementation: effective defs, write validation,
+// transitions, and management rules ─────────────────────────────
+//
+// The functions below power the management API, the order write
+// routes and every status selector once custom statuses exist.
+// They are pure (defs are passed in) so the rules are unit-
+// testable without a database; the server loader lives in
+// orderStatusServer.ts.
+
+/**
+ * The EFFECTIVE definition list: database rows laid over the
+ * built-in system definitions. A system key missing from the
+ * database (registration not run yet) falls back to its
+ * built-in definition, active — system statuses can never
+ * become unavailable because a table is empty. Database rows
+ * win for everything they define. Sorted by sortOrder, with
+ * the canonical system order breaking ties.
+ */
+export function mergeStatusDefs(
+   dbDefs: readonly OrderStatusDef[] | null | undefined,
+): OrderStatusDef[] {
+   const byKey = new Map<string, OrderStatusDef>();
+   for (const def of SYSTEM_STATUS_DEFS) byKey.set(def.key, { ...def });
+   for (const row of dbDefs ?? []) {
+      if (!row || typeof row.key !== "string" || !row.key) continue;
+      const key = row.key.toUpperCase();
+      const base = byKey.get(key);
+      byKey.set(key, {
+         key,
+         label:
+            typeof row.label === "string" && row.label
+               ? row.label
+               : (base?.label ?? row.key),
+         sortOrder:
+            typeof row.sortOrder === "number"
+               ? row.sortOrder
+               : (base?.sortOrder ?? 1000),
+         // A row claiming a system key stays system (protected);
+         // the built-in flag wins over a tampered row.
+         isSystem: base ? true : row.isSystem === true,
+         isActive:
+            typeof row.isActive === "boolean"
+               ? row.isActive
+               : (base?.isActive ?? true),
+         color: isStatusColor(row.color)
+            ? row.color
+            : (base?.color ?? null),
+      });
+   }
+   const canonical = new Map(ORDER_STATUSES.map((k, i) => [k, i] as const));
+   return [...byKey.values()].sort(
+      (a, b) =>
+         a.sortOrder - b.sortOrder ||
+         (canonical.get(a.key as OrderStatusValue) ?? 1000) -
+            (canonical.get(b.key as OrderStatusValue) ?? 1000) ||
+         a.key.localeCompare(b.key),
+   );
+}
+
+/**
+ * Resolve ANY client-supplied status input to a canonical
+ * registry key: a system status via the shared normaliser, a
+ * custom key in any case/spacing form, or a custom LABEL
+ * (case-insensitive) — the pickers speak labels, exactly as
+ * they do for system statuses. Returns null when nothing in
+ * the registry matches.
+ */
+export function resolveStatusInput(
+   input: unknown,
+   defs: readonly OrderStatusDef[],
+): string | null {
+   const system = normalizeOrderStatus(input);
+   if (system) return system;
+   if (typeof input !== "string" || !input.trim()) return null;
+   const asKey = statusKeyFromLabel(input);
+   if (asKey) {
+      const byKey = resolveStatusDef(asKey, defs);
+      if (byKey) return byKey.key;
+   }
+   const wanted = input.trim().toLowerCase();
+   const byLabel = defs.find((d) => d.label.trim().toLowerCase() === wanted);
+   return byLabel ? byLabel.key : null;
+}
+
+export type StatusAssignmentResult =
+   | { ok: true; key: string }
+   | { ok: false; message: string };
+
+/**
+ * Validate assigning `targetInput` to an order whose current
+ * status is `currentKey` (null for a new order):
+ *  - the target must resolve in the registry;
+ *  - an INACTIVE custom status cannot be newly assigned — but
+ *    an order already IN that status may always be re-saved
+ *    with it (target === current passes);
+ *  - system statuses are always assignable.
+ */
+export function validateStatusAssignment(
+   currentKey: string | null,
+   targetInput: unknown,
+   defs: readonly OrderStatusDef[],
+): StatusAssignmentResult {
+   const key = resolveStatusInput(targetInput, defs);
+   if (!key) {
+      return {
+         ok: false,
+         message:
+            "status must be one of the registered order statuses (system statuses or an active custom status).",
+      };
+   }
+   const def = resolveStatusDef(key, defs);
+   if (
+      def &&
+      !def.isSystem &&
+      !def.isActive &&
+      normalizeKey(currentKey) !== key
+   ) {
+      return {
+         ok: false,
+         message: `Status "${def.label}" is inactive and cannot be assigned to new orders.`,
+      };
+   }
+   return { ok: true, key };
+}
+
+/**
+ * The transition policy WITH custom statuses. System↔system
+ * moves delegate to isOrderStatusTransitionAllowed UNCHANGED.
+ * Customs are lifecycle-neutral, non-terminal statuses:
+ *  - an active system status may move to an active custom;
+ *  - a custom may move to any system status (the target's own
+ *    semantics then apply — e.g. moving to CANCELLED cancels)
+ *    or to another active custom;
+ *  - terminal sources (CANCELLED, FAILED, COMPLETED) and
+ *    DELIVERED (which may only complete) keep their locks for
+ *    custom targets too;
+ *  - an inactive custom or an unknown key is never a valid
+ *    target; staying in the same status is always allowed.
+ */
+export function isStatusTransitionAllowedWithDefs(
+   from: unknown,
+   to: unknown,
+   defs: readonly OrderStatusDef[],
+): boolean {
+   const f = normalizeKey(from);
+   const t = normalizeKey(to);
+   if (!f || !t) return false;
+   if (f === t) return true;
+   const toDef = resolveStatusDef(t, defs);
+   if (!toDef) return false;
+   if (!toDef.isSystem && !toDef.isActive) return false;
+   if (isSystemStatusKey(f) && isSystemStatusKey(t)) {
+      return isOrderStatusTransitionAllowed(f, t);
+   }
+   if ((TERMINAL_ORDER_STATUSES as readonly string[]).includes(f))
+      return false;
+   if (f === "COMPLETED") return false;
+   if (f === "DELIVERED") return false; // DELIVERED may only move to COMPLETED (system↔system, above)
+   return true;
+}
+
+export type NewStatusValidation =
+   | { ok: true; key: string; label: string }
+   | { ok: false; message: string };
+
+/**
+ * Validate a label for a NEW custom status against the
+ * registry: length, key generation, reserved system keys, and
+ * duplicate key/label collisions (case-insensitive). The key
+ * is generated once here and never changes afterwards —
+ * renaming a status changes only its label.
+ */
+export function validateNewStatusLabel(
+   label: unknown,
+   defs: readonly OrderStatusDef[],
+): NewStatusValidation {
+   if (typeof label !== "string" || !label.trim()) {
+      return { ok: false, message: "A status name is required." };
+   }
+   const clean = label.trim().replace(/\s+/g, " ");
+   if (clean.length < 2 || clean.length > 60) {
+      return {
+         ok: false,
+         message: "Status name must be between 2 and 60 characters.",
+      };
+   }
+   const key = statusKeyFromLabel(clean);
+   if (!key) {
+      return {
+         ok: false,
+         message: "Status name must contain at least one letter or number.",
+      };
+   }
+   if (isSystemStatusKey(key)) {
+      return {
+         ok: false,
+         message: `"${clean}" is a system status name and is reserved.`,
+      };
+   }
+   if (resolveStatusDef(key, defs)) {
+      return {
+         ok: false,
+         message: `A status with the key ${key} already exists.`,
+      };
+   }
+   const clash = defs.find(
+      (d) => d.label.trim().toLowerCase() === clean.toLowerCase(),
+   );
+   if (clash) {
+      return {
+         ok: false,
+         message: `A status named "${clash.label}" already exists.`,
+      };
+   }
+   return { ok: true, key, label: clean };
+}
+
+/**
+ * Validate a RENAME of an existing custom status: the def
+ * must exist, must not be a system status, and the new label
+ * must not collide with a DIFFERENT status's label or key.
+ */
+export function validateStatusRename(
+   key: unknown,
+   label: unknown,
+   defs: readonly OrderStatusDef[],
+): NewStatusValidation {
+   const target = resolveStatusDef(key, defs);
+   if (!target) return { ok: false, message: "Status not found." };
+   if (target.isSystem) {
+      return {
+         ok: false,
+         message: "System statuses are protected and cannot be renamed.",
+      };
+   }
+   if (typeof label !== "string" || !label.trim()) {
+      return { ok: false, message: "A status name is required." };
+   }
+   const clean = label.trim().replace(/\s+/g, " ");
+   if (clean.length < 2 || clean.length > 60) {
+      return {
+         ok: false,
+         message: "Status name must be between 2 and 60 characters.",
+      };
+   }
+   const generated = statusKeyFromLabel(clean);
+   if (generated && generated !== target.key && resolveStatusDef(generated, defs)) {
+      return {
+         ok: false,
+         message: `That name belongs to another status (${generated}).`,
+      };
+   }
+   const clash = defs.find(
+      (d) =>
+         d.key !== target.key &&
+         d.label.trim().toLowerCase() === clean.toLowerCase(),
+   );
+   if (clash) {
+      return {
+         ok: false,
+         message: `A status named "${clash.label}" already exists.`,
+      };
+   }
+   return { ok: true, key: target.key, label: clean };
+}
+
+/**
+ * Plan a full reorder: `keys` must name every def exactly
+ * once. Returns the defs with sortOrder rewritten to the
+ * list position, or null when the list is not an exact
+ * permutation of the registry keys.
+ */
+export function planStatusReorder(
+   defs: readonly OrderStatusDef[],
+   keys: unknown,
+): OrderStatusDef[] | null {
+   if (!Array.isArray(keys)) return null;
+   const wanted = keys.map((k) => normalizeKey(k));
+   if (wanted.some((k) => !k)) return null;
+   if (new Set(wanted).size !== wanted.length) return null;
+   if (wanted.length !== defs.length) return null;
+   const byKey = new Map(defs.map((d) => [d.key, d]));
+   if (wanted.some((k) => !byKey.has(k))) return null;
+   return wanted.map((k, i) => ({ ...byKey.get(k)!, sortOrder: i }));
 }

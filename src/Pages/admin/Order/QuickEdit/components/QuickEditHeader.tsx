@@ -7,6 +7,12 @@ import {
    Typography,
    useTheme,
 } from "@mui/material";
+import { useSettings } from "@src/lib/settingsContext";
+import {
+   isSystemStatusKey,
+   resolveStatusInput,
+   statusColorFor,
+} from "@src/lib/orderStatusRegistry";
 
 interface QuickEditHeaderProps {
    effectiveOrderId?: string;
@@ -35,9 +41,23 @@ export const QuickEditHeader: React.FC<QuickEditHeaderProps> = ({
    // now renders as a persistent inline alert at the top of the
    // modal until the user dismisses it or saves successfully.
 
+   const { orderStatusDefs } = useSettings();
    const getStatusColor = (
       st: string,
-   ): "success" | "error" | "info" | "warning" | "default" => {
+   ):
+      | "success"
+      | "error"
+      | "info"
+      | "warning"
+      | "default"
+      | "primary"
+      | "secondary" => {
+      // Custom statuses use their registry color; the system
+      // rules below are unchanged.
+      const key = resolveStatusInput(st, orderStatusDefs);
+      if (key && !isSystemStatusKey(key)) {
+         return statusColorFor(key, orderStatusDefs);
+      }
       const upper = String(st || "").toUpperCase();
       if (upper === "DELIVERED" || upper === "COMPLETED") return "success";
       if (upper === "CANCELLED") return "error";

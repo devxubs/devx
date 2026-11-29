@@ -1,6 +1,10 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
+import {
+   getSystemStatusDefs,
+   type OrderStatusDef,
+} from "@src/lib/orderStatusRegistry";
 
 export interface StoreSettings {
    // RP-3 (U3): server-computed capability (GET /api/settings) —
@@ -130,6 +134,15 @@ const defaultSettings: StoreSettings = {
 
 interface SettingsContextType {
    settings: StoreSettings;
+   // Custom Order Status: the effective status registry,
+   // carried SEPARATELY from `settings` on purpose — updating
+   // it must not re-populate the Settings form (the Layout
+   // effect re-baselines on any settings identity change, so a
+   // mid-edit refresh would clobber unsaved form edits).
+   // Populated from the settings GET payload; refreshed on
+   // demand after status-management operations.
+   orderStatusDefs: OrderStatusDef[];
+   refreshOrderStatusDefs: () => Promise<void>;
    loading: boolean;
    updateSettings: (newSettings: Partial<StoreSettings>) => Promise<boolean>;
    // Server message from the most recent failed updateSettings call
@@ -143,6 +156,8 @@ interface SettingsContextType {
 
 const SettingsContext = createContext<SettingsContextType>({
    settings: defaultSettings,
+   orderStatusDefs: getSystemStatusDefs(),
+   refreshOrderStatusDefs: async () => {},
    loading: false,
    updateSettings: async () => false,
    getLastSaveError: () => null,
@@ -153,13 +168,33 @@ const SettingsContext = createContext<SettingsContextType>({
 
 export const SettingsProvider = ({ children }: { children: React.ReactNode }) => {
    const [settings, setSettings] = useState<StoreSettings>(defaultSettings);
+   const [orderStatusDefs, setOrderStatusDefs] = useState<OrderStatusDef[]>(() =>
+      getSystemStatusDefs(),
+   );
    const [loading, setLoading] = useState(true);
+
+   const refreshOrderStatusDefs = useCallback(async () => {
+      try {
+         const res = await fetch("/api/settings");
+         if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data?.orderStatusDefs)) {
+               setOrderStatusDefs(data.orderStatusDefs);
+            }
+         }
+      } catch {
+         // keep the current defs — pickers fall back gracefully
+      }
+   }, []);
 
    const refreshSettings = useCallback(async () => {
       try {
          const res = await fetch("/api/settings");
          if (res.ok) {
             const data = await res.json();
+            if (Array.isArray(data?.orderStatusDefs)) {
+               setOrderStatusDefs(data.orderStatusDefs);
+            }
             setSettings({
                ...defaultSettings,
                ...data,
@@ -250,6 +285,8 @@ export const SettingsProvider = ({ children }: { children: React.ReactNode }) =>
       <SettingsContext.Provider
          value={{
             settings,
+            orderStatusDefs,
+            refreshOrderStatusDefs,
             loading,
             updateSettings,
             getLastSaveError,

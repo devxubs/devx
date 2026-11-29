@@ -454,8 +454,8 @@ const CustomerFilters = ({
    // Phase 2: the order-status multi-select follows the central
    // order-display config (global order, filter visibility) —
    // values stay enum strings, as this filter's contract expects.
-   const { settings } = useSettings();
-   const statusOptions = statusOptionsFor("filter", settings?.customConfig).map(
+   const { settings, orderStatusDefs } = useSettings();
+   const statusOptions = statusOptionsFor("filter", settings?.customConfig, orderStatusDefs).map(
       (o) => o.value,
    );
    const set = (partial: Partial<CustomerFilterState>) =>

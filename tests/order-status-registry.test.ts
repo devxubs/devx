@@ -15,6 +15,13 @@ import {
    statusKeyFromLabel,
    planSystemStatusRegistration,
    isOrderStatusFkError,
+   mergeStatusDefs,
+   resolveStatusInput,
+   validateStatusAssignment,
+   isStatusTransitionAllowedWithDefs,
+   validateNewStatusLabel,
+   validateStatusRename,
+   planStatusReorder,
    type OrderStatusDef,
 } from "@src/lib/orderStatusRegistry";
 
@@ -241,5 +248,189 @@ describe("registration script lockstep", () => {
             planSystemStatusRegistration(existing).map((d) => d.key),
          );
       }
+   });
+});
+
+// ── Full implementation: effective defs, write validation,
+// transitions, and management rules ─────────────────────────
+
+const CUSTOM_ACTIVE: OrderStatusDef = {
+   key: "QUALITY_CHECK",
+   label: "Quality Check",
+   sortOrder: 10,
+   isSystem: false,
+   isActive: true,
+   color: "info",
+};
+const CUSTOM_INACTIVE: OrderStatusDef = {
+   key: "ON_HOLD_REVIEW",
+   label: "On Hold Review",
+   sortOrder: 11,
+   isSystem: false,
+   isActive: false,
+   color: null,
+};
+const DEFS: OrderStatusDef[] = mergeStatusDefs([CUSTOM_ACTIVE, CUSTOM_INACTIVE]);
+
+describe("mergeStatusDefs", () => {
+   it("empty input yields exactly the 10 system defs in canonical order", () => {
+      const merged = mergeStatusDefs([]);
+      expect(merged.map((d) => d.key)).toEqual([...ORDER_STATUSES]);
+      expect(merged.every((d) => d.isSystem && d.isActive)).toBe(true);
+   });
+
+   it("appends custom defs after the systems, ordered by sortOrder", () => {
+      expect(DEFS.map((d) => d.key)).toEqual([
+         ...ORDER_STATUSES,
+         "QUALITY_CHECK",
+         "ON_HOLD_REVIEW",
+      ]);
+   });
+
+   it("a database row wins for label/color but a system key stays protected", () => {
+      const merged = mergeStatusDefs([
+         { ...CUSTOM_ACTIVE, key: "PENDING", label: "Awaiting", color: "error", isSystem: false },
+      ]);
+      const pending = merged.find((d) => d.key === "PENDING")!;
+      expect(pending.label).toBe("Awaiting");
+      expect(pending.color).toBe("error");
+      expect(pending.isSystem).toBe(true);
+   });
+});
+
+describe("resolveStatusInput", () => {
+   it("resolves system statuses in every accepted form", () => {
+      expect(resolveStatusInput("PENDING", DEFS)).toBe("PENDING");
+      expect(resolveStatusInput("Out for Delivery", DEFS)).toBe("OUT_FOR_DELIVERY");
+      expect(resolveStatusInput("out_for_delivery", DEFS)).toBe("OUT_FOR_DELIVERY");
+   });
+
+   it("resolves custom statuses by key and by label, case-insensitively", () => {
+      expect(resolveStatusInput("QUALITY_CHECK", DEFS)).toBe("QUALITY_CHECK");
+      expect(resolveStatusInput("quality check", DEFS)).toBe("QUALITY_CHECK");
+      expect(resolveStatusInput("Quality Check", DEFS)).toBe("QUALITY_CHECK");
+   });
+
+   it("returns null for unknown or non-string input", () => {
+      expect(resolveStatusInput("NOPE", DEFS)).toBeNull();
+      expect(resolveStatusInput(42, DEFS)).toBeNull();
+      expect(resolveStatusInput("", DEFS)).toBeNull();
+   });
+});
+
+describe("validateStatusAssignment", () => {
+   it("allows system statuses and active customs for new orders", () => {
+      expect(validateStatusAssignment(null, "PENDING", DEFS)).toEqual({ ok: true, key: "PENDING" });
+      expect(validateStatusAssignment(null, "Quality Check", DEFS)).toEqual({ ok: true, key: "QUALITY_CHECK" });
+   });
+
+   it("rejects an inactive custom for a new assignment", () => {
+      const verdict = validateStatusAssignment(null, "ON_HOLD_REVIEW", DEFS);
+      expect(verdict.ok).toBe(false);
+      const move = validateStatusAssignment("PENDING", "ON_HOLD_REVIEW", DEFS);
+      expect(move.ok).toBe(false);
+   });
+
+   it("always allows re-saving an order with its current (inactive) status", () => {
+      expect(validateStatusAssignment("ON_HOLD_REVIEW", "ON_HOLD_REVIEW", DEFS)).toEqual({
+         ok: true,
+         key: "ON_HOLD_REVIEW",
+      });
+   });
+
+   it("rejects unknown statuses", () => {
+      expect(validateStatusAssignment(null, "BOGUS", DEFS).ok).toBe(false);
+   });
+});
+
+describe("isStatusTransitionAllowedWithDefs", () => {
+   it("keeps the system rules unchanged", () => {
+      expect(isStatusTransitionAllowedWithDefs("CANCELLED", "PENDING", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("COMPLETED", "PENDING", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("DELIVERED", "PENDING", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("DELIVERED", "COMPLETED", DEFS)).toBe(true);
+      expect(isStatusTransitionAllowedWithDefs("PENDING", "CANCELLED", DEFS)).toBe(true);
+   });
+
+   it("allows active system statuses to move to an active custom", () => {
+      expect(isStatusTransitionAllowedWithDefs("PENDING", "QUALITY_CHECK", DEFS)).toBe(true);
+      expect(isStatusTransitionAllowedWithDefs("HOLD", "QUALITY_CHECK", DEFS)).toBe(true);
+   });
+
+   it("keeps terminal and delivered locks for custom targets", () => {
+      expect(isStatusTransitionAllowedWithDefs("CANCELLED", "QUALITY_CHECK", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("FAILED", "QUALITY_CHECK", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("COMPLETED", "QUALITY_CHECK", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("DELIVERED", "QUALITY_CHECK", DEFS)).toBe(false);
+   });
+
+   it("allows a custom status to move to system statuses and other customs", () => {
+      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "DELIVERED", DEFS)).toBe(true);
+      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "CANCELLED", DEFS)).toBe(true);
+      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "QUALITY_CHECK", DEFS)).toBe(true);
+      // Leaving an inactive custom is always possible.
+      expect(isStatusTransitionAllowedWithDefs("ON_HOLD_REVIEW", "PENDING", DEFS)).toBe(true);
+   });
+
+   it("never allows an inactive custom or unknown key as a target", () => {
+      expect(isStatusTransitionAllowedWithDefs("PENDING", "ON_HOLD_REVIEW", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "ON_HOLD_REVIEW", DEFS)).toBe(false);
+      expect(isStatusTransitionAllowedWithDefs("PENDING", "BOGUS", DEFS)).toBe(false);
+   });
+});
+
+describe("validateNewStatusLabel", () => {
+   it("accepts a fresh label and generates its key once", () => {
+      expect(validateNewStatusLabel("Ready for Pickup", DEFS)).toEqual({
+         ok: true,
+         key: "READY_FOR_PICKUP",
+         label: "Ready for Pickup",
+      });
+   });
+
+   it("rejects reserved system names, duplicates, and unusable labels", () => {
+      expect(validateNewStatusLabel("Pending", DEFS).ok).toBe(false);
+      expect(validateNewStatusLabel("quality check", DEFS).ok).toBe(false);
+      expect(validateNewStatusLabel("Quality Check", DEFS).ok).toBe(false);
+      expect(validateNewStatusLabel("x", DEFS).ok).toBe(false);
+      expect(validateNewStatusLabel("!!!", DEFS).ok).toBe(false);
+      expect(validateNewStatusLabel("", DEFS).ok).toBe(false);
+   });
+});
+
+describe("validateStatusRename", () => {
+   it("renames a custom status, keeping its key", () => {
+      expect(validateStatusRename("QUALITY_CHECK", "Quality Review", DEFS)).toEqual({
+         ok: true,
+         key: "QUALITY_CHECK",
+         label: "Quality Review",
+      });
+   });
+
+   it("protects system statuses and unknown keys", () => {
+      expect(validateStatusRename("PENDING", "Awaiting", DEFS).ok).toBe(false);
+      expect(validateStatusRename("NOPE", "Whatever", DEFS).ok).toBe(false);
+   });
+
+   it("rejects a rename that collides with another status", () => {
+      expect(validateStatusRename("QUALITY_CHECK", "Delivered", DEFS).ok).toBe(false);
+      expect(validateStatusRename("QUALITY_CHECK", "On Hold Review", DEFS).ok).toBe(false);
+   });
+});
+
+describe("planStatusReorder", () => {
+   it("rewrites sortOrder from an exact permutation", () => {
+      const keys = DEFS.map((d) => d.key).reverse();
+      const planned = planStatusReorder(DEFS, keys)!;
+      expect(planned.map((d) => d.key)).toEqual(keys);
+      expect(planned.map((d) => d.sortOrder)).toEqual(keys.map((_, i) => i));
+   });
+
+   it("rejects missing, duplicate, or extra keys", () => {
+      const keys = DEFS.map((d) => d.key);
+      expect(planStatusReorder(DEFS, keys.slice(1))).toBeNull();
+      expect(planStatusReorder(DEFS, [...keys.slice(1), keys[1]])).toBeNull();
+      expect(planStatusReorder(DEFS, [...keys, "EXTRA"])).toBeNull();
+      expect(planStatusReorder(DEFS, "PENDING")).toBeNull();
    });
 });

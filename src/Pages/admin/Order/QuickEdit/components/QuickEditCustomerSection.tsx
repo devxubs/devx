@@ -5,6 +5,10 @@ import Icon from "@src/components/Icon";
 import { QuickEditCustomerData } from "../types";
 import { useSettings } from "@src/lib/settingsContext";
 import { statusOptionsFor } from "@src/lib/orderStatusDisplay";
+import {
+   resolveStatusInput,
+   statusLabelFor,
+} from "@src/lib/orderStatusRegistry";
 
 interface QuickEditCustomerSectionProps {
    customer: QuickEditCustomerData;
@@ -65,10 +69,11 @@ export const QuickEditCustomerSection: React.FC<
    onChangeCourier,
    disabled = false,
 }) => {
-   const { settings } = useSettings();
+   const { settings, orderStatusDefs } = useSettings();
    const STATUS_OPTIONS: StatusOption[] = statusOptionsFor(
       "change",
       settings?.customConfig,
+      orderStatusDefs,
    );
    // Match current status with formatted label option
    const selectedStatusOption =
@@ -79,7 +84,19 @@ export const QuickEditCustomerSection: React.FC<
          (opt) => opt.label.toUpperCase() === String(status || "").toUpperCase(),
       ) ||
       (status
-         ? { label: status, value: status.toUpperCase() }
+         ? (() => {
+              // An order already IN an inactive custom status
+              // keeps it as its (only) selectable value, shown
+              // with its registry label — re-saving unchanged
+              // must always work.
+              const key = resolveStatusInput(status, orderStatusDefs);
+              return {
+                 label: key
+                    ? statusLabelFor(key, orderStatusDefs)
+                    : status,
+                 value: key ?? status.toUpperCase(),
+              };
+           })()
          : STATUS_OPTIONS[0]);
 
    return (

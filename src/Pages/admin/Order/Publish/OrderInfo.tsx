@@ -29,9 +29,9 @@ const OrderInfo = ({ control, errors, data }: DetailsProps) => {
    // Phase 2: status options from the central order-display
    // config (global order, create-location visibility); the
    // order's own status always stays selectable on edit.
-   const { settings } = useSettings();
+   const { settings, orderStatusDefs } = useSettings();
    const statusOptions = withCurrentStatus(
-      statusLabelsFor("create", settings?.customConfig),
+      statusLabelsFor("create", settings?.customConfig, orderStatusDefs),
       (data as any)?.status,
    );
 

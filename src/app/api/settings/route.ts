@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
+import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
 import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
 import { validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
@@ -122,6 +123,13 @@ export async function GET(request: NextRequest) {
       // actions enabled only to receive a 403. Presentation only;
       // both routes keep their requireAdmin enforcement.
       const canAdminSettings = sessionGate.isAdmin === true;
+      // Custom Order Status: the effective status registry is
+      // display data every role needs (order pickers, chips and
+      // filters resolve labels/colors from it), so it is
+      // attached for ALL callers, like the flat identity fields.
+      // loadEffectiveStatusDefs never throws — without the
+      // registry table it returns the built-in system defs.
+      const orderStatusDefs = await loadEffectiveStatusDefs();
       if (
          !canSeeSettings &&
          payload &&
@@ -201,10 +209,11 @@ export async function GET(request: NextRequest) {
             customConfig: scrubbed,
             canUpdateSettings,
             canAdminSettings,
+            orderStatusDefs,
          });
       }
 
-      return NextResponse.json({ ...payload, canUpdateSettings, canAdminSettings });
+      return NextResponse.json({ ...payload, canUpdateSettings, canAdminSettings, orderStatusDefs });
    } catch {
       return NextResponse.json(
          { error: "Failed to fetch settings" },
@@ -374,7 +383,10 @@ export async function PUT(request: NextRequest) {
          // the same way (a present default status must be a real
          // OrderStatus; product/source must be strings).
          const createDefaultsVerdict =
-            validateOrderCreateDefaultsInConfig(body.customConfig);
+            validateOrderCreateDefaultsInConfig(
+               body.customConfig,
+               await loadEffectiveStatusDefs(),
+            );
          if (!createDefaultsVerdict.ok) {
             return NextResponse.json(
                { error: "Validation error", message: createDefaultsVerdict.message },

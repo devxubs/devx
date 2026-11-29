@@ -33,6 +33,12 @@ import {
    resolveOrderTableColumns,
    statusLabelsFor,
 } from "@src/lib/orderStatusDisplay";
+import {
+   isSystemStatusKey,
+   resolveStatusInput,
+   statusColorFor,
+   statusLabelFor,
+} from "@src/lib/orderStatusRegistry";
 import CreateAt from "./CreateAt";
 import User from "../Customers/CustomerInfo";
 import OrderFilter from "./OrderFilter";
@@ -107,7 +113,22 @@ const BULK_COURIER_STATUSES = COURIER_STATUSES;
 
 const OrderTable = () => {
    const router = useRouter();
-   const { formatCurrency, settings, loading: settingsLoading } = useSettings();
+   const {
+      formatCurrency,
+      settings,
+      loading: settingsLoading,
+      orderStatusDefs,
+   } = useSettings();
+
+   // Custom Order Status: label → API key map = the static
+   // system map plus every custom status's registry label.
+   const labelToApi = React.useMemo(() => {
+      const map: Record<string, string> = { ...statusLabelToApi };
+      for (const d of orderStatusDefs) {
+         if (!d.isSystem) map[d.label] = d.key;
+      }
+      return map;
+   }, [orderStatusDefs]);
 
    // Phase 2: status tabs from the central config — the global
    // status order, minus statuses hidden from filters. "All" is
@@ -115,11 +136,11 @@ const OrderTable = () => {
    const statusTabs: StatusProps[] = React.useMemo(
       () => [
          { label: "All" },
-         ...statusLabelsFor("filter", settings?.customConfig).map((label) => ({
+         ...statusLabelsFor("filter", settings?.customConfig, orderStatusDefs).map((label) => ({
             label,
          })),
       ],
-      [settings],
+      [settings, orderStatusDefs],
    );
    const { showSnackbar } = useSnackbar();
    const { printDocument } = usePrint();
@@ -223,10 +244,10 @@ const OrderTable = () => {
          if (currentStatus && currentStatus !== "All") {
             params.set(
                "status",
-               statusLabelToApi[currentStatus] || currentStatus,
+               labelToApi[currentStatus] || currentStatus,
             );
          } else if (f.status && f.status !== "All") {
-            params.set("status", statusLabelToApi[f.status] || f.status);
+            params.set("status", labelToApi[f.status] || f.status);
          }
 
          if (filterQueryData.searchText) {
@@ -327,7 +348,9 @@ const OrderTable = () => {
                orderId: o.orderCode || o.customId || o.orderId || o.id,
                invoiceNo: o.invoiceNo,
                status: o.status
-                  ? o.status.charAt(0) + o.status.slice(1).toLowerCase()
+                  ? isSystemStatusKey(o.status)
+                     ? o.status.charAt(0) + o.status.slice(1).toLowerCase()
+                     : statusLabelFor(o.status, orderStatusDefs)
                   : "Pending",
                orderNote: o.orderNote || "",
                // QA fix B: the Note column shows the Employee Note,
@@ -528,11 +551,11 @@ const OrderTable = () => {
       // context from another page): the configured default is
       // only an opening view when nothing else asked for one.
       if ((filterQueryData.orderData as any)?.status) return;
-      const defaults = resolveOrderListDefaultStatuses(settings?.customConfig);
+      const defaults = resolveOrderListDefaultStatuses(settings?.customConfig, orderStatusDefs);
       if (defaults.length === 0) return;
       if (defaults.length === 1) {
          const idx = statusTabs.findIndex(
-            (t) => statusLabelToApi[t.label] === defaults[0],
+            (t) => labelToApi[t.label] === defaults[0],
          );
          if (idx > 0) {
             setOrderTab(idx);
@@ -541,7 +564,7 @@ const OrderTable = () => {
       }
       setFilterQueryData({
          orderData: {
-            status: defaults.map((s) => ORDER_STATUS_LABELS[s]).join(","),
+            status: defaults.map((s) => statusLabelFor(s, orderStatusDefs)).join(","),
          },
       });
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -756,7 +779,14 @@ const OrderTable = () => {
          flex: 1,
          chip: true,
          color: (params) => {
-            return statusColor[params.row.status] || "default";
+            if (statusColor[params.row.status])
+               return statusColor[params.row.status];
+            // Custom statuses take their registry color;
+            // system rows keep the exact existing behaviour.
+            const key = resolveStatusInput(params.row.status, orderStatusDefs);
+            return key && !isSystemStatusKey(key)
+               ? statusColorFor(key, orderStatusDefs)
+               : "default";
          },
          onClick: (params, e) => {
             setStatus({ orderRow: params.row, anchorEl: e.currentTarget });
@@ -783,7 +813,7 @@ const OrderTable = () => {
          const total = Object.values(statusCounts).reduce((a, b) => a + b, 0);
          return { ...s, value: total };
       }
-      const apiStatus = statusLabelToApi[s.label];
+      const apiStatus = labelToApi[s.label];
       return {
          ...s,
          value: apiStatus ? (statusCounts[apiStatus] ?? 0) : undefined,
@@ -997,7 +1027,7 @@ const OrderTable = () => {
          >
             <Menu
                item={
-                  statusLabelsFor("change", settings?.customConfig).map((s) => ({
+                  statusLabelsFor("change", settings?.customConfig, orderStatusDefs).map((s) => ({
                      label: s,
                      onClick: async (l) => {
                         const targetId = status.orderRow.id;
@@ -1031,14 +1061,14 @@ const OrderTable = () => {
             transformOrigin={{ vertical: "top", horizontal: "right" }}
          >
             <Menu
-               item={statusLabelsFor("change", settings?.customConfig).map((s) => ({
+               item={statusLabelsFor("change", settings?.customConfig, orderStatusDefs).map((s) => ({
                   label: s,
                   onClick: () => {
                      setBulkStatusAnchor(null);
                      runBulk(
                         {
                            action: "status",
-                           status: statusLabelToApi[s] || s.toUpperCase(),
+                           status: labelToApi[s] || s.toUpperCase(),
                         },
                         selectedOrders,
                      );

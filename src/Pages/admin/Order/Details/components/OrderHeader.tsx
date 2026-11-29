@@ -13,6 +13,12 @@ import {
    alpha,
 } from "@mui/material";
 import { useRouter } from "next/navigation";
+import { useSettings } from "@src/lib/settingsContext";
+import {
+   resolveStatusInput,
+   statusColorFor,
+   statusLabelFor,
+} from "@src/lib/orderStatusRegistry";
 import Icon from "@src/components/Icon";
 import Breadcrumbs from "@src/components/Breadcrumbs";
 
@@ -77,7 +83,18 @@ export default function OrderHeader({
    const theme = useTheme();
    const router = useRouter();
 
-   const statusColor = statusColorMap[status] || "default";
+   const { orderStatusDefs } = useSettings();
+   // Custom Order Status: resolve the incoming status (key or
+   // label form) through the registry so custom statuses show
+   // their label and color; system statuses keep the local map
+   // (identical values), unknown values display as-is.
+   const statusKey = resolveStatusInput(status, orderStatusDefs);
+   const statusLabel = statusKey
+      ? statusLabelFor(statusKey, orderStatusDefs)
+      : status;
+   const statusColor =
+      statusColorMap[status] ||
+      statusColorFor(statusKey ?? status, orderStatusDefs);
 
    return (
       <Box sx={{ "@media print": { display: "none" } }}>
@@ -117,7 +134,7 @@ export default function OrderHeader({
                   </Typography>
 
                   <Chip
-                     label={status}
+                     label={statusLabel}
                      color={statusColor}
                      size="small"
                      sx={{

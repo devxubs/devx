@@ -34,6 +34,10 @@ import {
 } from "@src/lib/orderStatus";
 import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
 import {
+   validateStatusAssignment,
+} from "@src/lib/orderStatusRegistry";
+import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
+import {
    findOrderWithTxId,
    duplicateTxIdMessage,
    DuplicateTxIdError,
@@ -716,19 +720,21 @@ export async function POST(request: NextRequest) {
       // old code only upper-cased it, storing the invalid
       // "OUT FOR DELIVERY" instead of the OUT_FOR_DELIVERY enum.
       // Unknown statuses are a 400, never a 500.
-      let normalizedStatus: OrderStatusValue = "PENDING";
+      let normalizedStatus: string = "PENDING";
       if (status !== undefined && status !== null && status !== "") {
-         const normalized = normalizeOrderStatus(status);
-         if (!normalized) {
+         // Custom Order Status: resolve against the effective
+         // registry (system statuses + ACTIVE custom statuses;
+         // labels accepted exactly like system Title-Case forms).
+         // Unknown or inactive-custom → 400, never 500.
+         const defs = await loadEffectiveStatusDefs();
+         const verdict = validateStatusAssignment(null, status, defs);
+         if (!verdict.ok) {
             return NextResponse.json(
-               {
-                  error: "Validation error",
-                  message: `status must be one of the known order statuses (e.g. PENDING, OUT_FOR_DELIVERY, DELIVERED).`,
-               },
+               { error: "Validation error", message: verdict.message },
                { status: 400 },
             );
          }
-         normalizedStatus = normalized;
+         normalizedStatus = verdict.key;
       }
 
       if (!Array.isArray(products) || products.length === 0) {

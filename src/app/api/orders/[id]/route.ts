@@ -27,6 +27,11 @@ import {
 import { paymentMethodSelectionError } from "@src/lib/paymentMethods";
 import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
 import {
+   isStatusTransitionAllowedWithDefs,
+   validateStatusAssignment,
+} from "@src/lib/orderStatusRegistry";
+import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
+import {
    normalizeOrderStatus,
    isOrderStatusTransitionAllowed,
    type OrderStatusValue,
@@ -158,19 +163,28 @@ export async function PUT(
       // the CANCELLED stock-release/audit comparisons below never
       // matched. Every downstream use reads `normalizedStatus`, never
       // body.status. Unknown statuses are a 400, never a 500.
-      let normalizedStatus: OrderStatusValue | undefined;
+      let normalizedStatus: string | undefined;
+      let statusDefs: Awaited<ReturnType<typeof loadEffectiveStatusDefs>> | null =
+         null;
       if (body.status !== undefined) {
-         const normalized = normalizeOrderStatus(body.status);
-         if (!normalized) {
+         // Custom Order Status: resolve against the effective
+         // registry. An order may always be re-saved with its
+         // CURRENT status (even an inactive custom); a NEW
+         // assignment must be a system status or an ACTIVE
+         // custom status. Unknown → 400, never 500.
+         statusDefs = await loadEffectiveStatusDefs();
+         const verdict = validateStatusAssignment(
+            existingOrder.status,
+            body.status,
+            statusDefs,
+         );
+         if (!verdict.ok) {
             return NextResponse.json(
-               {
-                  error: "Validation error",
-                  message: `status must be one of the known order statuses (e.g. PENDING, OUT_FOR_DELIVERY, DELIVERED).`,
-               },
+               { error: "Validation error", message: verdict.message },
                { status: 400 },
             );
          }
-         normalizedStatus = normalized;
+         normalizedStatus = verdict.key;
       }
 
       // BUG-C1 (Full Live QA Audit 2026-11-25): enforce the status
@@ -183,7 +197,11 @@ export async function PUT(
       // and pass through.
       if (
          normalizedStatus !== undefined &&
-         !isOrderStatusTransitionAllowed(existingOrder.status, normalizedStatus)
+         !isStatusTransitionAllowedWithDefs(
+            existingOrder.status,
+            normalizedStatus,
+            statusDefs ?? [],
+         )
       ) {
          return NextResponse.json(
             {

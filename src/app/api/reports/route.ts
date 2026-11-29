@@ -9,6 +9,7 @@ import {
    INVALID_ORDER_STATUSES,
    DELIVERED_ORDER_STATUSES,
 } from "@src/lib/orderStatus";
+import { accumulateEmployeeOrderStats } from "@src/lib/employeeRanking";
 
 export async function GET(request: NextRequest) {
    const gate = await requirePermission(request, ["reports", "report", "report_view", "report_view_report"]);
@@ -612,34 +613,20 @@ export async function GET(request: NextRequest) {
             _count: { id: true },
             _sum: { total: true },
          });
-         const handledByEmployee = new Map<
-            string,
-            {
-               ordersHandled: number;
-               completedSales: number;
-               cancelledCount: number;
-               revenue: number;
-            }
-         >();
-         for (const group of handledOrderStats as any[]) {
-            if (!group.employeeId) continue;
-            const stats = handledByEmployee.get(group.employeeId) || {
-               ordersHandled: 0,
-               completedSales: 0,
-               cancelledCount: 0,
-               revenue: 0,
-            };
-            const count = Number(group._count?.id || 0);
-            stats.ordersHandled += count;
-            if (group.status === "COMPLETED" || group.status === "DELIVERED") {
-               stats.completedSales += count;
-               stats.revenue += Number(group._sum?.total || 0);
-            }
-            if (group.status === "CANCELLED" || group.status === "FAILED") {
-               stats.cancelledCount += count;
-            }
-            handledByEmployee.set(group.employeeId, stats);
-         }
+         // Accumulation semantics live in the shared pure
+         // helper (unit-tested): every status counts as
+         // handled; completed/revenue only from COMPLETED and
+         // DELIVERED; cancelled only from CANCELLED and
+         // FAILED — so a custom status counts as handled and
+         // nothing else.
+         const handledByEmployee = accumulateEmployeeOrderStats(
+            (handledOrderStats as any[]).map((group) => ({
+               employeeId: group.employeeId ?? null,
+               status: group.status,
+               count: Number(group._count?.id || 0),
+               totalSum: Number(group._sum?.total || 0),
+            })),
+         );
 
          const ranks = users
             .map((u) => {

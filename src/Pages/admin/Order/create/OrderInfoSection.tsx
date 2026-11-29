@@ -37,9 +37,9 @@ const OrderInfoSection = ({ orderSource, status, courier, onChange }: OrderInfoS
    // Phase 2: status options from the central order-display
    // config (global order, create-location visibility); the
    // current value is always kept selectable.
-   const { settings } = useSettings();
+   const { settings, orderStatusDefs } = useSettings();
    const statusOptions = withCurrentStatus(
-      statusLabelsFor("create", settings?.customConfig),
+      statusLabelsFor("create", settings?.customConfig, orderStatusDefs),
       status,
    );
    const [orderPreview, setOrderPreview] = useState("Assigned on save");

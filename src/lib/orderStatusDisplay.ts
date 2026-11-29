@@ -13,12 +13,17 @@
  *   orderListDefaultStatuses: string[] — enum values
  *   orderTableColumns:       { order?: string[], hidden?: string[] }
  *
- * Statuses are the Prisma OrderStatus enum (see orderStatus.ts):
- * they cannot be created or deleted at runtime, so "a new status
- * appears" means a value exists in the canonical list that the
- * saved order does not mention yet — it is appended at the end in
- * canonical order, and the saved order is otherwise preserved.
- * Unknown strings in the saved config are ignored.
+ * Statuses are the registry keys (see orderStatus.ts for the
+ * 10 system statuses and orderStatusRegistry.ts for the full
+ * registry): every resolver accepts an optional `defs` list —
+ * the effective OrderStatusDef registry — and treats its keys
+ * as the known universe, with registry labels for customs.
+ * Without `defs`, behaviour is exactly the original enum-only
+ * behaviour: "a new status appears" means a value exists in
+ * the canonical list that the saved order does not mention
+ * yet — it is appended at the end in canonical order, and the
+ * saved order is otherwise preserved. Unknown strings in the
+ * saved config are ignored.
  *
  * Visibility is PER LOCATION and only ever affects SELECTORS:
  *   - "create": Order Create / Edit / Quick Edit status pickers.
@@ -30,6 +35,7 @@
  */
 
 import { ORDER_STATUSES, type OrderStatusValue } from "@src/lib/orderStatus";
+import type { OrderStatusDef } from "@src/lib/orderStatusRegistry";
 
 export const ORDER_STATUS_ORDER_KEY = "orderStatusOrder";
 export const ORDER_STATUS_HIDDEN_KEY = "orderStatusHidden";
@@ -54,6 +60,42 @@ export type StatusSelectorLocation = "create" | "filter" | "change";
 
 const KNOWN: ReadonlySet<string> = new Set(ORDER_STATUSES);
 
+/**
+ * The known status universe for a resolver call: the registry
+ * keys in registry order when defs are supplied (system keys
+ * always included, canonical order breaking any omission),
+ * else exactly the 10 system statuses.
+ */
+function universeKeys(defs?: readonly OrderStatusDef[]): string[] {
+   if (!defs || defs.length === 0) return [...ORDER_STATUSES];
+   const keys: string[] = [];
+   for (const d of defs) {
+      const k = typeof d?.key === "string" ? d.key.toUpperCase() : "";
+      if (k && !keys.includes(k)) keys.push(k);
+   }
+   for (const sys of ORDER_STATUSES) {
+      if (!keys.includes(sys)) keys.push(sys);
+   }
+   return keys;
+}
+
+/** Display label for a universe key: canonical for systems, registry label for customs, the key itself as a last resort. */
+function labelForKey(key: string, defs?: readonly OrderStatusDef[]): string {
+   if (KNOWN.has(key)) return ORDER_STATUS_LABELS[key as OrderStatusValue];
+   const def = defs?.find((d) => d.key.toUpperCase() === key);
+   return def?.label ?? key;
+}
+
+function knownInUniverse(value: unknown, universe: readonly string[]): string[] {
+   if (!Array.isArray(value)) return [];
+   const set = new Set(universe);
+   const out: string[] = [];
+   for (const v of value) {
+      if (typeof v === "string" && set.has(v) && !out.includes(v)) out.push(v);
+   }
+   return out;
+}
+
 function asConfigObject(customConfig: unknown): Record<string, unknown> {
    return customConfig &&
       typeof customConfig === "object" &&
@@ -62,16 +104,6 @@ function asConfigObject(customConfig: unknown): Record<string, unknown> {
       : {};
 }
 
-function knownStatuses(value: unknown): OrderStatusValue[] {
-   if (!Array.isArray(value)) return [];
-   const out: OrderStatusValue[] = [];
-   for (const v of value) {
-      if (typeof v === "string" && KNOWN.has(v) && !out.includes(v as OrderStatusValue)) {
-         out.push(v as OrderStatusValue);
-      }
-   }
-   return out;
-}
 
 /**
  * The effective global status order: the saved order first
@@ -79,10 +111,14 @@ function knownStatuses(value: unknown): OrderStatusValue[] {
  * does not mention, in canonical order. With no saved order this
  * is exactly ORDER_STATUSES.
  */
-export function resolveOrderStatusOrder(customConfig: unknown): OrderStatusValue[] {
+export function resolveOrderStatusOrder(
+   customConfig: unknown,
+   defs?: readonly OrderStatusDef[],
+): string[] {
    const cfg = asConfigObject(customConfig);
-   const saved = knownStatuses(cfg[ORDER_STATUS_ORDER_KEY]);
-   const missing = ORDER_STATUSES.filter((s) => !saved.includes(s));
+   const universe = universeKeys(defs);
+   const saved = knownInUniverse(cfg[ORDER_STATUS_ORDER_KEY], universe);
+   const missing = universe.filter((s) => !saved.includes(s));
    return [...saved, ...missing];
 }
 
@@ -90,14 +126,15 @@ export function resolveOrderStatusOrder(customConfig: unknown): OrderStatusValue
 export function resolveHiddenStatuses(
    customConfig: unknown,
    location: "create" | "filter",
-): ReadonlySet<OrderStatusValue> {
+   defs?: readonly OrderStatusDef[],
+): ReadonlySet<string> {
    const cfg = asConfigObject(customConfig);
    const hidden = asConfigObject(cfg[ORDER_STATUS_HIDDEN_KEY]);
-   return new Set(knownStatuses(hidden[location]));
+   return new Set(knownInUniverse(hidden[location], universeKeys(defs)));
 }
 
 export interface StatusOption {
-   value: OrderStatusValue;
+   value: string;
    label: string;
 }
 
@@ -111,22 +148,37 @@ export interface StatusOption {
 export function statusOptionsFor(
    location: StatusSelectorLocation,
    customConfig: unknown,
+   defs?: readonly OrderStatusDef[],
 ): StatusOption[] {
    const hidden =
       location === "change"
-         ? new Set<OrderStatusValue>()
-         : resolveHiddenStatuses(customConfig, location);
-   return resolveOrderStatusOrder(customConfig)
+         ? new Set<string>()
+         : resolveHiddenStatuses(customConfig, location, defs);
+   const activeOnly = location === "create" || location === "change";
+   return resolveOrderStatusOrder(customConfig, defs)
       .filter((s) => !hidden.has(s))
-      .map((s) => ({ value: s, label: ORDER_STATUS_LABELS[s] }));
+      .filter((s) => {
+         // Custom Order Status: an INACTIVE custom status is
+         // never offered for new assignments (create pickers
+         // and status-change menus). It stays visible in
+         // "filter" (orders already in it must stay findable)
+         // and in every display; an order already IN it keeps
+         // it via withCurrentStatus / the API's same-status
+         // allowance. System statuses are always active.
+         if (!activeOnly || !defs) return true;
+         const def = defs.find((d) => d.key.toUpperCase() === s);
+         return !def || def.isSystem || def.isActive;
+      })
+      .map((s) => ({ value: s, label: labelForKey(s, defs) }));
 }
 
 /** Ordered Title-Case labels for a location (the form most legacy selectors use). */
 export function statusLabelsFor(
    location: StatusSelectorLocation,
    customConfig: unknown,
+   defs?: readonly OrderStatusDef[],
 ): string[] {
-   return statusOptionsFor(location, customConfig).map((o) => o.label);
+   return statusOptionsFor(location, customConfig, defs).map((o) => o.label);
 }
 
 /**
@@ -141,10 +193,14 @@ export function withCurrentStatus(labels: string[], current: unknown): string[] 
 }
 
 /** Sort Title-Case labels by the configured global order (unknown labels keep their relative order, last). */
-export function sortStatusLabels(labels: string[], customConfig: unknown): string[] {
-   const order = resolveOrderStatusOrder(customConfig);
+export function sortStatusLabels(
+   labels: string[],
+   customConfig: unknown,
+   defs?: readonly OrderStatusDef[],
+): string[] {
+   const order = resolveOrderStatusOrder(customConfig, defs);
    const rank = new Map<string, number>();
-   order.forEach((s, i) => rank.set(ORDER_STATUS_LABELS[s], i));
+   order.forEach((s, i) => rank.set(labelForKey(s, defs), i));
    return [...labels].sort(
       (a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER),
    );
@@ -153,9 +209,13 @@ export function sortStatusLabels(labels: string[], customConfig: unknown): strin
 /** The Order List's configured default status filter (empty = show All). */
 export function resolveOrderListDefaultStatuses(
    customConfig: unknown,
-): OrderStatusValue[] {
+   defs?: readonly OrderStatusDef[],
+): string[] {
    const cfg = asConfigObject(customConfig);
-   return knownStatuses(cfg[ORDER_LIST_DEFAULT_STATUSES_KEY]);
+   return knownInUniverse(
+      cfg[ORDER_LIST_DEFAULT_STATUSES_KEY],
+      universeKeys(defs),
+   );
 }
 
 /**
@@ -234,22 +294,24 @@ export const ORDER_CREATE_DEFAULT_STATUS_KEY = "orderCreateDefaultStatus";
 export interface OrderCreateDefaults {
    productId: string | null;
    source: string | null;
-   status: OrderStatusValue | null;
+   status: string | null;
 }
 
-export function resolveOrderCreateDefaults(customConfig: unknown): OrderCreateDefaults {
+export function resolveOrderCreateDefaults(
+   customConfig: unknown,
+   defs?: readonly OrderStatusDef[],
+): OrderCreateDefaults {
    const cfg = asConfigObject(customConfig);
    const productId = cfg[ORDER_CREATE_DEFAULT_PRODUCT_ID_KEY];
    const source = cfg[ORDER_CREATE_DEFAULT_SOURCE_KEY];
    const status = cfg[ORDER_CREATE_DEFAULT_STATUS_KEY];
+   const universe = new Set(universeKeys(defs));
    return {
       productId:
          typeof productId === "string" && productId.trim() !== "" ? productId : null,
       source: typeof source === "string" && source.trim() !== "" ? source : null,
       status:
-         typeof status === "string" && KNOWN.has(status)
-            ? (status as OrderStatusValue)
-            : null,
+         typeof status === "string" && universe.has(status) ? status : null,
    };
 }
 
@@ -262,10 +324,11 @@ export function resolveOrderCreateDefaults(customConfig: unknown): OrderCreateDe
  */
 export function resolveOrderCreateDefaultStatus(
    customConfig: unknown,
-): OrderStatusValue | null {
-   const configured = resolveOrderCreateDefaults(customConfig).status;
+   defs?: readonly OrderStatusDef[],
+): string | null {
+   const configured = resolveOrderCreateDefaults(customConfig, defs).status;
    if (!configured) return null;
-   const visible = statusOptionsFor("create", customConfig).map((o) => o.value);
+   const visible = statusOptionsFor("create", customConfig, defs).map((o) => o.value);
    if (visible.includes(configured)) return configured;
    if (visible.includes("PENDING")) return "PENDING";
    return visible[0] ?? "PENDING";
@@ -277,7 +340,10 @@ export function resolveOrderCreateDefaultStatus(
  * a present status must be a known OrderStatus; product/source
  * must be strings when present.
  */
-export function validateOrderCreateDefaultsInConfig(customConfig: unknown):
+export function validateOrderCreateDefaultsInConfig(
+   customConfig: unknown,
+   defs?: readonly OrderStatusDef[],
+):
    | { ok: true }
    | { ok: false; message: string } {
    if (
@@ -289,15 +355,16 @@ export function validateOrderCreateDefaultsInConfig(customConfig: unknown):
    }
    const cfg = customConfig as Record<string, unknown>;
    const status = cfg[ORDER_CREATE_DEFAULT_STATUS_KEY];
+   const universe = new Set(universeKeys(defs));
    if (
       status !== undefined &&
       status !== null &&
       status !== "" &&
-      (typeof status !== "string" || !KNOWN.has(status))
+      (typeof status !== "string" || !universe.has(status))
    ) {
       return {
          ok: false,
-         message: `${ORDER_CREATE_DEFAULT_STATUS_KEY} must be one of: ${ORDER_STATUSES.join(", ")}.`,
+         message: `${ORDER_CREATE_DEFAULT_STATUS_KEY} must be one of: ${[...universe].join(", ")}.`,
       };
    }
    for (const key of [ORDER_CREATE_DEFAULT_PRODUCT_ID_KEY, ORDER_CREATE_DEFAULT_SOURCE_KEY]) {

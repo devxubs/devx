@@ -22,6 +22,12 @@ import {
    ORDER_STATUSES,
 } from "@src/lib/orderStatus";
 import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
+import {
+   isStatusTransitionAllowedWithDefs,
+   resolveStatusInput,
+   validateStatusAssignment,
+} from "@src/lib/orderStatusRegistry";
+import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
 import { resolveSubmittedCourierStatus } from "@src/lib/courierSubmission";
 
 // Bulk order actions (Phase 3B, roadmap 3.5).
@@ -100,21 +106,23 @@ export async function POST(request: NextRequest) {
       }
 
       let nextStatus: string | undefined;
+      let statusDefs: Awaited<ReturnType<typeof loadEffectiveStatusDefs>> = [];
       if (action === "status") {
-         // Phase B1 (P1-4): the shared normaliser, so Title-Case /
-         // spaced forms ("Out for Delivery") are accepted exactly as
-         // in the single-order routes; unknown → 400, never 500.
-         const normalized = normalizeOrderStatus(body.status);
-         if (!normalized) {
+         // Custom Order Status: resolve the target against the
+         // effective registry (system + custom keys/labels),
+         // exactly as in the single-order routes; unknown → 400.
+         statusDefs = await loadEffectiveStatusDefs();
+         const resolved = resolveStatusInput(body.status, statusDefs);
+         if (!resolved) {
             return NextResponse.json(
                {
                   error: "Validation error",
-                  message: `status must be one of ${ORDER_STATUSES.join(", ")}.`,
+                  message: "status must be one of the registered order statuses.",
                },
                { status: 400 },
             );
          }
-         nextStatus = normalized;
+         nextStatus = resolved;
       }
       const courierName =
          action === "courier" ? String(body.courier || "").trim() : "";
@@ -226,7 +234,18 @@ export async function POST(request: NextRequest) {
                   // resurrect CANCELLED / FAILED / COMPLETED orders
                   // either (this path previously even re-deducted
                   // stock for "reactivated" orders).
-                  if (!isOrderStatusTransitionAllowed(order.status, target)) {
+                  // An inactive custom status cannot be newly
+                  // assigned (orders already in it were handled
+                  // by the same-status pass-through above).
+                  const assign = validateStatusAssignment(
+                     order.status,
+                     target,
+                     statusDefs,
+                  );
+                  if (!assign.ok) {
+                     return { ok: false, error: assign.message };
+                  }
+                  if (!isStatusTransitionAllowedWithDefs(order.status, target, statusDefs)) {
                      return {
                         ok: false,
                         error: `An order in status ${order.status} cannot be changed to ${target}`,

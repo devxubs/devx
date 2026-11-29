@@ -26,6 +26,10 @@ import Icon from "@src/components/Icon";
 import Autocomplete, { CustomAutocompleteOptionType } from "@src/components/Autocomplete";
 import { useSettings } from "@src/lib/settingsContext";
 import {
+   statusColorFor,
+   statusLabelFor,
+} from "@src/lib/orderStatusRegistry";
+import {
    calculateCustomerAnalytics,
    OrderRecord,
    CourierStatItem,
@@ -81,7 +85,7 @@ export default function CustomerProfileModal({
    customerId,
 }: CustomerProfileModalProps) {
    const router = useRouter();
-   const { formatCurrency } = useSettings();
+   const { formatCurrency, orderStatusDefs } = useSettings();
 
    const [customer, setCustomer] = useState<any>(null);
    const [loading, setLoading] = useState(false);
@@ -941,9 +945,15 @@ export default function CustomerProfileModal({
                                        {/* Order Status */}
                                        <TableCell align="center" sx={{ fontSize: "0.8rem" }}>
                                           <Chip
-                                             label={ord.status}
+                                             label={statusLabelFor(
+                                                ord.status,
+                                                orderStatusDefs,
+                                             )}
                                              size="small"
-                                             color={statusColorMap[ord.status] || "default"}
+                                             color={
+                                                statusColorMap[ord.status] ||
+                                                statusColorFor(ord.status, orderStatusDefs)
+                                             }
                                              sx={{
                                                 fontWeight: 700,
                                                 height: 22,
