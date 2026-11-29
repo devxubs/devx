@@ -379,7 +379,7 @@ model Order {
   orderCode          String?     @unique
   orderId            String      @unique // Human-readable e.g. ORD_1
   invoiceNo          String      @unique // INV-6012
-  status             OrderStatus @default(PENDING)
+  status             String      @default("PENDING")
   orderNote          String?
   orderSource        String?
   paymentMethod      String?
