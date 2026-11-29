@@ -727,13 +727,6 @@ export default function OrderDisplaySection({
                                              opacity: isActive ? 1 : 0.55,
                                           }}
                                        >
-                                          <Typography
-                                             component="span"
-                                             variant="body2"
-                                             color="text.secondary"
-                                          >
-                                             {i + 1}.{" "}
-                                          </Typography>
                                           {labelOf(status)}
                                           <Typography
                                              component="span"

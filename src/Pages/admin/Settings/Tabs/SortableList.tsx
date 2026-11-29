@@ -15,13 +15,17 @@ import Icon from "@src/components/Icon";
  * only the grip handle starts a drag (the handle carries
  * `touch-action: none`, so a touch drag never scrolls the list
  * from the handle), the dragged row follows the pointer with
- * an elevated style, and on release the drop index is applied
- * through the SAME move helpers the up/down buttons use — so
- * both methods always write the same order through the same
- * settings save flow. The scroll container auto-scrolls when
- * the pointer nears its top/bottom edge mid-drag. The up/down
- * buttons (and arrow keys on a focused grip) remain a fully
- * usable keyboard alternative.
+ * an elevated style, and the OTHER rows glide out of the way
+ * in real time (a ~200ms transform transition) so the
+ * insertion position is visible during the drag. On release
+ * the drop is applied through the SAME move helpers the
+ * up/down buttons use — so both methods always write the same
+ * order through the same settings save flow — and the dragged
+ * row settles into its slot on the same glide, with no jump.
+ * The scroll container auto-scrolls when the pointer nears
+ * its top/bottom edge mid-drag. The up/down buttons (and
+ * arrow keys on a focused grip) remain a fully usable
+ * keyboard alternative.
  */
 
 // ── Modal presentation (shared by the editor modals) ────────
@@ -190,12 +194,29 @@ interface DragSession {
    order: number[];
    /** Latest drop position (in list-order positions). */
    targetPos: number;
+   /** Latest clamped pointer travel of the dragged row. */
+   dy: number;
    startY: number;
    startScrollTop: number;
    container: HTMLElement;
    tops: number[];
    heights: number[];
+   /** Dragged row height + the list gap: the distance a
+       bystander row shifts when it moves one slot. */
+   slotSize: number;
 }
+
+interface SettleState {
+   /** List position the dragged row settles into. */
+   index: number;
+   dy: number;
+   animate: boolean;
+}
+
+// Bystander rows glide to their live positions and the
+// dragged row settles into its slot on the same ~200ms
+// ease-out curve, per the shared animation spec.
+const GLIDE_TRANSITION = "transform 200ms cubic-bezier(0.2, 0, 0, 1)";
 
 export function useDragSort({
    containerRef,
@@ -207,8 +228,13 @@ export function useDragSort({
    const [dragIndex, setDragIndex] = useState<number | null>(null);
    const [dropIndex, setDropIndex] = useState<number | null>(null);
    const [dragDy, setDragDy] = useState(0);
+   const [targetPos, setTargetPos] = useState(0);
+   const [orderState, setOrderState] = useState<number[]>([]);
+   const [slotSize, setSlotSize] = useState(0);
+   const [settle, setSettle] = useState<SettleState | null>(null);
    const rowsRef = useRef(new Map<number, HTMLElement>());
    const sessionRef = useRef<DragSession | null>(null);
+   const settleIdRef = useRef(0);
 
    const registerRow = (index: number) => (node: HTMLElement | null) => {
       if (node) rowsRef.current.set(index, node);
@@ -217,13 +243,41 @@ export function useDragSort({
 
    const endSession = (apply: boolean) => {
       const session = sessionRef.current;
-      if (session && apply && session.targetPos !== session.fromPos) {
+      if (!session) return;
+      sessionRef.current = null;
+      const moved = apply && session.targetPos !== session.fromPos;
+      // Where the dragged row visually is, relative to the
+      // natural top of the slot it ends in — it starts its
+      // settle exactly there, so the drop has no jump.
+      const settleDy = moved
+         ? session.dy -
+            (session.tops[session.targetPos] - session.tops[session.fromPos])
+         : session.dy;
+      const settleIndex = moved ? session.targetPos : session.fromPos;
+      if (moved) {
          onMoveTo(session.fromItem, session.order[session.targetPos]);
       }
-      sessionRef.current = null;
       setDragIndex(null);
       setDropIndex(null);
       setDragDy(0);
+      setTargetPos(0);
+      setOrderState([]);
+      setSlotSize(0);
+      // Settle in two phases: first render the row at its
+      // current visual offset with no transition (batched with
+      // the reorder, so nothing jumps), then flip on the glide
+      // and let it ease to rest.
+      const id = ++settleIdRef.current;
+      setSettle({ index: settleIndex, dy: settleDy, animate: false });
+      requestAnimationFrame(() => {
+         requestAnimationFrame(() => {
+            if (settleIdRef.current !== id) return;
+            setSettle((s) => (s ? { ...s, dy: 0, animate: true } : s));
+         });
+      });
+      window.setTimeout(() => {
+         if (settleIdRef.current === id) setSettle(null);
+      }, 300);
    };
 
    const handleProps = (index: number) => ({
@@ -233,6 +287,9 @@ export function useDragSort({
          if (!container) return;
          const indexes = [...rowsRef.current.keys()].sort((a, b) => a - b);
          if (!indexes.includes(index)) return;
+         // A new gesture supersedes any settle still running.
+         settleIdRef.current += 1;
+         setSettle(null);
          const containerRect = container.getBoundingClientRect();
          const tops: number[] = [];
          const heights: number[] = [];
@@ -244,16 +301,26 @@ export function useDragSort({
          // Geometry is captured in list order; the session works
          // with POSITIONS in that order, mapped back to item
          // indexes at drop time.
+         const fromPos = indexes.indexOf(index);
+         let gap = 0;
+         if (indexes.length > 1) {
+            gap =
+               fromPos < indexes.length - 1
+                  ? tops[fromPos + 1] - tops[fromPos] - heights[fromPos]
+                  : tops[fromPos] - tops[fromPos - 1] - heights[fromPos - 1];
+         }
          sessionRef.current = {
             fromItem: index,
-            fromPos: indexes.indexOf(index),
+            fromPos,
             order: indexes,
-            targetPos: indexes.indexOf(index),
+            targetPos: fromPos,
+            dy: 0,
             startY: e.clientY,
             startScrollTop: container.scrollTop,
             container,
             tops,
             heights,
+            slotSize: heights[fromPos] + Math.max(0, gap),
          };
          try {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -265,6 +332,9 @@ export function useDragSort({
          setDragIndex(index);
          setDropIndex(index);
          setDragDy(0);
+         setTargetPos(fromPos);
+         setOrderState(indexes);
+         setSlotSize(sessionRef.current.slotSize);
       },
       onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
          const session = sessionRef.current;
@@ -279,11 +349,19 @@ export function useDragSort({
          const travel =
             e.clientY - session.startY + (container.scrollTop - session.startScrollTop);
          const from = session.fromPos;
-         const minTravel = session.tops[0] - session.tops[from];
+         // Travel is clamped so the dragged row's CENTER can
+         // reach the outer edge of the first/last row (half a
+         // row past its center). Clamping at the end rows'
+         // centers instead would make the first/last drop
+         // positions unreachable: the drop test counts rows
+         // whose center is strictly above the dragged center.
+         const minTravel =
+            session.tops[0] - session.tops[from] - session.heights[from] / 2;
          const last = session.tops.length - 1;
          const maxTravel =
             session.tops[last] + session.heights[last] -
-            (session.tops[from] + session.heights[from]);
+            (session.tops[from] + session.heights[from]) +
+            session.heights[from] / 2;
          const dy = Math.max(minTravel, Math.min(maxTravel, travel));
          const center = session.tops[from] + session.heights[from] / 2 + dy;
          let target = 0;
@@ -291,7 +369,9 @@ export function useDragSort({
             if (j !== from && top + session.heights[j] / 2 < center) target += 1;
          });
          session.targetPos = target;
+         session.dy = dy;
          setDragDy(dy);
+         setTargetPos(target);
          setDropIndex(session.order[target]);
       },
       onPointerUp: () => endSession(true),
@@ -305,10 +385,24 @@ export function useDragSort({
       },
    });
 
-   /** Extra sx for a row at `index` while a drag is active. */
+   /** Extra sx for a row at `index` while dragging/settling. */
    const rowSx = (index: number): Record<string, any> => {
+      if (settle && index === settle.index) {
+         return {
+            transform: `translateY(${settle.dy}px)`,
+            position: "relative",
+            zIndex: 3,
+            bgcolor: "background.paper",
+            boxShadow: "0 8px 24px rgba(0, 0, 0, 0.20)",
+            cursor: "grabbing",
+            transition: settle.animate ? GLIDE_TRANSITION : "none",
+            "&:hover": { bgcolor: "background.paper" },
+         };
+      }
       if (dragIndex === null) return {};
       if (index === dragIndex) {
+         // The dragged row tracks the pointer 1:1 (no
+         // transition), elevated above the gliding rows.
          return {
             transform: `translateY(${dragDy}px)`,
             position: "relative",
@@ -320,10 +414,24 @@ export function useDragSort({
             "&:hover": { bgcolor: "background.paper" },
          };
       }
-      if (index === dropIndex) {
-         return { borderColor: "primary.main" };
+      // Live reordering: rows between the dragged row's origin
+      // and its current drop position shift one slot toward the
+      // origin, gliding on the shared transition — the insertion
+      // gap is visible while dragging, not only after release.
+      const pos = orderState.indexOf(index);
+      const fromPos = orderState.indexOf(dragIndex);
+      let shift = 0;
+      if (pos !== -1 && fromPos !== -1) {
+         if (fromPos < targetPos && pos > fromPos && pos <= targetPos) {
+            shift = -slotSize;
+         } else if (fromPos > targetPos && pos < fromPos && pos >= targetPos) {
+            shift = slotSize;
+         }
       }
-      return {};
+      return {
+         transform: `translateY(${shift}px)`,
+         transition: GLIDE_TRANSITION,
+      };
    };
 
    return { dragIndex, dropIndex, registerRow, handleProps, rowSx };
