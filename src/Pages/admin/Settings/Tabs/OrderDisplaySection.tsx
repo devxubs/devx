@@ -33,7 +33,6 @@ import {
 } from "@src/lib/orderStatusDisplay";
 import {
    STATUS_COLOR_PALETTE,
-   statusKeyFromLabel,
    statusLabelFor,
    type OrderStatusDef,
    type StatusColor,
@@ -175,8 +174,8 @@ export default function OrderDisplaySection({
    // array's identity changes. Rebuilding the options on every
    // render (e.g. on each keystroke's pageInput state update)
    // made MUI reset the input after every character, so typed
-   // text never stayed visible and Enter-to-create always saw
-   // an empty string. Stable identities fix both symptoms.
+   // text never stayed visible. Stable identities keep the
+   // typed text visible.
    const statusOrder = useMemo(
       () => resolveOrderStatusOrder(config, defs),
       [config, defs],
@@ -219,7 +218,7 @@ export default function OrderDisplaySection({
    const [busyKey, setBusyKey] = useState<string | null>(null);
    const [createName, setCreateName] = useState("");
    const [pageInput, setPageInput] = useState("");
-   const highlightRef = useRef<any>(null);
+   const createHighlightRef = useRef<any>(null);
    const [editingKey, setEditingKey] = useState<string | null>(null);
    const [renameDraft, setRenameDraft] = useState("");
    const [deleteTarget, setDeleteTarget] = useState<OrderStatusDef | null>(
@@ -258,7 +257,6 @@ export default function OrderDisplaySection({
          await refreshOrderStatusDefs();
          showSnackbar(`Status "${data?.def?.label ?? name}" created`, "success");
          setCreateName("");
-         setPageInput("");
       } catch (err: any) {
          showSnackbar(err?.message || "Failed to create status", "error");
       } finally {
@@ -308,20 +306,21 @@ export default function OrderDisplaySection({
       }
    };
 
-   // Enter-to-create on the page field: when the typed text
-   // does not exactly match an existing status and no option
-   // is highlighted for selection, Enter creates the status
-   // instead of selecting. Exact matches and highlighted
-   // options keep the normal autocomplete behaviour.
-   const handlePageKeyDown = (e: React.KeyboardEvent) => {
+   // Enter-to-create lives in the management modal only (the
+   // page field above just selects/reorders existing
+   // statuses). A highlighted option that DIFFERS from the
+   // typed text is a selection in progress — let MUI complete
+   // it. Anything else attempts the create: an exact match is
+   // rejected by the server as a duplicate with a clear
+   // message. On the create path the key is always swallowed
+   // so Enter can never submit a form or close the modal.
+   const handleModalCreateKeyDown = (e: React.KeyboardEvent) => {
       if (e.key !== "Enter") return;
-      const text = pageInput.trim();
+      const text = createName.trim();
       if (!text || busyKey) return;
-      const exact = defs.some(
-         (d) => d.label.trim().toLowerCase() === text.toLowerCase(),
-      );
-      if (exact || highlightRef.current) return;
-      if (statusKeyFromLabel(text) === "") return;
+      const hl = createHighlightRef.current;
+      if (hl && hl.label.trim().toLowerCase() !== text.toLowerCase())
+         return;
       e.preventDefault();
       e.stopPropagation();
       void createStatus(text);
@@ -413,9 +412,10 @@ export default function OrderDisplaySection({
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                      Status order, picker visibility, list defaults and
-                     table columns for orders. Custom statuses can be
-                     created here — they are neutral labels and never
-                     affect stock, delivery, revenue or reports.
+                     table columns for orders. Custom statuses are
+                     created and managed via Edit — they are neutral
+                     labels and never affect stock, delivery,
+                     revenue or reports.
                   </Typography>
                </Box>
 
@@ -426,8 +426,9 @@ export default function OrderDisplaySection({
                    every status (the resolver appends any status
                    the saved order does not mention), so removing
                    a chip moves that status to the end of the
-                   order. Typing a NEW name and pressing Enter
-                   creates a custom status immediately. */}
+                   order. This field only selects and reorders
+                   existing statuses — custom statuses are created
+                   in the Edit modal. */}
                <Stack spacing={0.75}>
                   <Stack direction="row" alignItems="center" spacing={0.5}>
                      <Typography
@@ -450,7 +451,6 @@ export default function OrderDisplaySection({
                   </Stack>
                   <Box
                      sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}
-                     onKeyDownCapture={handlePageKeyDown}
                   >
                         <CustomAutocomplete
                            multiple
@@ -464,9 +464,6 @@ export default function OrderDisplaySection({
                            onInputChange={(_e: any, v: string) =>
                               setPageInput(v ?? "")
                            }
-                           onHighlightChange={(_e: any, o: any) => {
-                              highlightRef.current = o;
-                           }}
                            onChange={(next: any) =>
                               // Value-first (see the note in
                               // OrderCreateDefaultsSection). The
@@ -485,11 +482,11 @@ export default function OrderDisplaySection({
                         />
                   </Box>
                   <Typography variant="caption" color="text.secondary">
-                     Pickers and lists follow this order. Type a new
-                     status name and press Enter to create it.
-                     Removing a chip moves that status to the end —
-                     use Edit to reorder precisely, set Create/Filters
-                     visibility, and manage custom statuses (
+                     Pickers and lists follow this order. Removing a
+                     chip moves that status to the end — use Edit to
+                     reorder precisely, set Create/Filters
+                     visibility, and create or manage custom
+                     statuses (
                      {hiddenInCreate.size} hidden in Create,{" "}
                      {hiddenInFilter.size} hidden in Filters).
                   </Typography>
@@ -599,30 +596,48 @@ export default function OrderDisplaySection({
                   immediately; system statuses are protected.
                </Typography>
 
-               {/* Create a custom status — Enter or Add. */}
-               <Stack direction="row" spacing={1} alignItems="flex-start">
-                  <TextField
-                     size="small"
-                     fullWidth
-                     placeholder="New status name"
-                     value={createName}
-                     disabled={busyKey === "create"}
-                     onChange={(e) => setCreateName(e.target.value)}
-                     onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                           e.preventDefault();
-                           void createStatus(createName);
-                        }
-                     }}
-                     inputProps={{ "aria-label": "New status name" }}
-                  />
-                  <Button
-                     variant="contained"
-                     disabled={!createName.trim() || busyKey === "create"}
-                     onClick={() => void createStatus(createName)}
-                  >
-                     Add
-                  </Button>
+               {/* Create a custom status — an autocomplete
+                   whose options are the existing statuses (so a
+                   duplicate name is visible before submitting);
+                   Enter or Add creates via the management API,
+                   which rejects duplicates with a message. */}
+               <Stack spacing={0.75}>
+                  <Stack direction="row" spacing={1} alignItems="flex-start">
+                     <Box
+                        sx={{ flex: 1 }}
+                        onKeyDownCapture={handleModalCreateKeyDown}
+                     >
+                        <CustomAutocomplete
+                           size="small"
+                           options={statusOptions}
+                           getOptionLabel={(o: any) => o.label}
+                           isOptionEqualToValue={(a: any, b: any) => a.value === b.value}
+                           value={null}
+                           inputValue={createName}
+                           disabled={busyKey === "create"}
+                           onInputChange={(_e: any, v: string) =>
+                              setCreateName(v ?? "")
+                           }
+                           onHighlightChange={(_e: any, o: any) => {
+                              createHighlightRef.current = o;
+                           }}
+                           placeholder="New status name"
+                        />
+                     </Box>
+                     <Button
+                        variant="contained"
+                        disabled={!createName.trim() || busyKey === "create"}
+                        onClick={() => void createStatus(createName)}
+                     >
+                        Add
+                     </Button>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                     Type a new name and press Enter to add a custom
+                     status. Picking an existing name only fills it
+                     in — creating a duplicate is rejected with a
+                     message.
+                  </Typography>
                </Stack>
 
                {/* Column captions, aligned with the rows below. */}
