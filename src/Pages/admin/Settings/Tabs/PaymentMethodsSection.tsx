@@ -114,16 +114,13 @@ export default function PaymentMethodsSection({
       // Drafts are keyed by row index; a removal shifts rows, so
       // in-flight text drafts are dropped rather than misapplied.
       setDraftNames({});
-      setDraftDescriptions({});
       write(methods.filter((_, i) => i !== index));
    };
 
    // Text edits stay local until blur (see the header comment).
    const [draftNames, setDraftNames] = useState<Record<number, string>>({});
-   const [draftDescriptions, setDraftDescriptions] = useState<Record<number, string>>({});
 
    const [newName, setNewName] = useState("");
-   const [newDescription, setNewDescription] = useState("");
    const addMethod = () => {
       const name = newName.trim();
       if (!name) return;
@@ -132,12 +129,10 @@ export default function PaymentMethodsSection({
          ...methods,
          {
             name,
-            description: newDescription.trim() || undefined,
             active: true,
          },
       ]);
       setNewName("");
-      setNewDescription("");
    };
 
    // ── Edit modal (snapshot on open; Cancel restores) ──
@@ -167,9 +162,7 @@ export default function PaymentMethodsSection({
          onConfigChange(PAYMENT_METHODS_KEY, snap.raw);
       }
       setDraftNames({});
-      setDraftDescriptions({});
       setNewName("");
-      setNewDescription("");
       setEditOpen(false);
    };
 
@@ -275,7 +268,7 @@ export default function PaymentMethodsSection({
                            {/* Line 1: drag grip, name, row
                                actions, up/down sort buttons —
                                the shared sortable row order. */}
-                           <Stack direction="row" alignItems="center" spacing={1}>
+                           <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
                               <GripHandle
                                  label={`Reorder ${method.name}`}
                                  dragging={methodsDrag.dragIndex === index}
@@ -314,6 +307,37 @@ export default function PaymentMethodsSection({
                                        </IconButton>
                                     </span>
                                  </Tooltip>
+<Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 104, flexShrink: 0 }}>
+                              <Typography variant="caption" color="text.secondary">
+                                 Active
+                              </Typography>
+                              <Switch
+                                 size="small"
+                                 checked={method.active}
+                                 onChange={(e) => patchRow(index, { active: e.target.checked })}
+                              />
+                           </Stack>
+                           {/* RP-7 (X1): per-method TxID flag. The
+                               switch shows the EFFECTIVE value
+                               (explicit flag, or the legacy
+                               bKash/Nagad/Rocket fallback);
+                               toggling stores the explicit flag. */}
+                           <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 84, flexShrink: 0 }}>
+                              <Typography variant="caption" color="text.secondary">
+                                 TxID
+                              </Typography>
+                              <Switch
+                                 size="small"
+                                 checked={paymentMethodRequiresTxId(
+                                    { [PAYMENT_METHODS_KEY]: methods },
+                                    method.name,
+                                 )}
+                                 onChange={(e) =>
+                                    patchRow(index, {
+                                       requiresTransactionId: e.target.checked,
+                                    })
+                                 }
+                              />
                                  <MoveButtons
                                     index={index}
                                     count={methods.length}
@@ -322,78 +346,6 @@ export default function PaymentMethodsSection({
                               </Stack>
                            </Stack>
 
-                           {/* Line 2: description + the two switches
-                               in fixed-width slots, so the switch
-                               columns align across every row. */}
-                           <Stack
-                              direction="row"
-                              alignItems="center"
-                              spacing={1.5}
-                              flexWrap="wrap"
-                              useFlexGap
-                              sx={{ pl: 5 }}
-                           >
-                              <TextField
-                                 size="small"
-                                 placeholder="Description (optional)"
-                                 value={draftDescriptions[index] ?? method.description ?? ""}
-                                 onChange={(e) =>
-                                    setDraftDescriptions((d) => ({
-                                       ...d,
-                                       [index]: e.target.value,
-                                    }))
-                                 }
-                                 onBlur={() => {
-                                    const description = (
-                                       draftDescriptions[index] ??
-                                       method.description ??
-                                       ""
-                                    ).trim();
-                                    setDraftDescriptions((d) => {
-                                       const copy = { ...d };
-                                       delete copy[index];
-                                       return copy;
-                                    });
-                                    if (description !== (method.description ?? "")) {
-                                       patchRow(index, {
-                                          description: description || undefined,
-                                       });
-                                    }
-                                 }}
-                                 sx={{ flex: 1, minWidth: 160 }}
-                              />
-                              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 104, flexShrink: 0 }}>
-                                 <Typography variant="caption" color="text.secondary">
-                                    Active
-                                 </Typography>
-                                 <Switch
-                                    size="small"
-                                    checked={method.active}
-                                    onChange={(e) => patchRow(index, { active: e.target.checked })}
-                                 />
-                              </Stack>
-                              {/* RP-7 (X1): per-method TxID flag. The
-                                  switch shows the EFFECTIVE value
-                                  (explicit flag, or the legacy
-                                  bKash/Nagad/Rocket fallback);
-                                  toggling stores the explicit flag. */}
-                              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 84, flexShrink: 0 }}>
-                                 <Typography variant="caption" color="text.secondary">
-                                    TxID
-                                 </Typography>
-                                 <Switch
-                                    size="small"
-                                    checked={paymentMethodRequiresTxId(
-                                       { [PAYMENT_METHODS_KEY]: methods },
-                                       method.name,
-                                    )}
-                                    onChange={(e) =>
-                                       patchRow(index, {
-                                          requiresTransactionId: e.target.checked,
-                                       })
-                                    }
-                                 />
-                              </Stack>
                            </Stack>
                         </Stack>
                      ))}
@@ -416,13 +368,6 @@ export default function PaymentMethodsSection({
                      value={newName}
                      onChange={(e) => setNewName(e.target.value)}
                      sx={{ width: 190 }}
-                  />
-                  <TextField
-                     size="small"
-                     placeholder="Description (optional)"
-                     value={newDescription}
-                     onChange={(e) => setNewDescription(e.target.value)}
-                     sx={{ flex: 1, minWidth: 160 }}
                   />
                   <Button
                      variant="outlined"

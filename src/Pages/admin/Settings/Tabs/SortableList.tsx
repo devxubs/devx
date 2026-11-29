@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { Box, IconButton, Stack, Tooltip } from "@mui/material";
 import Icon from "@src/components/Icon";
 
@@ -196,14 +196,21 @@ interface DragSession {
    targetPos: number;
    /** Latest clamped pointer travel of the dragged row. */
    dy: number;
+   /** Last pointer Y seen (moves are coalesced per frame). */
+   lastClientY: number;
    startY: number;
    startScrollTop: number;
    container: HTMLElement;
+   /** Container rect cached at drag start (the modal does not
+       move mid-drag), so moves need no layout reads. */
+   rect: DOMRect;
    tops: number[];
    heights: number[];
    /** Dragged row height + the list gap: the distance a
        bystander row shifts when it moves one slot. */
    slotSize: number;
+   /** Pending animation-frame callback, if any. */
+   rafId: number | null;
 }
 
 interface SettleState {
@@ -227,7 +234,6 @@ export function useDragSort({
 }) {
    const [dragIndex, setDragIndex] = useState<number | null>(null);
    const [dropIndex, setDropIndex] = useState<number | null>(null);
-   const [dragDy, setDragDy] = useState(0);
    const [targetPos, setTargetPos] = useState(0);
    const [orderState, setOrderState] = useState<number[]>([]);
    const [slotSize, setSlotSize] = useState(0);
@@ -241,9 +247,77 @@ export function useDragSort({
       else rowsRef.current.delete(index);
    };
 
+   // Performance model: a drag produces NO React state updates
+   // per pointer event. Pointer moves only record the latest
+   // Y; a single requestAnimationFrame per frame then (a)
+   // applies edge auto-scroll, (b) recomputes travel/drop
+   // position from geometry cached at drag start — no layout
+   // reads — and (c) writes the dragged row's transform
+   // DIRECTLY to its DOM node as a GPU-friendly translate3d,
+   // bypassing React entirely. React state changes only when
+   // the drop position actually changes (a handful of times
+   // per drag), which is what re-renders the bystander rows
+   // into their glided positions.
+   const computeDrag = (session: DragSession) => {
+      const container = session.container;
+      // Edge auto-scroll so long lists can be reordered in
+      // one gesture (one step per frame).
+      if (session.lastClientY < session.rect.top + 44) container.scrollTop -= 12;
+      else if (session.lastClientY > session.rect.bottom - 44) container.scrollTop += 12;
+
+      const travel =
+         session.lastClientY - session.startY +
+         (container.scrollTop - session.startScrollTop);
+      const from = session.fromPos;
+      // Travel is clamped so the dragged row's CENTER can
+      // reach the outer edge of the first/last row (half a
+      // row past its center). Clamping at the end rows'
+      // centers instead would make the first/last drop
+      // positions unreachable: the drop test counts rows
+      // whose center is strictly above the dragged center.
+      const minTravel =
+         session.tops[0] - session.tops[from] - session.heights[from] / 2;
+      const last = session.tops.length - 1;
+      const maxTravel =
+         session.tops[last] + session.heights[last] -
+         (session.tops[from] + session.heights[from]) +
+         session.heights[from] / 2;
+      const dy = Math.max(minTravel, Math.min(maxTravel, travel));
+      const center = session.tops[from] + session.heights[from] / 2 + dy;
+      let target = 0;
+      session.tops.forEach((top, j) => {
+         if (j !== from && top + session.heights[j] / 2 < center) target += 1;
+      });
+      session.dy = dy;
+      if (target !== session.targetPos) {
+         session.targetPos = target;
+         setTargetPos(target);
+         setDropIndex(session.order[target]);
+      }
+      const node = rowsRef.current.get(session.fromItem);
+      if (node) {
+         node.style.transform = `translate3d(0, ${dy}px, 0)`;
+      }
+   };
+
+   const scheduleFrame = (session: DragSession) => {
+      if (session.rafId !== null) return;
+      session.rafId = requestAnimationFrame(() => {
+         session.rafId = null;
+         if (sessionRef.current === session) computeDrag(session);
+      });
+   };
+
    const endSession = (apply: boolean) => {
       const session = sessionRef.current;
       if (!session) return;
+      // Settle from the freshest pointer position even if its
+      // frame has not run yet.
+      if (session.rafId !== null) {
+         cancelAnimationFrame(session.rafId);
+         session.rafId = null;
+      }
+      computeDrag(session);
       sessionRef.current = null;
       const moved = apply && session.targetPos !== session.fromPos;
       // Where the dragged row visually is, relative to the
@@ -259,7 +333,6 @@ export function useDragSort({
       }
       setDragIndex(null);
       setDropIndex(null);
-      setDragDy(0);
       setTargetPos(0);
       setOrderState([]);
       setSlotSize(0);
@@ -279,6 +352,19 @@ export function useDragSort({
          if (settleIdRef.current === id) setSettle(null);
       }, 300);
    };
+
+   // Drop handoff: the dragged row's transform was written
+   // directly to its DOM node during the drag. Once the
+   // reorder + settle render commits, clear those inline
+   // transforms BEFORE paint (layout effect) so the settle
+   // transform from rowSx takes over at the exact same visual
+   // position — no stale offset, no flicker.
+   useLayoutEffect(() => {
+      if (!settle) return;
+      rowsRef.current.forEach((node) => {
+         if (node.style.transform) node.style.transform = "";
+      });
+   }, [settle]);
 
    const handleProps = (index: number) => ({
       onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
@@ -315,13 +401,20 @@ export function useDragSort({
             order: indexes,
             targetPos: fromPos,
             dy: 0,
+            lastClientY: e.clientY,
             startY: e.clientY,
             startScrollTop: container.scrollTop,
             container,
+            rect: containerRect,
             tops,
             heights,
             slotSize: heights[fromPos] + Math.max(0, gap),
+            rafId: null,
          };
+         // The dragged row's transform is owned by direct DOM
+         // writes from here until the drop handoff.
+         const node = rowsRef.current.get(index);
+         if (node) node.style.transform = "translate3d(0, 0px, 0)";
          try {
             e.currentTarget.setPointerCapture(e.pointerId);
          } catch {
@@ -331,7 +424,6 @@ export function useDragSort({
          e.stopPropagation();
          setDragIndex(index);
          setDropIndex(index);
-         setDragDy(0);
          setTargetPos(fromPos);
          setOrderState(indexes);
          setSlotSize(sessionRef.current.slotSize);
@@ -339,40 +431,10 @@ export function useDragSort({
       onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
          const session = sessionRef.current;
          if (!session) return;
-         const container = session.container;
-         // Edge auto-scroll so long lists can be reordered in
-         // one gesture.
-         const rect = container.getBoundingClientRect();
-         if (e.clientY < rect.top + 44) container.scrollTop -= 12;
-         else if (e.clientY > rect.bottom - 44) container.scrollTop += 12;
-
-         const travel =
-            e.clientY - session.startY + (container.scrollTop - session.startScrollTop);
-         const from = session.fromPos;
-         // Travel is clamped so the dragged row's CENTER can
-         // reach the outer edge of the first/last row (half a
-         // row past its center). Clamping at the end rows'
-         // centers instead would make the first/last drop
-         // positions unreachable: the drop test counts rows
-         // whose center is strictly above the dragged center.
-         const minTravel =
-            session.tops[0] - session.tops[from] - session.heights[from] / 2;
-         const last = session.tops.length - 1;
-         const maxTravel =
-            session.tops[last] + session.heights[last] -
-            (session.tops[from] + session.heights[from]) +
-            session.heights[from] / 2;
-         const dy = Math.max(minTravel, Math.min(maxTravel, travel));
-         const center = session.tops[from] + session.heights[from] / 2 + dy;
-         let target = 0;
-         session.tops.forEach((top, j) => {
-            if (j !== from && top + session.heights[j] / 2 < center) target += 1;
-         });
-         session.targetPos = target;
-         session.dy = dy;
-         setDragDy(dy);
-         setTargetPos(target);
-         setDropIndex(session.order[target]);
+         // Record only — all computation and DOM writes are
+         // coalesced into one animation frame.
+         session.lastClientY = e.clientY;
+         scheduleFrame(session);
       },
       onPointerUp: () => endSession(true),
       onPointerCancel: () => endSession(false),
@@ -389,7 +451,7 @@ export function useDragSort({
    const rowSx = (index: number): Record<string, any> => {
       if (settle && index === settle.index) {
          return {
-            transform: `translateY(${settle.dy}px)`,
+            transform: `translate3d(0, ${settle.dy}px, 0)`,
             position: "relative",
             zIndex: 3,
             bgcolor: "background.paper",
@@ -401,10 +463,12 @@ export function useDragSort({
       }
       if (dragIndex === null) return {};
       if (index === dragIndex) {
-         // The dragged row tracks the pointer 1:1 (no
-         // transition), elevated above the gliding rows.
+         // Elevated dragged-row styling. The transform itself
+         // is written directly to the DOM node per animation
+         // frame (see the performance note above), so it is
+         // deliberately absent here; transition stays "none"
+         // so class updates can never animate the tracking.
          return {
-            transform: `translateY(${dragDy}px)`,
             position: "relative",
             zIndex: 3,
             bgcolor: "background.paper",
@@ -429,7 +493,7 @@ export function useDragSort({
          }
       }
       return {
-         transform: `translateY(${shift}px)`,
+         transform: `translate3d(0, ${shift}px, 0)`,
          transition: GLIDE_TRANSITION,
       };
    };
