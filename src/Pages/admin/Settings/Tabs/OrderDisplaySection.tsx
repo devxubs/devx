@@ -880,6 +880,7 @@ export default function OrderDisplaySection({
                               {isCustom && def && (
                                  <Stack spacing={1} sx={{ pl: 3.5 }}>
                                     <SettingsField label="Color">
+                                       <Box sx={{ width: 130, maxWidth: 130 }}>
                                        <CustomAutocomplete
                                           size="small"
                                           options={COLOR_OPTIONS}
@@ -904,6 +905,7 @@ export default function OrderDisplaySection({
                                           }}
                                           placeholder="Color"
                                        />
+                                       </Box>
                                     </SettingsField>
                                     <Stack
                                        direction="row"
