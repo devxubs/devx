@@ -12,11 +12,15 @@ import {
    TextField,
    Tooltip,
    Typography,
+   useTheme,
 } from "@mui/material";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import AlertDialog from "@src/components/AlertDialog";
-import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
+import SettingsField, {
+   SETTINGS_FIELD_MAX_WIDTH,
+} from "./SettingsField";
+import { settingsDesignSx } from "../Layout/settingsDesign";
 import Icon from "@src/components/Icon";
 import { useSettings } from "@src/lib/settingsContext";
 import { useSnackbar } from "@src/lib/snackbarContext";
@@ -163,6 +167,7 @@ export default function OrderDisplaySection({
    values,
    onConfigChange,
 }: OrderDisplaySectionProps) {
+   const theme = useTheme();
    const config = values?.customConfig;
    const {
       orderStatusDefs: defs,
@@ -617,7 +622,23 @@ export default function OrderDisplaySection({
             closeIcon
             sx={MODAL_SURFACE_SX}
          >
-            <Stack spacing={2} sx={{ flex: 1, minHeight: 0, mt: 0.5 }}>
+            {/* The shared Settings design layer is applied to
+                this modal's content root: the modal renders in
+                a portal OUTSIDE the Settings Layout subtree, so
+                without this its fields would keep the app
+                theme's taller/rounder metrics instead of the
+                Settings field standard (36px height, 8px
+                radius, 14px text, focus ring) that the tabs
+                get from the same layer. */}
+            <Stack
+               spacing={2}
+               sx={{
+                  flex: 1,
+                  minHeight: 0,
+                  mt: 0.5,
+                  ...settingsDesignSx(theme),
+               }}
+            >
                <Typography variant="body2" color="text.secondary">
                   One global order for statuses, applied to every status
                   selector. Hiding affects only the named picker —
@@ -738,7 +759,10 @@ export default function OrderDisplaySection({
                                        inputProps={{
                                           "aria-label": "Status name",
                                        }}
-                                       sx={{ width: 220, maxWidth: "100%" }}
+                                       sx={{
+                                          flex: 1,
+                                          maxWidth: SETTINGS_FIELD_MAX_WIDTH,
+                                       }}
                                     />
                                  ) : (
                                     <>
@@ -840,27 +864,22 @@ export default function OrderDisplaySection({
                                  />
                               </Stack>
 
-                              {/* Custom-status management line:
-                                  palette color and the Active
-                                  toggle. Rename sits beside the
-                                  name above and delete in the
-                                  row's control line. System
-                                  statuses are protected and get
-                                  no management controls. */}
+                              {/* Custom-status management area:
+                                  the palette color as a standard
+                                  Settings field on its own row
+                                  (shared SettingsField — label
+                                  above, control capped at the
+                                  shared 440px width), then the
+                                  color preview chip and the
+                                  Active toggle on their own row.
+                                  Rename sits beside the name
+                                  above and delete in the row's
+                                  control line. System statuses
+                                  are protected and get no
+                                  management controls. */}
                               {isCustom && def && (
-                                 <Stack
-                                    direction="row"
-                                    alignItems="center"
-                                    spacing={1}
-                                    sx={{ pl: 3.5, flexWrap: "wrap" }}
-                                 >
-                                    <Chip
-                                       size="small"
-                                       label={def.label}
-                                       color={def.color ?? "default"}
-                                       variant="outlined"
-                                    />
-                                    <Box sx={{ width: 120 }}>
+                                 <Stack spacing={1} sx={{ pl: 3.5 }}>
+                                    <SettingsField label="Color">
                                        <CustomAutocomplete
                                           size="small"
                                           options={COLOR_OPTIONS}
@@ -885,28 +904,40 @@ export default function OrderDisplaySection({
                                           }}
                                           placeholder="Color"
                                        />
-                                    </Box>
+                                    </SettingsField>
                                     <Stack
                                        direction="row"
                                        alignItems="center"
-                                       spacing={0.5}
+                                       spacing={1}
                                     >
-                                       <Switch
+                                       <Chip
                                           size="small"
-                                          checked={isActive}
-                                          disabled={rowBusy}
-                                          onChange={(e) =>
-                                             void patchStatus(def, {
-                                                isActive: e.target.checked,
-                                             })
-                                          }
-                                          inputProps={{
-                                             "aria-label": `Status ${def.label} active`,
-                                          }}
+                                          label={def.label}
+                                          color={def.color ?? "default"}
+                                          variant="outlined"
                                        />
-                                       <Typography variant="caption" color="text.secondary">
-                                          Active
-                                       </Typography>
+                                       <Stack
+                                          direction="row"
+                                          alignItems="center"
+                                          spacing={0.5}
+                                       >
+                                          <Switch
+                                             size="small"
+                                             checked={isActive}
+                                             disabled={rowBusy}
+                                             onChange={(e) =>
+                                                void patchStatus(def, {
+                                                   isActive: e.target.checked,
+                                                })
+                                             }
+                                             inputProps={{
+                                                "aria-label": `Status ${def.label} active`,
+                                             }}
+                                          />
+                                          <Typography variant="caption" color="text.secondary">
+                                             Active
+                                          </Typography>
+                                       </Stack>
                                     </Stack>
                                  </Stack>
                               )}
