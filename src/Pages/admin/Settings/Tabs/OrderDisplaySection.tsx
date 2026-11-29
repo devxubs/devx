@@ -21,6 +21,16 @@ import SettingsField, {
    SETTINGS_FIELD_MAX_WIDTH,
 } from "./SettingsField";
 import { settingsDesignSx } from "../Layout/settingsDesign";
+import {
+   GripHandle,
+   MODAL_ROW_SX,
+   MODAL_SCROLL_SX,
+   MODAL_SURFACE_SX,
+   MoveButtons,
+   moveItem as move,
+   moveItemTo,
+   useDragSort,
+} from "./SortableList";
 import Icon from "@src/components/Icon";
 import { useSettings } from "@src/lib/settingsContext";
 import { useSnackbar } from "@src/lib/snackbarContext";
@@ -54,95 +64,6 @@ const COLOR_OPTIONS: Array<{ value: StatusColor; label: string }> =
       value: c,
       label: c.charAt(0).toUpperCase() + c.slice(1),
    }));
-
-function move<T>(list: T[], index: number, delta: number): T[] {
-   const next = [...list];
-   const target = index + delta;
-   if (target < 0 || target >= next.length) return list;
-   [next[index], next[target]] = [next[target], next[index]];
-   return next;
-}
-
-function MoveButtons({
-   index,
-   count,
-   onMove,
-}: {
-   index: number;
-   count: number;
-   onMove: (delta: number) => void;
-}) {
-   return (
-      <Stack direction="row" spacing={0.5}>
-         <Tooltip title="Move up">
-            <span>
-               <IconButton
-                  size="small"
-                  disabled={index === 0}
-                  onClick={() => onMove(-1)}
-                  aria-label="Move up"
-               >
-                  <Icon icon="solar:alt-arrow-up-bold-duotone" size="16px" />
-               </IconButton>
-            </span>
-         </Tooltip>
-         <Tooltip title="Move down">
-            <span>
-               <IconButton
-                  size="small"
-                  disabled={index === count - 1}
-                  onClick={() => onMove(1)}
-                  aria-label="Move down"
-               >
-                  <Icon icon="solar:alt-arrow-down-bold-duotone" size="16px" />
-               </IconButton>
-            </span>
-         </Tooltip>
-      </Stack>
-   );
-}
-
-// Shared modal presentation (RP-7 C6 refinement): the surface
-// is capped to the viewport and laid out as a flex column, so
-// the CustomModal title row and the modal footer stay fixed
-// while only the row list scrolls. Width comes from the "md"
-// size token (640px) — a sensible measure for these row lists.
-const MODAL_SURFACE_SX = {
-   maxHeight: "calc(100vh - 48px)",
-   display: "flex",
-   flexDirection: "column",
-   overflow: "hidden",
-} as const;
-
-// The scrollable row region inside each modal: it takes the
-// leftover height, scrolls vertically with a thin scrollbar,
-// and never causes horizontal overflow.
-const MODAL_SCROLL_SX = {
-   flex: 1,
-   minHeight: 0,
-   overflowY: "auto",
-   overflowX: "hidden",
-   pr: 0.5,
-   scrollbarWidth: "thin",
-   scrollbarColor: "rgba(128, 128, 128, 0.45) transparent",
-   "&::-webkit-scrollbar": { width: 6 },
-   "&::-webkit-scrollbar-thumb": {
-      backgroundColor: "rgba(128, 128, 128, 0.35)",
-      borderRadius: 3,
-   },
-} as const;
-
-// One configuration row (status or column): compact, aligned,
-// subtle border, gentle hover — shared by both modals.
-const MODAL_ROW_SX = {
-   px: 1.5,
-   py: 0.75,
-   border: 1,
-   borderColor: "divider",
-   borderRadius: "8px",
-   transition: "background-color 0.15s ease",
-   "&:hover": { bgcolor: "action.hover" },
-} as const;
 
 /**
  * Order Display & Sorting settings (Sales & POS tab), including
@@ -366,6 +287,29 @@ export default function OrderDisplaySection({
          onConfigChange(key, snap[key]);
       }
    };
+
+   // Drag-and-drop sorting for both editor modals: a drop
+   // writes through the SAME config keys and helpers as the
+   // up/down buttons, so both methods always persist the same
+   // order through the same save flow.
+   const statusScrollRef = useRef<HTMLDivElement>(null);
+   const columnsScrollRef = useRef<HTMLDivElement>(null);
+   const statusDrag = useDragSort({
+      containerRef: statusScrollRef,
+      onMoveTo: (from, to) =>
+         onConfigChange(
+            ORDER_STATUS_ORDER_KEY,
+            moveItemTo(statusOrder, from, to),
+         ),
+   });
+   const columnsDrag = useDragSort({
+      containerRef: columnsScrollRef,
+      onMoveTo: (from, to) =>
+         onConfigChange(ORDER_TABLE_COLUMNS_KEY, {
+            order: moveItemTo(columnLayout.order, from, to),
+            hidden: columnLayout.hidden,
+         }),
+   });
 
    const openStatusEdit = () => {
       statusSnapshotRef.current = {
@@ -695,8 +639,9 @@ export default function OrderDisplaySection({
                <Stack
                   direction="row"
                   spacing={1}
-                  sx={{ px: 1.5, color: "text.secondary" }}
+                  sx={{ pl: 1, pr: 1.5, color: "text.secondary" }}
                >
+                  <Box sx={{ width: 32, flexShrink: 0 }} />
                   <Box sx={{ flex: 1 }}>
                      <Typography variant="caption">Status</Typography>
                   </Box>
@@ -711,7 +656,7 @@ export default function OrderDisplaySection({
                </Stack>
 
                {/* Scrollable status list. */}
-               <Box sx={MODAL_SCROLL_SX}>
+               <Box ref={statusScrollRef} sx={MODAL_SCROLL_SX}>
                   <Stack spacing={1}>
                      {statusOrder.map((status, i) => {
                         const def = defByKey.get(status);
@@ -719,12 +664,22 @@ export default function OrderDisplaySection({
                         const isActive = def?.isActive ?? true;
                         const rowBusy = busyKey === status;
                         return (
-                           <Stack key={status} spacing={0.75} sx={MODAL_ROW_SX}>
+                           <Stack
+                              key={status}
+                              spacing={0.75}
+                              ref={statusDrag.registerRow(i)}
+                              sx={{ ...MODAL_ROW_SX, ...statusDrag.rowSx(i) }}
+                           >
                               <Stack
                                  direction="row"
                                  alignItems="center"
                                  spacing={1}
                               >
+                                 <GripHandle
+                                    label={`Reorder ${labelOf(status)}`}
+                                    dragging={statusDrag.dragIndex === i}
+                                    {...statusDrag.handleProps(i)}
+                                 />
                                  {editingKey === status ? (
                                     <TextField
                                        size="small"
@@ -878,7 +833,7 @@ export default function OrderDisplaySection({
                                   are protected and get no
                                   management controls. */}
                               {isCustom && def && (
-                                 <Stack spacing={1} sx={{ pl: 3.5 }}>
+                                 <Stack spacing={1} sx={{ pl: 5 }}>
                                     <SettingsField label="Color">
                                        <Box sx={{ width: 130, maxWidth: 130 }}>
                                        <CustomAutocomplete
@@ -1001,7 +956,7 @@ export default function OrderDisplaySection({
                </Typography>
 
                {/* Scrollable column list. */}
-               <Box sx={MODAL_SCROLL_SX}>
+               <Box ref={columnsScrollRef} sx={MODAL_SCROLL_SX}>
                   <Stack spacing={1}>
                      {columnLayout.order.map((field, i) => {
                         const meta = ORDER_TABLE_CONFIGURABLE_FIELDS.find(
@@ -1015,8 +970,14 @@ export default function OrderDisplaySection({
                               direction="row"
                               alignItems="center"
                               spacing={1}
-                              sx={MODAL_ROW_SX}
+                              ref={columnsDrag.registerRow(i)}
+                              sx={{ ...MODAL_ROW_SX, ...columnsDrag.rowSx(i) }}
                            >
+                              <GripHandle
+                                 label={`Reorder ${meta.label} column`}
+                                 dragging={columnsDrag.dragIndex === i}
+                                 {...columnsDrag.handleProps(i)}
+                              />
                               <Typography variant="body2" sx={{ flex: 1 }}>
                                  {meta.label}
                               </Typography>

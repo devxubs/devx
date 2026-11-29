@@ -10,11 +10,22 @@ import {
    TextField,
    Tooltip,
    Typography,
+   useTheme,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
+import { settingsDesignSx } from "../Layout/settingsDesign";
+import {
+   GripHandle,
+   MODAL_ROW_SX,
+   MODAL_SCROLL_SX,
+   MODAL_SURFACE_SX,
+   MoveButtons,
+   moveItemTo,
+   useDragSort,
+} from "./SortableList";
 import {
    PAYMENT_METHODS_KEY,
    PaymentMethodConfig,
@@ -51,49 +62,12 @@ interface PaymentMethodsSectionProps {
  * inside a name behaves normally; switches, moves, remove and
  * the add form write through immediately.
  */
-// Modal layout (RP-7 redesign, same pattern as the Order
-// Display modals): the surface is a flex column capped to the
-// viewport, so the CustomModal title row and the footer stay
-// fixed while only the methods list scrolls.
-const MODAL_SURFACE_SX = {
-   maxHeight: "calc(100vh - 48px)",
-   display: "flex",
-   flexDirection: "column",
-   overflow: "hidden",
-} as const;
-
-const MODAL_SCROLL_SX = {
-   flex: 1,
-   minHeight: 0,
-   overflowY: "auto",
-   overflowX: "hidden",
-   pr: 0.5,
-   scrollbarWidth: "thin",
-   scrollbarColor: "rgba(128, 128, 128, 0.45) transparent",
-   "&::-webkit-scrollbar": { width: 6 },
-   "&::-webkit-scrollbar-thumb": {
-      backgroundColor: "rgba(128, 128, 128, 0.35)",
-      borderRadius: 3,
-   },
-} as const;
-
-// One payment method card: subtle border, comfortable padding,
-// gentle hover — rows stay visually separated without shadows.
-const METHOD_ROW_SX = {
-   px: 1.5,
-   py: 1.25,
-   border: 1,
-   borderColor: "divider",
-   borderRadius: "8px",
-   transition: "background-color 0.15s ease",
-   "&:hover": { bgcolor: "action.hover" },
-} as const;
-
 export default function PaymentMethodsSection({
    values,
    onChange,
    onConfigChange,
 }: PaymentMethodsSectionProps) {
+   const theme = useTheme();
    const config = values?.customConfig;
    const [methods, setMethods] = useState<PaymentMethodConfig[]>(() =>
       resolvePaymentMethods(config),
@@ -126,6 +100,15 @@ export default function PaymentMethodsSection({
       [next[index], next[target]] = [next[target], next[index]];
       write(next);
    };
+
+   // Drag-and-drop sorting: a drop writes through the same
+   // `write` path as the up/down buttons, so both methods
+   // persist the same order through the same save flow.
+   const methodsScrollRef = useRef<HTMLDivElement>(null);
+   const methodsDrag = useDragSort({
+      containerRef: methodsScrollRef,
+      onMoveTo: (from, to) => write(moveItemTo(methods, from, to)),
+   });
 
    const removeRow = (index: number) => {
       // Drafts are keyed by row index; a removal shifts rows, so
@@ -257,7 +240,20 @@ export default function PaymentMethodsSection({
             closeIcon
             sx={MODAL_SURFACE_SX}
          >
-            <Stack spacing={2} sx={{ flex: 1, minHeight: 0, mt: 0.5 }}>
+            {/* The shared Settings design layer is applied to
+                the modal content root (the modal renders in a
+                portal outside the Settings Layout subtree), so
+                its fields match the Status Order modal and the
+                Settings tabs exactly. */}
+            <Stack
+               spacing={2}
+               sx={{
+                  flex: 1,
+                  minHeight: 0,
+                  mt: 0.5,
+                  ...settingsDesignSx(theme),
+               }}
+            >
                <Typography variant="body2" color="text.secondary">
                   Renaming, deactivating or removing a method never changes
                   past payments — they keep the name they were recorded
@@ -267,19 +263,24 @@ export default function PaymentMethodsSection({
                {/* Scrollable methods list — only this region
                    scrolls; the title, Add row and footer stay
                    fixed. */}
-               <Box sx={MODAL_SCROLL_SX}>
+               <Box ref={methodsScrollRef} sx={MODAL_SCROLL_SX}>
                   <Stack spacing={1}>
                      {methods.map((method, index) => (
-                        <Stack key={`${method.name}-${index}`} spacing={1} sx={METHOD_ROW_SX}>
-                           {/* Line 1: position, name, row actions. */}
-                           <Stack direction="row" alignItems="center" spacing={1.5}>
-                              <Typography
-                                 variant="body2"
-                                 color="text.secondary"
-                                 sx={{ width: 22, textAlign: "right", flexShrink: 0 }}
-                              >
-                                 {index + 1}.
-                              </Typography>
+                        <Stack
+                           key={`${method.name}-${index}`}
+                           spacing={1}
+                           ref={methodsDrag.registerRow(index)}
+                           sx={{ ...MODAL_ROW_SX, ...methodsDrag.rowSx(index) }}
+                        >
+                           {/* Line 1: drag grip, name, row
+                               actions, up/down sort buttons —
+                               the shared sortable row order. */}
+                           <Stack direction="row" alignItems="center" spacing={1}>
+                              <GripHandle
+                                 label={`Reorder ${method.name}`}
+                                 dragging={methodsDrag.dragIndex === index}
+                                 {...methodsDrag.handleProps(index)}
+                              />
                               <TextField
                                  size="small"
                                  placeholder="Method name"
@@ -300,31 +301,7 @@ export default function PaymentMethodsSection({
                                  }}
                                  sx={{ flex: 1, minWidth: 140 }}
                               />
-                              <Stack direction="row" sx={{ flexShrink: 0 }}>
-                                 <Tooltip title="Move up">
-                                    <span>
-                                       <IconButton
-                                          size="small"
-                                          disabled={index === 0}
-                                          onClick={() => move(index, -1)}
-                                          aria-label="Move up"
-                                       >
-                                          <Icon icon="solar:alt-arrow-up-bold-duotone" size="16px" />
-                                       </IconButton>
-                                    </span>
-                                 </Tooltip>
-                                 <Tooltip title="Move down">
-                                    <span>
-                                       <IconButton
-                                          size="small"
-                                          disabled={index === methods.length - 1}
-                                          onClick={() => move(index, 1)}
-                                          aria-label="Move down"
-                                       >
-                                          <Icon icon="solar:alt-arrow-down-bold-duotone" size="16px" />
-                                       </IconButton>
-                                    </span>
-                                 </Tooltip>
+                              <Stack direction="row" alignItems="center" sx={{ flexShrink: 0 }}>
                                  <Tooltip title="Remove method">
                                     <span>
                                        <IconButton
@@ -337,6 +314,11 @@ export default function PaymentMethodsSection({
                                        </IconButton>
                                     </span>
                                  </Tooltip>
+                                 <MoveButtons
+                                    index={index}
+                                    count={methods.length}
+                                    onMove={(delta) => move(index, delta < 0 ? -1 : 1)}
+                                 />
                               </Stack>
                            </Stack>
 
@@ -349,7 +331,7 @@ export default function PaymentMethodsSection({
                               spacing={1.5}
                               flexWrap="wrap"
                               useFlexGap
-                              sx={{ pl: "38px" }}
+                              sx={{ pl: 5 }}
                            >
                               <TextField
                                  size="small"
