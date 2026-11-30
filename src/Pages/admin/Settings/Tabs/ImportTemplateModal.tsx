@@ -5,20 +5,20 @@ import {
    Alert,
    Box,
    Button,
+   ButtonBase,
    Chip,
    CircularProgress,
    Stack,
-   Tab,
-   Tabs,
    TextField,
    Typography,
    useTheme,
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
 import CustomModal from "@src/components/Modal";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import SettingsField from "./SettingsField";
-import { AccentSwatches, accentPresetName } from "./AccentSwatches";
+import { AccentSwatches, accentPresetName, shadeHex } from "./AccentSwatches";
 import { settingsDesignSx } from "../Layout/settingsDesign";
 import { INVOICE_TEMPLATES, SAMPLE_INVOICE_ORDER } from "@src/components/InvoiceTemplates/templates";
 import InvoiceRenderer from "@src/components/InvoiceTemplates/InvoiceRenderer";
@@ -155,60 +155,98 @@ export default function ImportTemplateModal({
 
    const base = INVOICE_TEMPLATES.find((t) => t.id === baseTemplateId) || INVOICE_TEMPLATES[0];
    const previewAccent = accentColor || globalAccent || base.accent;
+   // The modal's active colour: the selected invoice accent.
+   const accent = globalAccent || theme.palette.primary.main;
+   const canImport = method === "link" ? url.trim().length > 0 : file !== null;
 
    return (
       <CustomModal
          open={open}
          onClose={handleClose}
          title={step === "choose" ? "Import Invoice Template" : "Review Imported Template"}
-         size="lg"
+         size={step === "choose" ? "md" : "lg"}
          closeIcon
       >
          <Box sx={{ ...settingsDesignSx(theme) }}>
             {step === "choose" ? (
                <Stack spacing={2}>
-                  <Typography variant="body2" color="text.secondary">
-                     Import an invoice design from Google Docs. The document is converted into an
-                     editable DevX template — a base layout plus the header, footer, terms and accent
-                     colour recognised in the document. You review everything before anything is added.
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: -0.5 }}>
+                     Import an invoice design into your templates.
                   </Typography>
-                  <Tabs
-                     value={method}
-                     onChange={(_, v) => {
-                        setMethod(v);
-                        setError("");
-                     }}
-                     sx={{ borderBottom: 1, borderColor: "divider" }}
-                  >
-                     <Tab value="link" label="Google Docs Link" sx={{ textTransform: "none", fontWeight: 600 }} />
-                     <Tab value="upload" label="Upload .docx" sx={{ textTransform: "none", fontWeight: 600 }} />
-                  </Tabs>
+
+                  {/* Method selector — two selectable cards. */}
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+                     {(
+                        [
+                           {
+                              value: "link" as const,
+                              icon: "logos:google-docs",
+                              label: "Google Docs",
+                              description: "Import using a share link.",
+                           },
+                           {
+                              value: "upload" as const,
+                              icon: "vscode-icons:file-type-word",
+                              label: "Upload DOCX",
+                              description: "Import a .docx file.",
+                           },
+                        ]
+                     ).map((option) => {
+                        const selected = method === option.value;
+                        return (
+                           <ButtonBase
+                              key={option.value}
+                              aria-pressed={selected}
+                              onClick={() => {
+                                 setMethod(option.value);
+                                 setError("");
+                              }}
+                              sx={{
+                                 flex: 1,
+                                 justifyContent: "flex-start",
+                                 textAlign: "left",
+                                 borderRadius: 2,
+                                 border: "1.5px solid",
+                                 borderColor: selected ? accent : "divider",
+                                 bgcolor: selected
+                                    ? alpha(accent, theme.palette.mode === "dark" ? 0.16 : 0.07)
+                                    : "transparent",
+                                 px: 2,
+                                 py: 1.75,
+                                 transition: "border-color 0.15s ease, background-color 0.15s ease",
+                                 "&:hover": {
+                                    borderColor: selected ? accent : "text.secondary",
+                                 },
+                              }}
+                           >
+                              <Stack direction="row" spacing={1.5} alignItems="center">
+                                 <Icon icon={option.icon} size="28px" />
+                                 <Box>
+                                    <Typography variant="subtitle2" fontWeight={700} lineHeight={1.3}>
+                                       {option.label}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary">
+                                       {option.description}
+                                    </Typography>
+                                 </Box>
+                              </Stack>
+                           </ButtonBase>
+                        );
+                     })}
+                  </Stack>
 
                   {method === "link" ? (
-                     <Stack spacing={1.5}>
-                        <Typography variant="body2" color="text.secondary">
-                           In Google Docs, open your invoice design and choose{" "}
-                           <strong>Share → General access → “Anyone with the link” → Viewer</strong>,
-                           then copy the link and paste it here. Private documents cannot be fetched —
-                           export those as .docx and use the Upload tab instead. No Google password is
-                           ever asked for.
-                        </Typography>
-                        <SettingsField label="Google Docs Link">
-                           <TextField
-                              fullWidth
-                              size="small"
-                              value={url}
-                              onChange={(e) => setUrl(e.target.value)}
-                              placeholder="https://docs.google.com/document/d/…/edit?usp=sharing"
-                           />
-                        </SettingsField>
-                     </Stack>
+                     <SettingsField label="Google Docs URL" helper="Set access to Anyone with the link.">
+                        <TextField
+                           fullWidth
+                           size="small"
+                           value={url}
+                           onChange={(e) => setUrl(e.target.value)}
+                           placeholder="Paste your Google Docs link"
+                        />
+                     </SettingsField>
                   ) : (
                      <Stack spacing={1.5}>
-                        <Typography variant="body2" color="text.secondary">
-                           In Google Docs use <strong>File → Download → Microsoft Word (.docx)</strong>,
-                           then drop the file here. Maximum 5 MB.
-                        </Typography>
                         <Box
                            onDragOver={(e) => {
                               e.preventDefault();
@@ -222,27 +260,37 @@ export default function ImportTemplateModal({
                            }}
                            sx={{
                               border: "1.5px dashed",
-                              borderColor: dragOver ? "primary.main" : "divider",
+                              borderColor: dragOver ? accent : "divider",
                               borderRadius: 2,
-                              bgcolor: dragOver ? "action.hover" : "background.default",
-                              p: 3,
+                              bgcolor: dragOver ? alpha(accent, 0.08) : "background.default",
+                              px: 3,
+                              py: 3,
                               textAlign: "center",
-                              transition: "all 0.15s ease",
+                              transition: "border-color 0.15s ease, background-color 0.15s ease",
                            }}
                         >
-                           <Typography variant="body2" fontWeight={600} mb={0.5}>
-                              Drag &amp; drop your .docx file here
+                           <Icon icon="vscode-icons:file-type-word" size="36px" />
+                           <Typography variant="body2" fontWeight={600} mt={1}>
+                              Drop your DOCX file here
                            </Typography>
-                           <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
-                              or
+                           <Typography variant="body2" color="text.secondary">
+                              or{" "}
+                              <Box
+                                 component="span"
+                                 onClick={() => fileInputRef.current?.click()}
+                                 sx={{
+                                    color: accent,
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                    "&:hover": { textDecoration: "underline" },
+                                 }}
+                              >
+                                 browse files
+                              </Box>
                            </Typography>
-                           <Button
-                              variant="outlined"
-                              size="small"
-                              onClick={() => fileInputRef.current?.click()}
-                           >
-                              Browse File
-                           </Button>
+                           <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+                              DOCX · Maximum 5 MB
+                           </Typography>
                            <input
                               ref={fileInputRef}
                               type="file"
@@ -269,18 +317,32 @@ export default function ImportTemplateModal({
 
                   {error && <Alert severity="error">{error}</Alert>}
 
-                  <Stack direction="row" justifyContent="flex-end" spacing={1.5}>
+                  <Stack
+                     direction="row"
+                     justifyContent="flex-end"
+                     spacing={1.5}
+                     pt={2}
+                     borderTop="1px solid"
+                     borderColor="divider"
+                  >
                      <Button variant="outlined" color="inherit" onClick={handleClose} disabled={loading}>
                         Cancel
                      </Button>
-                     <Button
-                        variant="contained"
-                        onClick={runImport}
-                        disabled={loading || (method === "link" ? !url.trim() : !file)}
-                        startIcon={loading ? <CircularProgress size={16} color="inherit" /> : undefined}
-                     >
-                        {loading ? "Converting…" : "Fetch & Convert"}
-                     </Button>
+                     {(canImport || loading) && (
+                        <Button
+                           variant="contained"
+                           onClick={runImport}
+                           disabled={loading}
+                           startIcon={loading ? <CircularProgress size={16} color="inherit" /> : undefined}
+                           sx={{
+                              bgcolor: accent,
+                              color: "#fff",
+                              "&:hover": { bgcolor: shadeHex(accent, -12) },
+                           }}
+                        >
+                           {loading ? "Importing…" : "Import Template"}
+                        </Button>
+                     )}
                   </Stack>
                </Stack>
             ) : (
