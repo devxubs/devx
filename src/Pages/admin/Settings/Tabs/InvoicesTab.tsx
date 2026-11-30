@@ -7,6 +7,7 @@ import {
    TextField,
    Typography,
    Box,
+   ButtonBase,
    FormControlLabel,
    Card,
    CardContent,
@@ -17,6 +18,7 @@ import {
    Tab,
    IconButton,
    Tooltip,
+   useTheme,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import SettingsField from "./SettingsField";
@@ -36,6 +38,7 @@ import {
    newCustomInvoiceTemplateId,
    resolveCustomInvoiceTemplates,
 } from "@src/lib/customInvoiceTemplates";
+import { settingsDesignSx } from "../Layout/settingsDesign";
 
 interface InvoicesTabProps {
    values: any;
@@ -60,6 +63,70 @@ const accentColorPresets = [
    { name: "Monochrome Black", hex: "#000000" },
 ];
 
+// Lighten (positive percent) or darken (negative) a #RRGGBB
+// colour — used only to draw the two-tone swatches below; the
+// stored accent value is always the preset hex itself.
+function shadeHex(hex: string, percent: number): string {
+   const n = parseInt(hex.replace("#", ""), 16);
+   if (Number.isNaN(n)) return hex;
+   const t = percent < 0 ? 0 : 255;
+   const p = Math.abs(percent) / 100;
+   const mix = (c: number) => Math.round((t - c) * p) + c;
+   const r = mix((n >> 16) & 0xff);
+   const g = mix((n >> 8) & 0xff);
+   const b = mix(n & 0xff);
+   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+// Circular accent swatches (redesign): each preset is a 40px
+// two-tone circle — the accent hex split diagonally with a
+// deeper shade of itself, the way the templates shade the
+// accent in their headers and table bands. The selected
+// swatch carries an outer ring offset from the circle. The
+// stored value never changes: picking a swatch writes the
+// preset hex through the same handler the old chips used.
+function AccentSwatches({
+   value,
+   onPick,
+}: {
+   value: string;
+   onPick: (hex: string) => void;
+}) {
+   return (
+      <Stack direction="row" spacing={1.25} flexWrap="wrap" gap={1.25} alignItems="center">
+         {accentColorPresets.map((c) => {
+            const selected = value === c.hex;
+            const second =
+               c.hex === "#000000" ? shadeHex(c.hex, 32) : shadeHex(c.hex, -30);
+            return (
+               <Tooltip key={c.hex} title={c.name} disableInteractive>
+                  <ButtonBase
+                     aria-label={c.name}
+                     aria-pressed={selected}
+                     onClick={() => onPick(c.hex)}
+                     sx={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: "50%",
+                        flexShrink: 0,
+                        background: `linear-gradient(135deg, ${c.hex} 0 50%, ${second} 50% 100%)`,
+                        border: "1px solid",
+                        borderColor: "divider",
+                        transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                        "&:hover": { transform: "scale(1.08)" },
+                        boxShadow: (theme) =>
+                           selected
+                              ? `0 0 0 2px ${theme.palette.background.paper}, 0 0 0 5px ${theme.palette.primary.main}`
+                              : "none",
+                     }}
+                  />
+               </Tooltip>
+            );
+         })}
+      </Stack>
+   );
+}
+
 const DEFAULT_TERMS =
    "Goods once sold can be exchanged within 7 days with original invoice. Preserve this receipt for warranty claims.";
 
@@ -81,15 +148,17 @@ const VISIBILITY_FIELDS: {
 // RP-7 (C4): card thumbnail — the ACTUAL template rendered with
 // the shared sample order at design width, scaled down and
 // centre-cropped. No image assets: it reuses InvoiceRenderer, so
-// a thumbnail can never drift from the real design. Memoized on
-// the (module-constant) template object with a fixed sample
-// customization, so it renders once and never re-renders while
-// the admin edits other fields. Decorative only — the eye button
-// remains the full preview path.
+// a thumbnail can never drift from the real design. The
+// thumbnail renders with the SELECTED accent colour (the same
+// value the print path spreads into the customization), so
+// changing the accent updates every card live; the memo
+// re-renders exactly when that accent prop changes.
 const TemplateThumbnail = memo(function TemplateThumbnail({
    template,
+   accentColor,
 }: {
    template: InvoiceTemplateMeta;
+   accentColor?: string;
 }) {
    return (
       <Box
@@ -122,7 +191,7 @@ const TemplateThumbnail = memo(function TemplateThumbnail({
                templateId={template.id}
                customization={{
                   templateId: template.id,
-                  accentColor: template.accent,
+                  accentColor: accentColor || template.accent,
                   paperSize: template.paperSize as any,
                }}
             />
@@ -138,14 +207,19 @@ const TemplateThumbnail = memo(function TemplateThumbnail({
 const CustomTemplateThumbnail = memo(function CustomTemplateThumbnail({
    template,
    cacheKey,
+   accentColor,
 }: {
    template: CustomInvoiceTemplate;
    cacheKey: string;
+   accentColor?: string;
 }) {
    void cacheKey;
    const base = INVOICE_TEMPLATES.find((t) => t.id === template.baseTemplateId);
+   // Fallback chain mirrors the print path: the template's own
+   // accent wins; otherwise the selected global accent; otherwise
+   // the base layout's own accent (the renderer's own fallback).
    const customization = applyInvoiceTemplateSelection(
-      { templateId: template.id, accentColor: base?.accent },
+      { templateId: template.id, accentColor: accentColor || base?.accent },
       { [CUSTOM_INVOICE_TEMPLATES_KEY]: [template] },
    );
    return (
@@ -199,8 +273,16 @@ interface BuilderDraft {
 }
 
 export default function InvoicesTab({ values, onChange, onConfigChange }: InvoicesTabProps) {
+   const theme = useTheme();
    const customConfig = values.customConfig || {};
    const activeTemplateId = customConfig.invoiceTemplateId || values.invoiceTemplateId || "classic-pro";
+   // The selected invoice accent: drives the swatch selector,
+   // every built-in card's top strip and thumbnail, and the
+   // selected card's border — one value, applied live.
+   const selectedAccent = customConfig.accentColor || "#0F766E";
+   const selectedAccentName =
+      accentColorPresets.find((c) => c.hex === selectedAccent)?.name ||
+      selectedAccent;
    const customTemplates = resolveCustomInvoiceTemplates(customConfig);
    const activeCustom = findCustomInvoiceTemplate(customConfig, activeTemplateId);
 
@@ -256,13 +338,6 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
          INVOICE_TEMPLATES[0];
       const draft = draftFromGlobals(base.id, base.accent);
       draft.name = "Custom Template";
-      setBuilderError("");
-      setBuilder(draft);
-   };
-
-   const openDuplicateBuiltIn = (t: InvoiceTemplateMeta) => {
-      const draft = draftFromGlobals(t.id, t.accent);
-      draft.name = `${t.name} Copy`;
       setBuilderError("");
       setBuilder(draft);
    };
@@ -431,34 +506,14 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                   label="Invoice Accent Color"
                   helper="The accent colour the selected invoice template is rendered with."
                >
-                  <Stack direction="row" spacing={1} flexWrap="wrap" gap={1}>
-                     {accentColorPresets.map((c) => {
-                        const isCurrentAccent = (customConfig.accentColor || "#0F766E") === c.hex;
-                        return (
-                           <Chip
-                              key={c.hex}
-                              label={c.name}
-                              onClick={() => onConfigChange("accentColor", c.hex)}
-                              icon={
-                                 <Box
-                                    sx={{
-                                       width: 14,
-                                       height: 14,
-                                       borderRadius: "50%",
-                                       bgcolor: c.hex,
-                                       border: "1px solid #FFF",
-                                    }}
-                                 />
-                              }
-                              variant={isCurrentAccent ? "filled" : "outlined"}
-                              color={isCurrentAccent ? "primary" : "default"}
-                              sx={{
-                                 fontWeight: 600,
-                                 borderColor: isCurrentAccent ? c.hex : "divider",
-                              }}
-                           />
-                        );
-                     })}
+                  <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" gap={1.5}>
+                     <AccentSwatches
+                        value={selectedAccent}
+                        onPick={(hex) => onConfigChange("accentColor", hex)}
+                     />
+                     <Typography variant="body2" fontWeight={600}>
+                        {selectedAccentName}
+                     </Typography>
                   </Stack>
                </SettingsField>
                <SettingsField
@@ -481,40 +536,57 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
             {/* Visibility toggles — RP-2 (D6/D7): all eight persist
                 to customConfig; the two of the same name that used
                 to be StoreSetting columns are not read anywhere. */}
-            <Typography variant="subtitle2" fontWeight={700} mt={2.5} mb={1}>
+            <Typography variant="subtitle2" fontWeight={700} mt={2.5} mb={0.5}>
                Invoice Elements
             </Typography>
-            {/* Switch rows follow the same standard: external
-                label with explanatory text, one per row, no
-                per-toggle cards. */}
-            <Stack spacing={2}>
-               {VISIBILITY_FIELDS.map((item) => {
+            <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
+               Choose what prints on every invoice. Changes apply to the selected template and previews immediately.
+            </Typography>
+            {/* Redesigned panel: one divided surface, title and
+                description on the left, the switch pinned to the
+                right edge of every row — consistent placement and
+                spacing across all eight elements. The keys,
+                defaults and write path are unchanged. */}
+            <Box
+               sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 2,
+                  overflow: "hidden",
+                  bgcolor: "background.paper",
+               }}
+            >
+               {VISIBILITY_FIELDS.map((item, index) => {
                   const isChecked = Boolean(customConfig[item.key] ?? true);
                   return (
-                     <FormControlLabel
-                        key={item.key}
-                        control={
+                     <React.Fragment key={item.key}>
+                        {index > 0 && <Divider />}
+                        <Stack
+                           direction="row"
+                           alignItems="center"
+                           justifyContent="space-between"
+                           spacing={2}
+                           sx={{ px: 2, py: 1.5 }}
+                        >
+                           <Box minWidth={0}>
+                              <Typography variant="subtitle2" fontWeight={600}>
+                                 {item.label}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                 {item.desc}
+                              </Typography>
+                           </Box>
                            <CustomSwitch
                               checked={isChecked}
                               onChange={(e) =>
                                  onConfigChange(item.key, e.target.checked)
                               }
                            />
-                        }
-                        label={
-                           <Box>
-                              <Typography variant="subtitle2" fontWeight={600}>
-                                 {item.label}
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary">
-                                 {item.desc}
-                              </Typography>
-                           </Box>
-                        }
-                     />
+                        </Stack>
+                     </React.Fragment>
                   );
                })}
-            </Stack>
+            </Box>
          </Box>
 
          <Divider />
@@ -525,7 +597,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                Built-in Templates
             </Typography>
             <Typography variant="body2" color="text.secondary" mb={1}>
-               Select the default invoice template, preview a design, or duplicate one to customize it.
+               Select the default invoice template, or click a card to preview it with sample data. Every preview renders live with the selected accent colour.
                {activeCustom && (
                   <>
                      {" "}Currently active: the custom template{" "}
@@ -554,6 +626,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                      <Grid size={{ xs: 12, sm: 6, lg: 4 }} key={template.id}>
                         <Card
                            variant="outlined"
+                           onClick={() => handleOpenPreview(template.id)}
                            sx={{
                               height: "100%",
                               display: "flex",
@@ -562,17 +635,42 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                               borderRadius: 2,
                               transition: "all 0.2s",
                               borderWidth: isSelected ? 2 : 1,
-                              borderColor: isSelected ? "primary.main" : "divider",
+                              borderColor: isSelected ? selectedAccent : "divider",
                               bgcolor: isSelected ? "action.selected" : "background.paper",
                               position: "relative",
                               overflow: "hidden",
+                              cursor: "pointer",
+                              "&:hover": {
+                                 borderColor: isSelected ? selectedAccent : "text.secondary",
+                                 boxShadow: (theme) => theme.shadows[4],
+                              },
                            }}
                         >
-                           <Box sx={{ height: 6, bgcolor: template.accent }} />
+                           {/* The card's accent strip follows the
+                               SELECTED accent colour, like the
+                               thumbnail rendered inside it. */}
+                           <Box sx={{ height: 6, bgcolor: selectedAccent }} />
+                           {isSelected && (
+                              <Chip
+                                 label="Active"
+                                 size="small"
+                                 color="primary"
+                                 sx={{
+                                    position: "absolute",
+                                    top: 14,
+                                    left: 12,
+                                    zIndex: 1,
+                                    height: 22,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    boxShadow: (theme) => theme.shadows[3],
+                                 }}
+                              />
+                           )}
                            <CardContent sx={{ p: 2, flexGrow: 1 }}>
-                              <TemplateThumbnail template={template} />
-                              <Stack direction="row" justifyContent="space-between" alignItems="flex-start" mb={1}>
-                                 <Typography variant="subtitle1" fontWeight={700}>
+                              <TemplateThumbnail template={template} accentColor={selectedAccent} />
+                              <Stack direction="row" justifyContent="center" alignItems="center" spacing={1}>
+                                 <Typography variant="subtitle1" fontWeight={700} textAlign="center">
                                     {template.name}
                                  </Typography>
                                  <Chip
@@ -582,50 +680,21 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                     sx={{ fontWeight: 700, fontSize: "10px", height: 20 }}
                                  />
                               </Stack>
-                              <Typography variant="caption" color="text.secondary" display="block" mb={2} sx={{ minHeight: 36 }}>
-                                 {template.description}
-                              </Typography>
-                              {isSelected && (
-                                 <Chip
-                                    icon={<Icon icon="solar:check-circle-bold" size="small" />}
-                                    label="Active Default Template"
-                                    color="primary"
-                                    size="small"
-                                    sx={{ mb: 1.5, fontWeight: 700 }}
-                                 />
-                              )}
                            </CardContent>
-                           <Divider />
-                           <Stack direction="row" spacing={1} p={1.5} bgcolor="background.default" alignItems="center">
+                           <Box sx={{ px: 2, pb: 2, display: "flex", justifyContent: "center" }}>
                               <Button
                                  variant={isSelected ? "contained" : "outlined"}
                                  color={isSelected ? "primary" : "inherit"}
                                  size="small"
-                                 fullWidth
-                                 onClick={() => handleSelectDefaultTemplate(template.id)}
+                                 sx={{ minWidth: 150 }}
+                                 onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectDefaultTemplate(template.id);
+                                 }}
                               >
-                                 {isSelected ? "Selected" : "Set as Default"}
+                                 {isSelected ? "Selected" : "Set As Default"}
                               </Button>
-                              <Tooltip disableInteractive title="Live Preview with Sample Data">
-                                 <IconButton
-                                    size="small"
-                                    color="primary"
-                                    onClick={() => handleOpenPreview(template.id)}
-                                    sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                 >
-                                    <Icon icon="solar:eye-bold" size="small" />
-                                 </IconButton>
-                              </Tooltip>
-                              <Tooltip disableInteractive title="Duplicate & Customize">
-                                 <IconButton
-                                    size="small"
-                                    onClick={() => openDuplicateBuiltIn(template)}
-                                    sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                 >
-                                    <Icon icon="solar:copy-bold" size="small" />
-                                 </IconButton>
-                              </Tooltip>
-                           </Stack>
+                           </Box>
                         </Card>
                      </Grid>
                   );
@@ -659,7 +728,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
 
             {customTemplates.length === 0 ? (
                <Typography variant="body2" color="text.secondary">
-                  No custom templates yet. Create one, or duplicate a built-in template above to customize it.
+                  No custom templates yet. Create one with the button above — you can base it on any built-in layout.
                </Typography>
             ) : (
                <Grid container spacing={2}>
@@ -686,7 +755,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                            >
                               <Box sx={{ height: 6, bgcolor: ct.accentColor || base?.accent || "#0F766E" }} />
                               <CardContent sx={{ p: 2, flexGrow: 1 }}>
-                                 <CustomTemplateThumbnail template={ct} cacheKey={JSON.stringify(ct)} />
+                                 <CustomTemplateThumbnail template={ct} cacheKey={JSON.stringify(ct)} accentColor={customConfig.accentColor} />
                                  <Typography variant="subtitle1" fontWeight={700}>
                                     {ct.name}
                                  </Typography>
@@ -761,39 +830,57 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
             )}
          </Box>
 
-         {/* 4. PREVIEW MODAL (built-in + custom) */}
+         {/* 4. PREVIEW MODAL (built-in + custom) — the preview
+             area is the only scroll region; the actions stay
+             pinned beneath it, and the modal keeps the shared
+             CustomModal padding instead of the old p:0 override
+             that left the title flush against the edges. */}
          <CustomModal
             open={previewModalOpen}
             onClose={() => setPreviewModalOpen(false)}
             title={`Invoice Preview — ${previewName}`}
-            sx={{ width: { xs: "95%", sm: "85%", md: 850 }, p: 0, borderRadius: 2 }}
+            closeIcon
+            sx={{ width: { xs: "95%", sm: "85%", md: 850 }, borderRadius: 2 }}
          >
-            <Box p={3} maxHeight="80vh" overflow="auto">
+            <Box
+               sx={{
+                  maxHeight: "72vh",
+                  overflow: "auto",
+                  borderRadius: 1,
+                  bgcolor: "background.default",
+                  p: 2,
+               }}
+            >
                <InvoiceRenderer
                   order={SAMPLE_INVOICE_ORDER}
                   customization={previewCustomization}
                   templateId={previewCustomization.templateId}
                />
-               <Stack direction="row" justifyContent="space-between" mt={3} pt={2} borderTop="1px solid" borderColor="divider">
-                  <Button onClick={() => setPreviewModalOpen(false)} color="inherit">
-                     Close Preview
-                  </Button>
-                  <Button
-                     variant="contained"
-                     color="primary"
-                     startIcon={<Icon icon="solar:check-circle-bold" size="small" />}
-                     onClick={() => {
-                        handleSelectDefaultTemplate(previewTemplateId);
-                        setPreviewModalOpen(false);
-                     }}
-                  >
-                     Set as Active Default
-                  </Button>
-               </Stack>
             </Box>
+            <Stack direction="row" justifyContent="space-between" mt={2}>
+               <Button onClick={() => setPreviewModalOpen(false)} color="inherit">
+                  Close Preview
+               </Button>
+               <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={<Icon icon="solar:check-circle-bold" size="small" />}
+                  onClick={() => {
+                     handleSelectDefaultTemplate(previewTemplateId);
+                     setPreviewModalOpen(false);
+                  }}
+               >
+                  Set as Active Default
+               </Button>
+            </Stack>
          </CustomModal>
 
-         {/* 5. CUSTOM TEMPLATE BUILDER */}
+         {/* 5. CUSTOM TEMPLATE BUILDER — shared CustomModal; the
+             form/preview area scrolls on its own (the modal
+             renders in a portal, so the Settings design layer is
+             spread onto the scroll root for the standard field
+             metrics), and the actions stay pinned beneath it
+             instead of scrolling away or leaving a gap. */}
          <CustomModal
             open={builder !== null}
             onClose={() => setBuilder(null)}
@@ -802,7 +889,16 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
             closeIcon
          >
             {builder && builderPreviewCustomization && (
-               <Grid container spacing={2.5} sx={{ mt: 0.5 }}>
+               <>
+               <Box
+                  sx={{
+                     maxHeight: "72vh",
+                     overflowY: "auto",
+                     pr: 0.5,
+                     ...settingsDesignSx(theme),
+                  }}
+               >
+               <Grid container spacing={2.5}>
                   <Grid size={{ xs: 12, md: 6 }}>
                      <Stack spacing={2}>
                         <SettingsField
@@ -821,7 +917,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                         </SettingsField>
                         <SettingsField
                            label="Base Layout"
-                           helper="The built-in design this template is based on."
+                           helper={`The built-in design this template is based on. Paper size follows the base layout${builderBase ? ` (${builderBase.paperSize})` : ""} — the renderer designs each layout at its own size.`}
                         >
                            <CustomAutocomplete
                               arrow
@@ -841,31 +937,25 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                            <Typography variant="body2" fontSize={13} fontWeight={600} color="textSecondary" mb={0.75}>
                               Accent Color
                            </Typography>
-                           <Stack direction="row" spacing={1} flexWrap="wrap" gap={1} alignItems="center">
-                              {accentColorPresets.map((c) => (
-                                 <Chip
-                                    key={c.hex}
-                                    label={c.name}
-                                    size="small"
-                                    onClick={() => setBuilder({ ...builder, accentColor: c.hex })}
-                                    variant={builder.accentColor === c.hex ? "filled" : "outlined"}
-                                    color={builder.accentColor === c.hex ? "primary" : "default"}
-                                    icon={
-                                       <Box sx={{ width: 12, height: 12, borderRadius: "50%", bgcolor: c.hex, border: "1px solid #FFF" }} />
-                                    }
-                                 />
-                              ))}
+                           <Stack direction="row" spacing={1.5} flexWrap="wrap" gap={1.5} alignItems="center">
+                              <AccentSwatches
+                                 value={builder.accentColor}
+                                 onPick={(hex) => setBuilder({ ...builder, accentColor: hex })}
+                              />
                               <Box
                                  component="input"
                                  type="color"
                                  aria-label="Custom accent colour"
                                  value={/^#[0-9A-Fa-f]{6}$/.test(builder.accentColor) ? builder.accentColor : "#0F766E"}
                                  onChange={(e: any) => setBuilder({ ...builder, accentColor: e.target.value })}
-                                 sx={{ width: 36, height: 28, p: 0, border: "1px solid", borderColor: "divider", borderRadius: 1, bgcolor: "transparent", cursor: "pointer" }}
+                                 sx={{ width: 40, height: 40, p: 0, border: "1px solid", borderColor: "divider", borderRadius: "50%", bgcolor: "transparent", cursor: "pointer", overflow: "hidden" }}
                               />
+                              <Typography variant="body2" fontWeight={600}>
+                                 {accentColorPresets.find((c) => c.hex === builder.accentColor)?.name || builder.accentColor}
+                              </Typography>
                            </Stack>
                            <Typography variant="caption" color="text.secondary" display="block" mt={0.75}>
-                              Overrides the base layout&apos;s accent colour for this template only.
+                              Overrides the base layout&apos;s accent colour for this template only. Use the round colour well for a custom shade.
                            </Typography>
                         </Box>
                         <SettingsField
@@ -987,17 +1077,25 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                         Preview uses sample data. Saving adds the template to the settings form — press Save Changes in the header to persist it.
                      </Typography>
                   </Grid>
-                  <Grid size={12}>
-                     <Stack direction="row" justifyContent="flex-end" spacing={1.5}>
-                        <Button variant="outlined" color="inherit" onClick={() => setBuilder(null)}>
-                           Cancel
-                        </Button>
-                        <Button variant="contained" onClick={saveBuilder}>
-                           Save Template
-                        </Button>
-                     </Stack>
-                  </Grid>
                </Grid>
+               </Box>
+               <Stack
+                  direction="row"
+                  justifyContent="flex-end"
+                  spacing={1.5}
+                  mt={2}
+                  pt={2}
+                  borderTop="1px solid"
+                  borderColor="divider"
+               >
+                  <Button variant="outlined" color="inherit" onClick={() => setBuilder(null)}>
+                     Cancel
+                  </Button>
+                  <Button variant="contained" onClick={saveBuilder}>
+                     Save Template
+                  </Button>
+               </Stack>
+               </>
             )}
          </CustomModal>
 
