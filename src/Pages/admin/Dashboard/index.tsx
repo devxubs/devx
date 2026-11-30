@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Grid, Stack, Typography, Avatar, Button } from "@mui/material";
 import Icon from "@src/components/Icon";
 import AnalyticsCard from "@src/components/AnalyticsCard";
@@ -33,6 +33,15 @@ const Dashboard = () => {
    const [metrics, setMetrics] = useState<any>(null);
    const [loading, setLoading] = useState(true);
    const [loadError, setLoadError] = useState(false);
+   // Whether any metrics have loaded yet — read inside
+   // loadDashboard for its error messaging. Deliberately a ref,
+   // NOT state in the callback's dependency list: every
+   // successful fetch stores a fresh metrics object, so a
+   // `metrics` dependency recreated loadDashboard after every
+   // fetch and retriggered the effect below — an endless
+   // refetch loop (measured ~30 requests in under 2 seconds,
+   // running continuously, even underneath open modals).
+   const hasMetricsRef = useRef(false);
    // Date filter (owner revision 2026-11-22): a single Date Range
    // Picker control — no preset menu. The default range is This
    // Month (1st of the current month → today). The picker commits
@@ -63,29 +72,30 @@ const Dashboard = () => {
          );
          if (res.ok) {
             const data = await res.json();
+            hasMetricsRef.current = true;
             setMetrics(data);
             setLoadError(false);
          } else {
             setLoadError(true);
             showSnackbar(
-               metrics
+               hasMetricsRef.current
                   ? "Couldn't refresh dashboard data — figures may be out of date."
                   : "Couldn't load dashboard data. Please check connection and try again.",
-               metrics ? "warning" : "error",
+               hasMetricsRef.current ? "warning" : "error",
             );
          }
       } catch {
          setLoadError(true);
          showSnackbar(
-            metrics
+            hasMetricsRef.current
                ? "Couldn't refresh dashboard data — figures may be out of date."
                : "Couldn't load dashboard data. Please check connection and try again.",
-            metrics ? "warning" : "error",
+            hasMetricsRef.current ? "warning" : "error",
          );
       } finally {
          setLoading(false);
       }
-   }, [rangeParams, metrics, showSnackbar]);
+   }, [rangeParams, showSnackbar]);
 
    useEffect(() => {
       loadDashboard();

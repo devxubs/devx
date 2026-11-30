@@ -241,6 +241,14 @@ export default function SidebarAccount({
             } else {
                setAnchorEl(e.currentTarget);
                setPopState("open");
+               // Warm the lazily-loaded Settings tree while the
+               // user is looking at this popup: Settings is its
+               // main action and the chunk is large (all ten
+               // tabs), so starting the load here — the on-demand
+               // compile in dev, the download in production —
+               // means the modal usually opens instantly instead
+               // of waiting on the chunk after the click.
+               void import("@src/Pages/admin/Settings/Layout");
             }
          }}
          aria-haspopup="true"
