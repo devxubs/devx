@@ -218,11 +218,15 @@ export default function SidebarAccount({
                   <Divider sx={{ my: 1 }} />
 
                   <Stack px={1}>
-                     <ButtonBase
-                        sx={{ ...itemSx, color: "error.main" }}
-                        onClick={handleLogout}
-                     >
-                        <Icon icon="solar:logout-2-bold-duotone" size="small" />
+                     <ButtonBase sx={itemSx} onClick={handleLogout}>
+                        {/* Only the icon carries the danger
+                            color; the label keeps the standard
+                            menu text color like the items above. */}
+                        <Icon
+                           icon="solar:logout-2-bold-duotone"
+                           size="small"
+                           color="error"
+                        />
                         <Typography variant="body2">Log out</Typography>
                      </ButtonBase>
                   </Stack>

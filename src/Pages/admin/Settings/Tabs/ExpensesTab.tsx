@@ -1,13 +1,8 @@
 "use client";
 
 import React from "react";
-import {
-   MenuItem,
-   Stack,
-   TextField,
-   Typography,
-   Box,
-} from "@mui/material";
+import { Stack, Typography, Box } from "@mui/material";
+import CustomAutocomplete from "@src/components/Autocomplete";
 import SettingsField from "./SettingsField";
 
 interface ExpensesTabProps {
@@ -44,19 +39,23 @@ export default function ExpensesTab({ values, onConfigChange }: ExpensesTabProps
             label="Default Expense Category"
             helper="Default category assigned when recording store expenses."
          >
-            <TextField
-               select
-               fullWidth
+            {/* Shared CustomAutocomplete, like the other
+                Settings fields. Its onChange is value-first.
+                Clearing the field restores the "Store
+                Operations" default rather than storing an
+                empty value — the same default the Expense
+                page falls back to when the key is unset. */}
+            <CustomAutocomplete
                size="small"
+               options={expenseCategories}
                value={customConfig.defaultExpenseCategory || "Store Operations"}
-               onChange={(e) => onConfigChange("defaultExpenseCategory", e.target.value)}
-            >
-               {expenseCategories.map((c) => (
-                  <MenuItem key={c} value={c}>
-                     {c}
-                  </MenuItem>
-               ))}
-            </TextField>
+               onChange={(next: any) =>
+                  onConfigChange(
+                     "defaultExpenseCategory",
+                     next || "Store Operations",
+                  )
+               }
+            />
          </SettingsField>
 
          {/* P2-20: "Purchase Tax / Import Duty Rate" and "Default
