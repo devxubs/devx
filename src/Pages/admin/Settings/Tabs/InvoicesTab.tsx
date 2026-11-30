@@ -264,16 +264,6 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
       ),
    });
 
-   const openCreate = () => {
-      const base =
-         INVOICE_TEMPLATES.find((t) => t.id === activeTemplateId) ||
-         INVOICE_TEMPLATES[0];
-      const draft = draftFromGlobals(base.id, base.accent);
-      draft.name = "Custom Template";
-      setBuilderError("");
-      setBuilder(draft);
-   };
-
    const openEditCustom = (ct: CustomInvoiceTemplate) => {
       const base = INVOICE_TEMPLATES.find((t) => t.id === ct.baseTemplateId);
       const draft = draftFromGlobals(ct.baseTemplateId, base?.accent || "#0F766E");
@@ -727,8 +717,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  </Typography>
                               </Box>
                            </Box>
-                           {/* Content panel — centred title with
-                               the paper-size chip beside it, the
+                           {/* Content panel — centred title, the
                                accent rule, and the default action
                                centred on the card surface. */}
                            <Box
@@ -742,17 +731,9 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  flexGrow: 1,
                               }}
                            >
-                              <Stack direction="row" justifyContent="center" alignItems="center" spacing={1}>
-                                 <Typography variant="subtitle1" fontWeight={700} textAlign="center">
-                                    {template.name}
-                                 </Typography>
-                                 <Chip
-                                    label={template.paperSize}
-                                    size="small"
-                                    color={template.paperSize.includes("mm") ? "warning" : "default"}
-                                    sx={{ fontWeight: 700, fontSize: "10px", height: 20 }}
-                                 />
-                              </Stack>
+                              <Typography variant="subtitle1" fontWeight={700} textAlign="center">
+                                 {template.name}
+                              </Typography>
                               <Box sx={{ width: 36, height: 3, borderRadius: 1, bgcolor: selectedAccent, mt: 1.25 }} />
                               <Box sx={{ flexGrow: 1 }} />
                               <Button
@@ -815,21 +796,12 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                   >
                      Import Template
                   </Button>
-                  <Button
-                     variant="contained"
-                     size="small"
-                     startIcon={<Icon icon="solar:add-circle-bold" size="small" />}
-                     onClick={openCreate}
-                     sx={{ whiteSpace: "nowrap" }}
-                  >
-                     Create Custom Invoice
-                  </Button>
                </Stack>
             </Stack>
 
             {customTemplates.length === 0 ? (
                <Typography variant="body2" color="text.secondary">
-                  No custom templates yet. Create one with the button above — you can base it on any built-in layout.
+                  No custom templates yet. Import one from Google Docs or a .docx file with the button above.
                </Typography>
             ) : (
                <Grid container spacing={2}>
@@ -975,12 +947,9 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                     flexGrow: 1,
                                  }}
                               >
-                                 <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center">
-                                    <Typography variant="subtitle1" fontWeight={700} textAlign="center">
-                                       {ct.name}
-                                    </Typography>
-                                    <Chip label={paperSize} size="small" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
-                                 </Stack>
+                                 <Typography variant="subtitle1" fontWeight={700} textAlign="center">
+                                    {ct.name}
+                                 </Typography>
                                  <Typography variant="caption" color="text.secondary" textAlign="center" display="block" mt={0.25}>
                                     Based on {base?.name || ct.baseTemplateId}
                                  </Typography>
@@ -1130,7 +1099,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
          <CustomModal
             open={builder !== null}
             onClose={() => setBuilder(null)}
-            title={builder?.id ? "Edit Custom Template" : "Custom Invoice Builder"}
+            title={builder?.id ? "Edit Custom Template" : "Duplicate Custom Template"}
             size="lg"
             closeIcon
          >
