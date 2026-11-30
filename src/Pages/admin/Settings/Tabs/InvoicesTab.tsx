@@ -706,7 +706,25 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                     transition: "box-shadow 0.25s ease",
                                  }}
                               >
-                                 <Icon icon="solar:bill-list-bold-duotone" />
+                                 {/* Paper-size badge: the circle
+                                     carries the template's actual
+                                     paper size, read from its own
+                                     configuration — never a fixed
+                                     label. */}
+                                 <Typography
+                                    sx={{
+                                       fontWeight: 800,
+                                       lineHeight: 1,
+                                       fontSize:
+                                          (template.paperSize || "Custom").length <= 2
+                                             ? 13
+                                             : (template.paperSize || "Custom").length <= 4
+                                               ? 10.5
+                                               : 9,
+                                    }}
+                                 >
+                                    {template.paperSize || "Custom"}
+                                 </Typography>
                               </Box>
                            </Box>
                            {/* Content panel — centred title with
