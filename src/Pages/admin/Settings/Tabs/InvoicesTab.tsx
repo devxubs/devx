@@ -40,6 +40,8 @@ import {
    resolveCustomInvoiceTemplates,
 } from "@src/lib/customInvoiceTemplates";
 import { settingsDesignSx } from "../Layout/settingsDesign";
+import { AccentSwatches, accentColorPresets, shadeHex } from "./AccentSwatches";
+import ImportTemplateModal from "./ImportTemplateModal";
 
 interface InvoicesTabProps {
    values: any;
@@ -51,82 +53,6 @@ interface InvoicesTabProps {
 // read StoreSetting.receiptPaperSize (paper behaviour comes from
 // the selected invoice template). The column and its stored
 // value are untouched.
-
-const accentColorPresets = [
-   { name: "Teal", hex: "#0F766E" },
-   { name: "Navy Corporate", hex: "#1E3A8A" },
-   { name: "Dark Slate", hex: "#1E293B" },
-   { name: "Emerald Green", hex: "#047857" },
-   { name: "Ocean Sky", hex: "#0284C7" },
-   { name: "Royal Purple", hex: "#7C3AED" },
-   { name: "Amber Gold", hex: "#B45309" },
-   { name: "Crimson Rose", hex: "#BE123C" },
-   { name: "Monochrome Black", hex: "#000000" },
-];
-
-// Lighten (positive percent) or darken (negative) a #RRGGBB
-// colour — used only to draw the two-tone swatches below; the
-// stored accent value is always the preset hex itself.
-function shadeHex(hex: string, percent: number): string {
-   const n = parseInt(hex.replace("#", ""), 16);
-   if (Number.isNaN(n)) return hex;
-   const t = percent < 0 ? 0 : 255;
-   const p = Math.abs(percent) / 100;
-   const mix = (c: number) => Math.round((t - c) * p) + c;
-   const r = mix((n >> 16) & 0xff);
-   const g = mix((n >> 8) & 0xff);
-   const b = mix(n & 0xff);
-   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
-}
-
-// Circular accent swatches (redesign): each preset is a 40px
-// two-tone circle — the accent hex split diagonally with a
-// deeper shade of itself, the way the templates shade the
-// accent in their headers and table bands. The selected
-// swatch carries an outer ring offset from the circle. The
-// stored value never changes: picking a swatch writes the
-// preset hex through the same handler the old chips used.
-function AccentSwatches({
-   value,
-   onPick,
-}: {
-   value: string;
-   onPick: (hex: string) => void;
-}) {
-   return (
-      <Stack direction="row" spacing={1.25} flexWrap="wrap" gap={1.25} alignItems="center">
-         {accentColorPresets.map((c) => {
-            const selected = value === c.hex;
-            const second =
-               c.hex === "#000000" ? shadeHex(c.hex, 32) : shadeHex(c.hex, -30);
-            return (
-               <Tooltip key={c.hex} title={c.name} disableInteractive>
-                  <ButtonBase
-                     aria-label={c.name}
-                     aria-pressed={selected}
-                     onClick={() => onPick(c.hex)}
-                     sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: "50%",
-                        flexShrink: 0,
-                        background: `linear-gradient(135deg, ${c.hex} 0 50%, ${second} 50% 100%)`,
-                        border: "1px solid",
-                        borderColor: "divider",
-                        transition: "transform 0.15s ease, box-shadow 0.15s ease",
-                        "&:hover": { transform: "scale(1.08)" },
-                        boxShadow: (theme) =>
-                           selected
-                              ? `0 0 0 2px ${theme.palette.background.paper}, 0 0 0 5px ${theme.palette.primary.main}`
-                              : "none",
-                     }}
-                  />
-               </Tooltip>
-            );
-         })}
-      </Stack>
-   );
-}
 
 const DEFAULT_TERMS =
    "Goods once sold can be exchanged within 7 days with original invoice. Preserve this receipt for warranty claims.";
@@ -232,14 +158,15 @@ const CustomTemplateThumbnail = memo(function CustomTemplateThumbnail({
             position: "relative",
             height: 148,
             overflow: "hidden",
-            borderRadius: 1,
+            borderRadius: 1.5,
             border: "1px solid",
             borderColor: "divider",
             bgcolor: "#fff",
-            mb: 1.5,
+            boxShadow: (theme) => theme.shadows[1],
          }}
       >
          <Box
+            className="tpl-thumb-inner"
             sx={{
                position: "absolute",
                top: 0,
@@ -247,6 +174,7 @@ const CustomTemplateThumbnail = memo(function CustomTemplateThumbnail({
                width: 680,
                transform: "translateX(-50%) scale(0.38)",
                transformOrigin: "top center",
+               transition: "transform 0.45s ease",
                pointerEvents: "none",
                userSelect: "none",
             }}
@@ -295,6 +223,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
    const [builder, setBuilder] = useState<BuilderDraft | null>(null);
    const [builderError, setBuilderError] = useState<string>("");
    const [deleteTarget, setDeleteTarget] = useState<CustomInvoiceTemplate | null>(null);
+   const [importOpen, setImportOpen] = useState(false);
 
    const filteredTemplates = INVOICE_TEMPLATES.filter((t) => {
       if (categoryFilter === "All") return true;
@@ -403,6 +332,47 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
          : [...customTemplates, entry];
       onConfigChange(CUSTOM_INVOICE_TEMPLATES_KEY, next);
       setBuilder(null);
+   };
+
+   // Import confirm: the modal has already collected the user's
+   // reviewed draft; convert it into a stored entry exactly the
+   // way saveBuilder does (visibility seeded from the current
+   // globals), with a unique name. Persistence still flows
+   // through the header Save, like every other template change.
+   const confirmImport = (draft: {
+      name: string;
+      baseTemplateId: string;
+      accentColor?: string;
+      invoiceHeader?: string;
+      invoiceFooter?: string;
+      termsText?: string;
+   }) => {
+      let name = draft.name.trim() || "Imported Template";
+      if (customTemplates.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
+         let n = 2;
+         while (
+            customTemplates.some(
+               (t) => t.name.toLowerCase() === `${name} (${n})`.toLowerCase(),
+            )
+         ) {
+            n++;
+         }
+         name = `${name} (${n})`;
+      }
+      const entry: CustomInvoiceTemplate = {
+         id: newCustomInvoiceTemplateId(),
+         name,
+         baseTemplateId: draft.baseTemplateId,
+         accentColor: draft.accentColor || undefined,
+         invoiceHeader: draft.invoiceHeader || "",
+         invoiceFooter: draft.invoiceFooter || "",
+         termsText: draft.termsText || "",
+         ...Object.fromEntries(
+            CUSTOM_TEMPLATE_VISIBILITY_KEYS.map((k) => [k, globalVisibility(k)]),
+         ),
+      };
+      onConfigChange(CUSTOM_INVOICE_TEMPLATES_KEY, [...customTemplates, entry]);
+      setImportOpen(false);
    };
 
    const confirmDeleteCustom = () => {
@@ -817,15 +787,26 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                      Your own designs, based on a built-in layout with your colours, texts and element visibility.
                   </Typography>
                </Box>
-               <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Icon icon="solar:add-circle-bold" size="small" />}
-                  onClick={openCreate}
-                  sx={{ mt: { xs: 1, sm: 0 }, alignSelf: { xs: "flex-start", sm: "center" }, whiteSpace: "nowrap", flexShrink: 0 }}
-               >
-                  Create Custom Invoice
-               </Button>
+               <Stack direction="row" spacing={1} sx={{ mt: { xs: 1, sm: 0 }, alignSelf: { xs: "flex-start", sm: "center" }, flexShrink: 0 }}>
+                  <Button
+                     variant="outlined"
+                     size="small"
+                     startIcon={<Icon icon="solar:bill-list-bold-duotone" size="small" />}
+                     onClick={() => setImportOpen(true)}
+                     sx={{ whiteSpace: "nowrap" }}
+                  >
+                     Import Template
+                  </Button>
+                  <Button
+                     variant="contained"
+                     size="small"
+                     startIcon={<Icon icon="solar:add-circle-bold" size="small" />}
+                     onClick={openCreate}
+                     sx={{ whiteSpace: "nowrap" }}
+                  >
+                     Create Custom Invoice
+                  </Button>
+               </Stack>
             </Stack>
 
             {customTemplates.length === 0 ? (
@@ -837,94 +818,239 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                   {customTemplates.map((ct) => {
                      const base = INVOICE_TEMPLATES.find((t) => t.id === ct.baseTemplateId);
                      const isSelected = activeTemplateId === ct.id;
+                     // The card's accent identity: the template's own
+                     // accent when it has one, else the selected
+                     // global accent (mirrors the preview fallback).
+                     const cardAccent = ct.accentColor || selectedAccent;
+                     const paperSize = base?.paperSize || "Custom";
                      return (
                         <Grid size={{ xs: 12, sm: 6, lg: 4 }} key={ct.id}>
-                           <Card
-                              variant="outlined"
+                        <Box sx={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", pt: "13px" }}>
+                           {/* Category ribbon — same folder-tab as the
+                               built-in cards, tinted with this
+                               template's accent. */}
+                           <Box
                               sx={{
-                                 height: "100%",
+                                 position: "absolute",
+                                 top: 0,
+                                 left: 20,
+                                 zIndex: 2,
+                                 height: 26,
                                  display: "flex",
-                                 flexDirection: "column",
-                                 justifyContent: "space-between",
-                                 borderRadius: 2,
-                                 transition: "all 0.2s",
-                                 borderWidth: isSelected ? 2 : 1,
-                                 borderColor: isSelected ? "primary.main" : "divider",
-                                 bgcolor: isSelected ? "action.selected" : "background.paper",
-                                 position: "relative",
-                                 overflow: "hidden",
+                                 alignItems: "center",
+                                 gap: 0.75,
+                                 pl: 1.25,
+                                 pr: 2.5,
+                                 bgcolor: alpha(cardAccent, theme.palette.mode === "dark" ? 0.28 : 0.14),
+                                 color: shadeHex(cardAccent, theme.palette.mode === "dark" ? 48 : -10),
+                                 clipPath: "polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)",
                               }}
                            >
-                              <Box sx={{ height: 6, bgcolor: ct.accentColor || base?.accent || "#0F766E" }} />
-                              <CardContent sx={{ p: 2, flexGrow: 1 }}>
-                                 <CustomTemplateThumbnail template={ct} cacheKey={JSON.stringify(ct)} accentColor={customConfig.accentColor} />
-                                 <Typography variant="subtitle1" fontWeight={700}>
-                                    {ct.name}
-                                 </Typography>
-                                 <Typography variant="caption" color="text.secondary" display="block" mb={2}>
-                                    Based on {base?.name || ct.baseTemplateId} · {base?.paperSize || ""}
-                                 </Typography>
-                                 {isSelected && (
-                                    <Chip
-                                       icon={<Icon icon="solar:check-circle-bold" size="small" />}
-                                       label="Active Default Template"
-                                       color="primary"
-                                       size="small"
-                                       sx={{ mb: 1.5, fontWeight: 700 }}
-                                    />
-                                 )}
-                              </CardContent>
-                              <Divider />
-                              <Stack direction="row" spacing={1} p={1.5} bgcolor="background.default" alignItems="center">
-                                 <Button
-                                    variant={isSelected ? "contained" : "outlined"}
-                                    color={isSelected ? "primary" : "inherit"}
+                              <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: cardAccent, flexShrink: 0 }} />
+                              <Typography sx={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", lineHeight: 1, whiteSpace: "nowrap" }}>
+                                 Custom Template
+                              </Typography>
+                           </Box>
+                           <Card
+                              variant="outlined"
+                              onClick={() => handleOpenPreview(ct.id)}
+                              sx={{
+                                 position: "relative",
+                                 flexGrow: 1,
+                                 display: "flex",
+                                 flexDirection: "column",
+                                 borderRadius: 2.5,
+                                 borderWidth: isSelected ? 2 : 1,
+                                 borderColor: isSelected ? cardAccent : "divider",
+                                 cursor: "pointer",
+                                 transition: "transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease",
+                                 "&:hover": {
+                                    transform: "translateY(-4px)",
+                                    borderColor: cardAccent,
+                                    boxShadow: `0 12px 32px ${alpha(cardAccent, 0.25)}`,
+                                    "& .tpl-thumb-inner": {
+                                       transform: "translateX(-50%) scale(0.42)",
+                                    },
+                                    "& .tpl-badge": {
+                                       boxShadow: (theme) =>
+                                          `${theme.shadows[3]}, 0 0 0 4px ${alpha(cardAccent, 0.25)}`,
+                                    },
+                                 },
+                                 "@media (prefers-reduced-motion: reduce)": {
+                                    transition: "none",
+                                    "&:hover": {
+                                       transform: "none",
+                                       "& .tpl-thumb-inner": {
+                                          transform: "translateX(-50%) scale(0.38)",
+                                       },
+                                    },
+                                 },
+                              }}
+                           >
+                              {isSelected && (
+                                 <Chip
+                                    label="Active"
+                                    color="success"
                                     size="small"
-                                    fullWidth
-                                    onClick={() => handleSelectDefaultTemplate(ct.id)}
+                                    sx={{
+                                       position: "absolute",
+                                       top: 10,
+                                       left: 10,
+                                       zIndex: 3,
+                                       fontWeight: 700,
+                                       height: 22,
+                                       fontSize: 11,
+                                    }}
+                                 />
+                              )}
+                              <Box sx={{ position: "relative", mx: 1.5, mt: 1.5 }}>
+                                 <CustomTemplateThumbnail template={ct} cacheKey={JSON.stringify(ct)} accentColor={customConfig.accentColor} />
+                                 {/* Paper-size badge: the circular seam
+                                     badge carries the template's actual
+                                     paper size (from its base layout),
+                                     not an icon. */}
+                                 <Box
+                                    className="tpl-badge"
+                                    sx={{
+                                       position: "absolute",
+                                       left: 16,
+                                       bottom: -21,
+                                       zIndex: 2,
+                                       width: 42,
+                                       height: 42,
+                                       borderRadius: "50%",
+                                       bgcolor: "background.paper",
+                                       border: "1px solid",
+                                       borderColor: "divider",
+                                       boxShadow: (theme) => theme.shadows[3],
+                                       display: "flex",
+                                       alignItems: "center",
+                                       justifyContent: "center",
+                                       color: cardAccent,
+                                       transition: "box-shadow 0.25s ease",
+                                    }}
                                  >
-                                    {isSelected ? "Selected" : "Set as Default"}
+                                    <Typography
+                                       sx={{
+                                          fontWeight: 800,
+                                          lineHeight: 1,
+                                          fontSize:
+                                             paperSize.length <= 2
+                                                ? 13
+                                                : paperSize.length <= 4
+                                                  ? 10.5
+                                                  : 9,
+                                       }}
+                                    >
+                                       {paperSize}
+                                    </Typography>
+                                 </Box>
+                              </Box>
+                              <Box
+                                 sx={{
+                                    px: 2,
+                                    pt: 3.75,
+                                    pb: 2,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    alignItems: "center",
+                                    flexGrow: 1,
+                                 }}
+                              >
+                                 <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center">
+                                    <Typography variant="subtitle1" fontWeight={700} textAlign="center">
+                                       {ct.name}
+                                    </Typography>
+                                    <Chip label={paperSize} size="small" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+                                 </Stack>
+                                 <Typography variant="caption" color="text.secondary" textAlign="center" display="block" mt={0.25}>
+                                    Based on {base?.name || ct.baseTemplateId}
+                                 </Typography>
+                                 <Box sx={{ width: 36, height: 3, borderRadius: 1, bgcolor: cardAccent, mt: 1.25 }} />
+                                 <Box sx={{ flexGrow: 1 }} />
+                                 <Button
+                                    size="small"
+                                    variant={isSelected ? "contained" : "outlined"}
+                                    sx={{
+                                       mt: 1.75,
+                                       minWidth: 150,
+                                       ...(isSelected
+                                          ? {
+                                               bgcolor: cardAccent,
+                                               color: "#fff",
+                                               "&:hover": { bgcolor: shadeHex(cardAccent, -12) },
+                                            }
+                                          : {
+                                               borderColor: alpha(cardAccent, 0.55),
+                                               color: "text.primary",
+                                               "&:hover": {
+                                                  borderColor: cardAccent,
+                                                  bgcolor: alpha(cardAccent, 0.08),
+                                               },
+                                            }),
+                                    }}
+                                    onClick={(e) => {
+                                       e.stopPropagation();
+                                       handleSelectDefaultTemplate(ct.id);
+                                    }}
+                                 >
+                                    {isSelected ? "Selected" : "Set As Default"}
                                  </Button>
-                                 <Tooltip disableInteractive title="Preview">
-                                    <IconButton
-                                       size="small"
-                                       color="primary"
-                                       onClick={() => handleOpenPreview(ct.id)}
-                                       sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                    >
-                                       <Icon icon="solar:eye-bold" size="small" />
-                                    </IconButton>
-                                 </Tooltip>
-                                 <Tooltip disableInteractive title="Edit template">
-                                    <IconButton
-                                       size="small"
-                                       onClick={() => openEditCustom(ct)}
-                                       sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                    >
-                                       <Icon icon="solar:pen-2-bold-duotone" size="small" />
-                                    </IconButton>
-                                 </Tooltip>
-                                 <Tooltip disableInteractive title="Duplicate">
-                                    <IconButton
-                                       size="small"
-                                       onClick={() => openDuplicateCustom(ct)}
-                                       sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                    >
-                                       <Icon icon="solar:copy-bold" size="small" />
-                                    </IconButton>
-                                 </Tooltip>
-                                 <Tooltip disableInteractive title="Delete">
-                                    <IconButton
-                                       size="small"
-                                       color="error"
-                                       onClick={() => setDeleteTarget(ct)}
-                                       sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                    >
-                                       <Icon icon="solar:trash-bin-trash-bold-duotone" size="small" />
-                                    </IconButton>
-                                 </Tooltip>
-                              </Stack>
+                                 <Stack direction="row" spacing={0.75} mt={1.25} justifyContent="center">
+                                    <Tooltip disableInteractive title="Preview">
+                                       <IconButton
+                                          size="small"
+                                          color="primary"
+                                          onClick={(e) => {
+                                             e.stopPropagation();
+                                             handleOpenPreview(ct.id);
+                                          }}
+                                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                       >
+                                          <Icon icon="solar:eye-bold" size="small" />
+                                       </IconButton>
+                                    </Tooltip>
+                                    <Tooltip disableInteractive title="Edit template">
+                                       <IconButton
+                                          size="small"
+                                          onClick={(e) => {
+                                             e.stopPropagation();
+                                             openEditCustom(ct);
+                                          }}
+                                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                       >
+                                          <Icon icon="solar:pen-2-bold-duotone" size="small" />
+                                       </IconButton>
+                                    </Tooltip>
+                                    <Tooltip disableInteractive title="Duplicate">
+                                       <IconButton
+                                          size="small"
+                                          onClick={(e) => {
+                                             e.stopPropagation();
+                                             openDuplicateCustom(ct);
+                                          }}
+                                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                       >
+                                          <Icon icon="solar:copy-bold" size="small" />
+                                       </IconButton>
+                                    </Tooltip>
+                                    <Tooltip disableInteractive title="Delete">
+                                       <IconButton
+                                          size="small"
+                                          color="error"
+                                          onClick={(e) => {
+                                             e.stopPropagation();
+                                             setDeleteTarget(ct);
+                                          }}
+                                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                       >
+                                          <Icon icon="solar:trash-bin-trash-bold-duotone" size="small" />
+                                       </IconButton>
+                                    </Tooltip>
+                                 </Stack>
+                              </Box>
                            </Card>
+                        </Box>
                         </Grid>
                      );
                   })}
@@ -1110,6 +1236,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                               {VISIBILITY_FIELDS.map((item) => (
                                  <Grid size={{ xs: 12, sm: 6 }} key={item.key}>
                                     <FormControlLabel
+                                       sx={{ gap: 1.25, m: 0 }}
                                        control={
                                           <CustomSwitch
                                              checked={builder.visibility[item.key] !== false}
@@ -1210,6 +1337,22 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
             confirmText="Delete Template"
             cancelText="Cancel"
             onConfirm={confirmDeleteCustom}
+         />
+
+         {/* Import from Google Docs / .docx — parses server-side,
+             saves nothing until the user confirms and then uses
+             the header Save like any other template change. */}
+         <ImportTemplateModal
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            globalAccent={selectedAccent}
+            defaultBaseTemplateId={
+               INVOICE_TEMPLATES.some((t) => t.id === activeTemplateId)
+                  ? activeTemplateId
+                  : INVOICE_TEMPLATES[0].id
+            }
+            storeValues={values}
+            onConfirm={confirmImport}
          />
 
       </Stack>
