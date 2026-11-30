@@ -10,12 +10,12 @@ import {
    IconButton,
    Paper,
    Stack,
-   Switch,
    TextField,
    Tooltip,
    Typography,
    useTheme,
 } from "@mui/material";
+import AntSwitch from "@src/components/CustomSwitch";
 import {
    Control,
    Controller,
@@ -155,11 +155,9 @@ export const ProductSpecificationsSection: React.FC<
                   render={({ field }) => (
                      <FormControlLabel
                         control={
-                           <Switch
+                           <AntSwitch
                               checked={Boolean(field.value)}
                               onChange={(e) => field.onChange(e.target.checked)}
-                              color="primary"
-                              size="small"
                            />
                         }
                         label={

@@ -9,7 +9,6 @@ import {
    Collapse,
    Paper,
    Divider,
-   Switch,
    FormControlLabel,
    Box,
    Button,
@@ -21,6 +20,7 @@ import {
    TableRow,
    Chip,
 } from "@mui/material";
+import AntSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { Controller, useWatch } from "react-hook-form";
 import Icon from "@src/components/Icon";
@@ -1111,11 +1111,9 @@ const Properties = ({
                               render={({ field }) => (
                                  <FormControlLabel
                                     control={
-                                       <Switch
+                                       <AntSwitch
                                           checked={Boolean(field.value)}
                                           onChange={(e) => field.onChange(e.target.checked)}
-                                          color="primary"
-                                          size="small"
                                        />
                                     }
                                     label="Enable Batch Tracking"
@@ -1420,10 +1418,9 @@ const Properties = ({
                      render={({ field }) => (
                         <FormControlLabel
                            control={
-                              <Switch
+                              <AntSwitch
                                  checked={Boolean(field.value)}
                                  onChange={(e) => field.onChange(e.target.checked)}
-                                 color="primary"
                               />
                            }
                            label={
@@ -1451,10 +1448,9 @@ const Properties = ({
                      render={({ field }) => (
                         <FormControlLabel
                            control={
-                              <Switch
+                              <AntSwitch
                                  checked={field.value !== false}
                                  onChange={(e) => field.onChange(e.target.checked)}
-                                 color="primary"
                               />
                            }
                            label="Allow Cashier Discount"
@@ -1470,10 +1466,9 @@ const Properties = ({
                      render={({ field }) => (
                         <FormControlLabel
                            control={
-                              <Switch
+                              <AntSwitch
                                  checked={Boolean(field.value)}
                                  onChange={(e) => field.onChange(e.target.checked)}
-                                 color="primary"
                               />
                            }
                            label="Allow Price Overrides at POS"
@@ -1489,10 +1484,9 @@ const Properties = ({
                      render={({ field }) => (
                         <FormControlLabel
                            control={
-                              <Switch
+                              <AntSwitch
                                  checked={field.value !== false}
                                  onChange={(e) => field.onChange(e.target.checked)}
-                                 color="primary"
                               />
                            }
                            label="Track Inventory Stock"
@@ -1508,10 +1502,9 @@ const Properties = ({
                      render={({ field }) => (
                         <FormControlLabel
                            control={
-                              <Switch
+                              <AntSwitch
                                  checked={field.value !== false}
                                  onChange={(e) => field.onChange(e.target.checked)}
-                                 color="primary"
                               />
                            }
                            label="Available on POS Register"

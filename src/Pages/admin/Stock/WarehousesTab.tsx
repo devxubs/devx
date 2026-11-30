@@ -8,12 +8,12 @@ import {
    CircularProgress,
    FormControlLabel,
    Stack,
-   Switch,
    TextField,
    Typography,
    alpha,
    useTheme,
 } from "@mui/material";
+import AntSwitch from "@src/components/CustomSwitch";
 import { useSnackbar } from "@src/lib/snackbarContext";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import CustomModal from "@src/components/Modal";
@@ -369,7 +369,7 @@ const WarehousesTab = ({ refreshKey }: { refreshKey: number }) => {
                {editing && (
                   <FormControlLabel
                      control={
-                        <Switch
+                        <AntSwitch
                            checked={form.isDefault}
                            onChange={(e) =>
                               setForm({
@@ -377,7 +377,6 @@ const WarehousesTab = ({ refreshKey }: { refreshKey: number }) => {
                                  isDefault: e.target.checked,
                               })
                            }
-                           color="primary"
                         />
                      }
                      label={

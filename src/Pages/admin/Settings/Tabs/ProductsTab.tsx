@@ -7,8 +7,8 @@ import {
    Typography,
    Box,
    FormControlLabel,
-   Switch,
 } from "@mui/material";
+import AntSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import SettingsField from "./SettingsField";
 
@@ -144,12 +144,11 @@ export default function ProductsTab({ values, onChange, onConfigChange }: Produc
 
             <FormControlLabel
                control={
-                  <Switch
+                  <AntSwitch
                      checked={stockOutProductCanOrder}
                      onChange={(e) =>
                         onConfigChange("stockOutProductCanOrder", e.target.checked)
                      }
-                     color="primary"
                   />
                }
                label={
@@ -166,12 +165,11 @@ export default function ProductsTab({ values, onChange, onConfigChange }: Produc
 
             <FormControlLabel
                control={
-                  <Switch
+                  <AntSwitch
                      checked={outOfStockCanSubmitCourier}
                      onChange={(e) =>
                         onConfigChange("outOfStockCanSubmitCourier", e.target.checked)
                      }
-                     color="primary"
                   />
                }
                label={
@@ -188,12 +186,11 @@ export default function ProductsTab({ values, onChange, onConfigChange }: Produc
 
             <FormControlLabel
                control={
-                  <Switch
+                  <AntSwitch
                      checked={variationSelectOnOrder}
                      onChange={(e) =>
                         onConfigChange("variationSelectOnOrder", e.target.checked)
                      }
-                     color="primary"
                   />
                }
                label={

@@ -7,11 +7,11 @@ import {
    Grid,
    Paper,
    Stack,
-   Switch,
    TextField,
    Typography,
    useTheme,
 } from "@mui/material";
+import AntSwitch from "@src/components/CustomSwitch";
 import { Control, Controller, FieldErrors, useWatch } from "react-hook-form";
 import Icon from "@src/components/Icon";
 import { ProductSchemaType } from "../types";
@@ -109,11 +109,9 @@ export const ProductBatchesSection: React.FC<ProductBatchesSectionProps> = ({
                   render={({ field }) => (
                      <FormControlLabel
                         control={
-                           <Switch
+                           <AntSwitch
                               checked={Boolean(field.value)}
                               onChange={(e) => field.onChange(e.target.checked)}
-                              color="primary"
-                              size="small"
                            />
                         }
                         label={

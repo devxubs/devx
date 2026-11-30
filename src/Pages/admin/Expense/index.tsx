@@ -461,6 +461,7 @@ const Expense = () => {
                               // (reason "input") into the field;
                               // selections keep flowing via onChange.
                               <CustomAutocomplete
+                                 size="small"
                                  label="Type"
                                  placeholder="Select or type a category"
                                  options={categoryOptions}
