@@ -18,6 +18,8 @@ import {
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import AntSwitch from "@src/components/CustomSwitch";
+import CustomAutocomplete from "@src/components/Autocomplete";
+import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
 import useGlobalState from "@src/handler/globalState";
 import {
    APPEARANCE_DEFAULTS,
@@ -26,6 +28,7 @@ import {
    FONT_OPTIONS,
    customColorTextWarning,
    isHexColor,
+   resolveFontStack,
 } from "@src/lib/appearance";
 
 interface AppearanceTabProps {
@@ -123,7 +126,7 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
 //
 // Redesign (GitHub-style layout): page header, Light/Dark theme
 // preview cards with a System row, circular accent swatches,
-// then the existing Font cards, a Layout row for the store's
+// a Font autocomplete, a Layout row for the store's
 // layoutFull key, and the live preview. Sections GitHub has
 // that DevX does not (contrast modes, emoji skin tone, tab
 // size, markdown editor font) were NOT fabricated — this app
@@ -188,12 +191,11 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
             variant="outlined"
             onClick={() => writeAppearance({ theme: mode })}
             sx={{
+               height: "100%",
                borderRadius: 2,
                cursor: "pointer",
-               borderWidth: active ? 2 : 1,
                borderColor: active ? "primary.main" : "divider",
-               bgcolor: active ? "action.selected" : "background.paper",
-               transition: "border-color 200ms ease, background-color 200ms ease",
+               transition: "border-color 200ms ease",
             }}
          >
             <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
@@ -217,7 +219,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   </Typography>
                   <Box sx={{ flex: 1 }} />
                   {active && (
-                     <Chip label={viaSystem ? "Active · System" : "Active"} size="small" color="primary" sx={{ fontWeight: 700 }} />
+                     <Chip label={viaSystem ? "Active · System" : "Active"} size="small" color="primary" sx={{ fontWeight: 700, height: 22, fontSize: 11 }} />
                   )}
                </Stack>
                <ThemePreviewMock dark={mode === "dark"} accent={activeAccent} />
@@ -326,10 +328,8 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   mt: 1.5,
                   borderRadius: 2,
                   cursor: "pointer",
-                  borderWidth: themeMode === "system" ? 2 : 1,
                   borderColor: themeMode === "system" ? "primary.main" : "divider",
-                  bgcolor: themeMode === "system" ? "action.selected" : "background.paper",
-                  transition: "border-color 200ms ease, background-color 200ms ease",
+                  transition: "border-color 200ms ease",
                }}
             >
                <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
@@ -361,7 +361,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                         </Typography>
                      </Box>
                      {themeMode === "system" && (
-                        <Chip label="Active" size="small" color="primary" sx={{ fontWeight: 700 }} />
+                        <Chip label="Active" size="small" color="primary" sx={{ fontWeight: 700, height: 22, fontSize: 11 }} />
                      )}
                   </Stack>
                </CardContent>
@@ -451,53 +451,42 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
 
          <Divider />
 
-         {/* Font */}
+         {/* Font — shared CustomAutocomplete (the three cards
+             were replaced in the refinement pass). The selected
+             font's note and a live preview line keep the
+             information the cards carried. */}
          <Box>
             <Typography variant="subtitle1" fontWeight={700} mb={1}>
                Font
             </Typography>
-            <Grid container spacing={1.5}>
-               {FONT_OPTIONS.map((font) => {
-                  const selected = fontKey === font.key;
-                  return (
-                     <Grid size={{ xs: 12, md: 4 }} key={font.key}>
-                        <Card
-                           variant="outlined"
-                           onClick={() => writeAppearance({ font: font.key })}
-                           sx={{
-                              borderRadius: 1.5,
-                              cursor: "pointer",
-                              borderWidth: selected ? 2 : 1,
-                              borderColor: selected ? "primary.main" : "divider",
-                              bgcolor: selected ? "action.selected" : "background.paper",
-                           }}
-                        >
-                           <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                              <Typography variant="subtitle2" fontWeight={700}>
-                                 {font.name}
-                              </Typography>
-                              <Typography
-                                 variant="body2"
-                                 sx={{ fontFamily: font.stack, mt: 0.75 }}
-                              >
-                                 Point of Sale — পয়েন্ট অফ সেল 123
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary" display="block" mt={0.75}>
-                                 {font.note}
-                              </Typography>
-                           </CardContent>
-                        </Card>
-                     </Grid>
-                  );
-               })}
-            </Grid>
+            <Box sx={{ maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
+               <CustomAutocomplete
+                  size="small"
+                  options={FONT_OPTIONS}
+                  value={FONT_OPTIONS.find((f) => f.key === fontKey) || FONT_OPTIONS[0]}
+                  getOptionLabel={(option: any) => option.name}
+                  isOptionEqualToValue={(option: any, value: any) => option.key === value.key}
+                  onChange={(next: any) => {
+                     if (next) writeAppearance({ font: next.key });
+                  }}
+               />
+            </Box>
+            <Typography
+               variant="body2"
+               sx={{ fontFamily: resolveFontStack(fontKey), mt: 1.25 }}
+            >
+               Point of Sale — পয়েন্ট অফ সেল 123
+            </Typography>
+            <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
+               {(FONT_OPTIONS.find((f) => f.key === fontKey) || FONT_OPTIONS[0]).note}
+            </Typography>
          </Box>
 
          <Divider />
 
          {/* Layout — the store's layoutFull key, edited by the
              header drawer until now; same store, same write. */}
-         <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 2 }}>
+         <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, px: 2, py: 1.5 }}>
             <Stack direction="row" alignItems="center" spacing={2}>
                <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="subtitle2" fontWeight={700}>
@@ -521,7 +510,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
             <Typography variant="subtitle1" fontWeight={700} mb={1}>
                Preview
             </Typography>
-            <Card variant="outlined" sx={{ borderRadius: 1.5 }}>
+            <Card variant="outlined" sx={{ borderRadius: 2 }}>
                <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
                   <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" gap={1}>
                      <Button variant="contained" size="small">Primary Action</Button>
