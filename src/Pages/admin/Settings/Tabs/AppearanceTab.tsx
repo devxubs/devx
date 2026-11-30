@@ -14,10 +14,9 @@ import {
    Grid,
    TextField,
    useMediaQuery,
-   useTheme,
 } from "@mui/material";
+import { alpha, lighten } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
-import AntSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
 import useGlobalState from "@src/handler/globalState";
@@ -124,15 +123,17 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
 // permission will see these controls disabled here — the
 // header drawer remains their editor, exactly as before.
 //
-// Redesign (GitHub-style layout): page header, Light/Dark theme
-// preview cards with a System row, circular accent swatches,
-// a Font autocomplete, a Layout row for the store's
+// Redesign (GitHub-style layout): Light/Dark theme preview
+// cards (a saved "system" preference is preserved and shown
+// as "Active · System" on the resolved card — there is no
+// System card here; the drawer still offers it), a Color
+// Presets tile grid with a Custom Color row, a Font
+// autocomplete, Layout option cards for the store's
 // layoutFull key, and the live preview. Sections GitHub has
 // that DevX does not (contrast modes, emoji skin tone, tab
 // size, markdown editor font) were NOT fabricated — this app
 // has no such engines, and dead switches are worse than none.
 export default function AppearanceTab(_props: AppearanceTabProps) {
-   const theme = useTheme();
    const globalState = useGlobalState();
    const themeMode: string = globalState.get("theme") || APPEARANCE_DEFAULTS.theme;
    const colorValue: string = globalState.get("color") || APPEARANCE_DEFAULTS.color;
@@ -165,10 +166,6 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
          // Storage unavailable (private mode) — the live bucket
          // still applied the change for this session.
       }
-   };
-
-   const openAppearanceDrawer = () => {
-      window.dispatchEvent(new CustomEvent("devx:open-appearance"));
    };
 
    const isCustomColor = isHexColor(colorValue);
@@ -231,84 +228,132 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
       );
    };
 
-   const swatch = (
+   // A preset tile in the style of the reference: a compact
+   // rounded tile holding a two-tone palette chip (solid main
+   // colour + lighter shade with two lines) and the name.
+   // Selected = 1px accent border + subtle accent-tinted bg.
+   const presetTile = (
       key: string,
       name: string,
       main: string,
       selected: boolean,
       onPick: () => void,
-      customGradient = false,
    ) => (
-      <Stack key={key} spacing={0.5} alignItems="center" sx={{ width: 52 }}>
-         <ButtonBase
-            aria-label={`${name} accent colour`}
-            onClick={onPick}
+      <ButtonBase
+         key={key}
+         aria-label={`${name} color preset`}
+         onClick={onPick}
+         sx={{
+            width: 78,
+            borderRadius: 2,
+            border: "1px solid",
+            borderColor: selected ? "primary.main" : "divider",
+            bgcolor: selected ? alpha(activeAccent, 0.1) : "transparent",
+            p: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 0.75,
+            transition: "border-color 160ms ease, background-color 160ms ease",
+         }}
+      >
+         <Box
+            aria-hidden
             sx={{
-               width: 40,
-               height: 40,
-               borderRadius: "50%",
-               bgcolor: customGradient ? undefined : main,
-               background: customGradient
-                  ? "conic-gradient(#FF5630, #FFA800, #00A76F, #00B8D9, #8E33FF, #FF5630)"
-                  : undefined,
+               display: "flex",
+               width: 36,
+               height: 24,
+               borderRadius: 1,
+               overflow: "hidden",
                border: "1px solid",
                borderColor: "divider",
-               boxShadow: selected
-                  ? `0 0 0 2px ${theme.palette.background.paper}, 0 0 0 4.5px ${main}`
-                  : "none",
-               transition: "box-shadow 160ms ease",
             }}
-         />
+         >
+            <Box sx={{ width: "42%", bgcolor: main }} />
+            <Box
+               sx={{
+                  flex: 1,
+                  bgcolor: lighten(main, 0.35),
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "center",
+                  gap: "3px",
+                  px: 0.5,
+               }}
+            >
+               <Box sx={{ height: 2.5, borderRadius: 1, bgcolor: "rgba(255,255,255,0.85)" }} />
+               <Box sx={{ height: 2.5, borderRadius: 1, bgcolor: "rgba(255,255,255,0.55)", width: "70%" }} />
+            </Box>
+         </Box>
          <Typography
             variant="caption"
-            fontSize={11}
+            fontSize={10.5}
             fontWeight={selected ? 700 : 500}
             color={selected ? "text.primary" : "text.secondary"}
-            textAlign="center"
-            sx={{ lineHeight: 1.2 }}
+            sx={{ lineHeight: 1.1 }}
          >
             {name}
          </Typography>
-      </Stack>
+      </ButtonBase>
    );
+
+   // A layout option card with a miniature workspace sketch:
+   // a sidebar dot/lines at the left and a content block that
+   // either spans the frame (Full Width) or sits centred with
+   // margins (Boxed), following the reference illustration.
+   const layoutCard = (boxed: boolean) => {
+      const selected = layoutFull === !boxed;
+      return (
+         <Card
+            key={boxed ? "boxed" : "full"}
+            variant="outlined"
+            onClick={() => writeAppearance({ layoutFull: !boxed })}
+            sx={{
+               width: 168,
+               borderRadius: 2,
+               cursor: "pointer",
+               borderColor: selected ? "primary.main" : "divider",
+               bgcolor: selected ? alpha(activeAccent, 0.08) : "background.paper",
+               transition: "border-color 200ms ease, background-color 200ms ease",
+            }}
+         >
+            <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
+               <Box
+                  aria-hidden
+                  sx={{
+                     height: 58,
+                     borderRadius: 1.5,
+                     border: "1px solid",
+                     borderColor: "divider",
+                     bgcolor: "background.default",
+                     display: "flex",
+                     gap: 0.75,
+                     p: 0.75,
+                  }}
+               >
+                  <Box sx={{ width: 15, display: "flex", flexDirection: "column", gap: 0.5, pt: 0.25, flexShrink: 0 }}>
+                     <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: activeAccent }} />
+                     <Box sx={{ height: 4, borderRadius: 1, bgcolor: "#919EAB", opacity: 0.75 }} />
+                     <Box sx={{ height: 4, borderRadius: 1, bgcolor: "#919EAB", opacity: 0.45, width: "70%" }} />
+                  </Box>
+                  <Box sx={{ flex: 1, display: "flex", justifyContent: boxed ? "center" : "stretch" }}>
+                     <Box sx={{ width: boxed ? "60%" : "100%", borderRadius: 1, bgcolor: alpha(activeAccent, boxed ? 0.18 : 0.32) }} />
+                  </Box>
+               </Box>
+               <Typography variant="subtitle2" fontWeight={selected ? 700 : 600} textAlign="center" mt={1}>
+                  {boxed ? "Boxed" : "Full Width"}
+               </Typography>
+            </CardContent>
+         </Card>
+      );
+   };
 
    return (
       <Stack spacing={3}>
-         {/* Page header */}
-         <Box>
-            <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} spacing={1.5}>
-               <Stack direction="row" spacing={1.5} alignItems="center">
-                  <Box
-                     sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 1.5,
-                        bgcolor: "action.selected",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color: "primary.main",
-                        flexShrink: 0,
-                     }}
-                  >
-                     <Icon icon="solar:palette-bold" />
-                  </Box>
-                  <Box>
-                     <Typography variant="h6" fontWeight={600}>
-                        Appearance & Theme
-                     </Typography>
-                     <Typography variant="body2" color="text.secondary">
-                        Customize the look and feel of your workspace.
-                     </Typography>
-                  </Box>
-               </Stack>
-               <Button variant="outlined" color="inherit" size="small" onClick={openAppearanceDrawer} sx={{ whiteSpace: "nowrap", flexShrink: 0 }}>
-                  Open Drawer
-               </Button>
-            </Stack>
-            <Divider sx={{ mt: 2 }} />
-         </Box>
-
+         {/* No page header inside the tab: the Settings layout
+             already renders the "Appearance & Theme" heading
+             above the tab content, so a second one here would
+             duplicate it. */}
          {/* Theme preferences */}
          <Box>
             <Typography variant="subtitle1" fontWeight={700}>
@@ -321,93 +366,45 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                <Grid size={{ xs: 12, md: 6 }}>{themeCard("light")}</Grid>
                <Grid size={{ xs: 12, md: 6 }}>{themeCard("dark")}</Grid>
             </Grid>
-            <Card
-               variant="outlined"
-               onClick={() => writeAppearance({ theme: "system" })}
-               sx={{
-                  mt: 1.5,
-                  borderRadius: 2,
-                  cursor: "pointer",
-                  borderColor: themeMode === "system" ? "primary.main" : "divider",
-                  transition: "border-color 200ms ease",
-               }}
-            >
-               <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                  <Stack direction="row" alignItems="center" spacing={1.5}>
-                     <Box
-                        sx={{
-                           width: 30,
-                           height: 30,
-                           borderRadius: 1,
-                           bgcolor: "action.selected",
-                           display: "flex",
-                           alignItems: "center",
-                           justifyContent: "center",
-                           color: "text.secondary",
-                           flexShrink: 0,
-                        }}
-                     >
-                        <Stack direction="row" spacing={0.25} alignItems="center">
-                           <Icon icon="solar:sun-bold-duotone" size="small" />
-                           <Icon icon="solar:moon-bold-duotone" size="small" />
-                        </Stack>
-                     </Box>
-                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography variant="subtitle2" fontWeight={700}>
-                           System
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block">
-                           Follows the light/dark setting of your device and updates live when it changes. Currently showing {resolvedDark ? "Dark" : "Light"}.
-                        </Typography>
-                     </Box>
-                     {themeMode === "system" && (
-                        <Chip label="Active" size="small" color="primary" sx={{ fontWeight: 700, height: 22, fontSize: 11 }} />
-                     )}
-                  </Stack>
-               </CardContent>
-            </Card>
+            {/* No System card: a saved "system" preference is
+                preserved as-is (the resolved card is badged
+                "Active · System" and nothing rewrites the
+                stored value unless a card is clicked). System
+                remains selectable in the header drawer. */}
          </Box>
 
          <Divider />
 
-         {/* Accent colour */}
+         {/* Color presets */}
          <Box>
             <Typography variant="subtitle1" fontWeight={700}>
-               Accent Colour
+               Color Presets
             </Typography>
             <Typography variant="body2" color="text.secondary" mt={0.25} mb={1.5}>
                The primary colour used across buttons, links and highlights on this device.
             </Typography>
-            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
-               {COLOR_PRESETS.map((preset) =>
-                  swatch(
-                     preset.key,
-                     preset.name,
-                     preset.main,
-                     !isCustomColor && colorValue === preset.key,
-                     () => writeAppearance({ color: preset.key }),
-                  ),
-               )}
-               {swatch(
-                  "neutral",
-                  "Neutral",
-                  NEUTRAL_ACCENT_HEX,
-                  isNeutral,
-                  () => writeAppearance({ color: NEUTRAL_ACCENT_HEX }),
-               )}
-               {swatch(
-                  "custom",
-                  "Custom",
-                  isCustomColor && !isNeutral ? colorValue : "#BE123C",
-                  isCustomColor && !isNeutral,
-                  () => {
-                     if (isHexColor(customHex)) writeAppearance({ color: customHex });
-                  },
-                  true,
-               )}
-            </Stack>
+            <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 2 }}>
+               <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                  {COLOR_PRESETS.map((preset) =>
+                     presetTile(
+                        preset.key,
+                        preset.name,
+                        preset.main,
+                        !isCustomColor && colorValue === preset.key,
+                        () => writeAppearance({ color: preset.key }),
+                     ),
+                  )}
+                  {presetTile(
+                     "neutral",
+                     "Neutral",
+                     NEUTRAL_ACCENT_HEX,
+                     isNeutral,
+                     () => writeAppearance({ color: NEUTRAL_ACCENT_HEX }),
+                  )}
+               </Stack>
+            </Box>
             <Typography variant="body2" fontSize={13} fontWeight={600} color="textSecondary" display="block" mt={2} mb={0.75}>
-               Custom Colour (Hex)
+               Custom Color
             </Typography>
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
                <Box
@@ -484,23 +481,16 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
 
          <Divider />
 
-         {/* Layout — the store's layoutFull key, edited by the
-             header drawer until now; same store, same write. */}
-         <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, px: 2, py: 1.5 }}>
-            <Stack direction="row" alignItems="center" spacing={2}>
-               <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="subtitle2" fontWeight={700}>
-                     Full-Width Layout
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" display="block" mt={0.25}>
-                     Stretch the workspace to the full width of the screen. Turn off for a centered, boxed layout.
-                  </Typography>
-               </Box>
-               <AntSwitch
-                  checked={layoutFull}
-                  onChange={(e) => writeAppearance({ layoutFull: e.target.checked })}
-                  slotProps={{ input: { "aria-label": "Full-width layout" } }}
-               />
+         {/* Layout — visual selector for the store's layoutFull
+             key (the header drawer edits the same key); clicking
+             a card writes it immediately, like the drawer. */}
+         <Box>
+            <Typography variant="subtitle1" fontWeight={700} mb={1}>
+               Layout
+            </Typography>
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+               {layoutCard(false)}
+               {layoutCard(true)}
             </Stack>
          </Box>
 
