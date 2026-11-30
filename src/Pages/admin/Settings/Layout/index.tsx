@@ -226,14 +226,11 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       }
    };
 
-   // RP-4: Discard asks first; confirming restores the baseline
-   // snapshot (the last saved values as loaded), cancelling keeps
-   // every edit. The server is never touched by Discard.
-   const handleDiscard = () => {
-      if (!isDirty || isSaving) return;
-      setDiscardOpen(true);
-   };
-
+   // RP-4: confirming the discard dialog restores the baseline
+   // snapshot (the last saved values as loaded); the server is
+   // never touched by a discard. (The header's old Discard /
+   // Cancel button is gone — the dialog is reached through the
+   // close flow: the header X or Escape while dirty.)
    const confirmDiscard = () => {
       if (baseline) {
          setFormValues(JSON.parse(JSON.stringify(baseline)));
@@ -409,12 +406,12 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
              instead of being forced wide by its content. */}
          <Stack flex={1} minWidth={0} bgcolor={"background.default"} borderRadius={2} overflow="hidden">
             {/* Header — Cleanup Phase 1: the single save
-                location (carries Save, Discard and the dirty
-                indicator since the bottom bar was removed). */}
+                location; in modal mode it also carries the
+                close (X) action, wired to requestClose. */}
             <Header
                onShowSidebar={() => setShowSidebar(true)}
                onSave={handleSave}
-               onDiscard={handleDiscard}
+               onClose={onClose ? requestClose : undefined}
                isSaving={isSaving}
                canUpdate={canUpdate}
                isDirty={isDirty}

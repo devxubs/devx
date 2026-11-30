@@ -3,10 +3,33 @@ import React from "react";
 
 interface CustomBoxProps extends BoxProps {
    children?: React.ReactNode;
+   // Opt-in solid surface: an opaque theme paper background
+   // with no backdrop blur and no gradient overlay, for
+   // surfaces that must stay fully readable over busy content
+   // (e.g. the sidebar account popup). Defaults first, so the
+   // caller's sx can still refine shadow/radius. The default
+   // (false) renders the glass style exactly as before.
+   solid?: boolean;
 }
 
-const CustomBox = ({ children, sx, ...rest }: CustomBoxProps) => {
+const CustomBox = ({ children, sx, solid = false, ...rest }: CustomBoxProps) => {
    const theme = useTheme();
+
+   if (solid) {
+      return (
+         <Box
+            {...rest}
+            sx={{
+               overflow: "visible",
+               bgcolor: "background.paper",
+               boxShadow: theme.shadows[8],
+               ...sx,
+            }}
+         >
+            {children}
+         </Box>
+      );
+   }
 
    return (
       <Box

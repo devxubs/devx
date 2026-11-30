@@ -19,12 +19,14 @@ import React, { useState } from "react";
 interface HeaderProps {
    onShowSidebar: () => void;
    onSave: () => void;
-   // Cleanup Phase 1: the header is now the SINGLE save location
-   // (the fixed bottom bar was removed) — it also carries the
-   // Cancel (discard) action that used to live in that bar.
-   // RP-4 dirty tracking itself is unchanged; the header shows
-   // no unsaved-changes indicator (owner request, 2026-11-30).
-   onDiscard?: () => void;
+   // Cleanup Phase 1: the header is the SINGLE save location
+   // (the fixed bottom bar was removed). RP-4 dirty tracking is
+   // unchanged; the header shows no unsaved-changes indicator
+   // and no Cancel button (owner requests, 2026-11-30) —
+   // discarding happens through the close flow below.
+   // Embedded (modal) mode only: the close (X) action, wired
+   // to the layout's dirty-aware close handler.
+   onClose?: () => void;
    isSaving?: boolean;
    // RP-3 (U3): hide the Save action for read-only roles.
    canUpdate?: boolean;
@@ -37,7 +39,7 @@ interface HeaderProps {
 const Header = ({
    onShowSidebar,
    onSave,
-   onDiscard,
+   onClose,
    isSaving = false,
    canUpdate = true,
    isDirty = false,
@@ -93,16 +95,6 @@ const Header = ({
                sx={{ flexShrink: 0 }}
             >
                <Button
-                  variant="outlined"
-                  color="inherit"
-                  size={isSmDown ? "small" : "medium"}
-                  onClick={onDiscard}
-                  disabled={isSaving || !isDirty}
-                  sx={{ whiteSpace: "nowrap" }}
-               >
-                  Cancel
-               </Button>
-               <Button
                   variant="contained"
                   color="primary"
                   startIcon={
@@ -119,17 +111,37 @@ const Header = ({
                >
                   {isSaving ? "Saving..." : "Save Changes"}
                </Button>
+               {onClose && (
+                  <IconButton
+                     aria-label="Close settings"
+                     onClick={onClose}
+                     size={isSmDown ? "small" : "medium"}
+                  >
+                     <Icon icon="eva:close-fill" />
+                  </IconButton>
+               )}
             </Stack>
          ) : (
             // RP-3 (U3): read-only roles get the chip the removed
-            // bottom bar used to show.
-            <Chip label="Read-only" size="small" variant="outlined" />
+            // bottom bar used to show; the close action stays
+            // available to every role in modal mode.
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
+               <Chip label="Read-only" size="small" variant="outlined" />
+               {onClose && (
+                  <IconButton
+                     aria-label="Close settings"
+                     onClick={onClose}
+                     size={isSmDown ? "small" : "medium"}
+                  >
+                     <Icon icon="eva:close-fill" />
+                  </IconButton>
+               )}
+            </Stack>
          )}
-         {/* The full-screen Settings modal has no Close (X) in
-             this header — Cancel / Save Changes sit at the far
-             right. The modal still closes with Escape, routed
-             through the layout's registered close handler, so
-             the dirty-state discard confirmation still applies. */}
+         {/* The full-screen Settings modal closes from this
+             header's X (and with Escape) — both route through
+             the layout's registered close handler, so the
+             dirty-state discard confirmation still applies. */}
 
          {/* Search Slide Sm screen */}
          <Slide direction="down" in={openSearch} mountOnEnter unmountOnExit>

@@ -37,6 +37,7 @@ import {
    keyframes,
 } from "@mui/material";
 import AnimatedAvatar from "@src/components/AnimateAvatar";
+import CustomBox from "@src/components/CustomBox";
 import Icon from "@src/components/Icon";
 
 // Opening: fade in while rising slightly and scaling up from
@@ -46,14 +47,14 @@ import Icon from "@src/components/Icon";
 // outer element with its own transform, which an animation on
 // the same element would fight.
 const popupIn = keyframes`
-   from { opacity: 0; transform: translateY(6px) scale(0.97); }
+   from { opacity: 0; transform: translateY(8px) scale(0.96); }
    to { opacity: 1; transform: translateY(0) scale(1); }
 `;
 const popupOut = keyframes`
    from { opacity: 1; transform: translateY(0) scale(1); }
-   to { opacity: 0; transform: translateY(4px) scale(0.98); }
+   to { opacity: 0; transform: translateY(5px) scale(0.97); }
 `;
-const CLOSE_MS = 130;
+const CLOSE_MS = 150;
 
 interface SidebarAccountProps {
    user: any;
@@ -148,24 +149,22 @@ export default function SidebarAccount({
             <Box
                sx={{
                   transformOrigin: "bottom left",
-                  animation: `${popState === "closing" ? popupOut : popupIn} ${popState === "closing" ? CLOSE_MS : 170}ms ease-out both`,
+                  animation: `${popState === "closing" ? popupOut : popupIn} ${popState === "closing" ? `${CLOSE_MS}ms ease-in` : "220ms cubic-bezier(0.22, 1, 0.36, 1)"} both`,
                }}
             >
-               {/* Solid surface, NOT the shared CustomBox:
-                   CustomBox forces a translucent glass style
-                   (alpha 0.9 background + 20px backdrop blur,
-                   applied after consumer sx so it cannot be
-                   overridden), which made this popup look
-                   transparent over page content. The popup uses
-                   the theme's opaque paper surface with the
-                   same shadow CustomBox carried. */}
-               <Box
+               {/* The shared CustomBox in its solid variant:
+                   opaque theme paper (no glass blur/gradient),
+                   with a soft two-layer premium shadow. */}
+               <CustomBox
+                  solid
                   sx={{
                      width: 264,
                      borderRadius: 1,
                      py: 1,
-                     bgcolor: "background.paper",
-                     boxShadow: (theme) => theme.shadows[8],
+                     boxShadow: (theme) =>
+                        theme.palette.mode === "dark"
+                           ? "0 16px 48px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.32)"
+                           : "0 16px 48px rgba(31, 38, 46, 0.14), 0 4px 14px rgba(31, 38, 46, 0.08)",
                   }}
                >
                   {/* Profile identity */}
@@ -227,7 +226,7 @@ export default function SidebarAccount({
                         <Typography variant="body2">Log out</Typography>
                      </ButtonBase>
                   </Stack>
-               </Box>
+               </CustomBox>
             </Box>
          </ClickAwayListener>
       </Popper>
