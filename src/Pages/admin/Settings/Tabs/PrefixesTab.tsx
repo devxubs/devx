@@ -6,7 +6,6 @@ import {
    TextField,
    Typography,
    Box,
-   Chip,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
@@ -25,8 +24,8 @@ interface PrefixItem {
 }
 
 // Cleanup Phase 2: the per-card descriptions and the large
-// explanatory panel were removed — the label, the field and the
-// live preview carry everything an admin needs here.
+// explanatory panel were removed — the label, the field and
+// the helper carry everything an admin needs here.
 const prefixDefinitions: PrefixItem[] = [
    { key: "prefixEmployee", label: "Employees / Users", noun: "employee", defaultPrefix: "EP_", icon: "solar:users-group-two-rounded-bold-duotone" },
    { key: "prefixCustomer", label: "Customers", noun: "customer", defaultPrefix: "CUS_", icon: "solar:user-circle-bold-duotone" },
@@ -75,9 +74,8 @@ export default function PrefixesTab({ values, onChange }: PrefixesTabProps) {
 
          {/* Global field standard: one prefix per row — the
              entity name is the external label above the field,
-             the live ID preview sits at the end of the label
-             row, and the helper (or the validation error) sits
-             below the field. No per-prefix cards. */}
+             and the helper (or the validation error) sits below
+             the field. No per-prefix cards. */}
          <Stack spacing={2.5}>
             {prefixDefinitions.map((item) => {
                const currentPrefix = values[item.key] !== undefined ? values[item.key] : item.defaultPrefix;
@@ -109,11 +107,6 @@ export default function PrefixesTab({ values, onChange }: PrefixesTabProps) {
                         >
                            {item.label}
                         </Typography>
-                        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
-                           <Chip label={`${currentPrefix || ""}1`} size="small" color="primary" variant="outlined" sx={{ fontWeight: 600, fontFamily: "monospace" }} />
-                           <Chip label={`${currentPrefix || ""}2`} size="small" variant="outlined" sx={{ fontWeight: 600, fontFamily: "monospace" }} />
-                           <Chip label={`${currentPrefix || ""}3`} size="small" variant="outlined" sx={{ fontWeight: 600, fontFamily: "monospace" }} />
-                        </Stack>
                      </Stack>
 
                      <TextField
