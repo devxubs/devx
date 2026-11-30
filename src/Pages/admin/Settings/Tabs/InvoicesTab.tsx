@@ -20,6 +20,7 @@ import {
    Tooltip,
    useTheme,
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
 import SettingsField from "./SettingsField";
 import CustomSwitch from "@src/components/CustomSwitch";
@@ -167,14 +168,15 @@ const TemplateThumbnail = memo(function TemplateThumbnail({
             position: "relative",
             height: 148,
             overflow: "hidden",
-            borderRadius: 1,
+            borderRadius: 1.5,
             border: "1px solid",
             borderColor: "divider",
             bgcolor: "#fff",
-            mb: 1.5,
+            boxShadow: (theme) => theme.shadows[1],
          }}
       >
          <Box
+            className="tpl-thumb-inner"
             sx={{
                position: "absolute",
                top: 0,
@@ -182,6 +184,7 @@ const TemplateThumbnail = memo(function TemplateThumbnail({
                width: 680,
                transform: "translateX(-50%) scale(0.38)",
                transformOrigin: "top center",
+               transition: "transform 0.45s ease",
                pointerEvents: "none",
                userSelect: "none",
             }}
@@ -542,11 +545,9 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
             <Typography variant="caption" color="text.secondary" display="block" mb={1.5}>
                Choose what prints on every invoice. Changes apply to the selected template and previews immediately.
             </Typography>
-            {/* Redesigned panel: one divided surface, title and
-                description on the left, the switch pinned to the
-                right edge of every row — consistent placement and
-                spacing across all eight elements. The keys,
-                defaults and write path are unchanged. */}
+            {/* Divided panel: one surface, the switch LEADS each
+                row, followed by the title and description group.
+                The keys, defaults and write path are unchanged. */}
             <Box
                sx={{
                   border: "1px solid",
@@ -564,10 +565,15 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                         <Stack
                            direction="row"
                            alignItems="center"
-                           justifyContent="space-between"
-                           spacing={2}
+                           spacing={1.75}
                            sx={{ px: 2, py: 1.5 }}
                         >
+                           <CustomSwitch
+                              checked={isChecked}
+                              onChange={(e) =>
+                                 onConfigChange(item.key, e.target.checked)
+                              }
+                           />
                            <Box minWidth={0}>
                               <Typography variant="subtitle2" fontWeight={600}>
                                  {item.label}
@@ -576,12 +582,6 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  {item.desc}
                               </Typography>
                            </Box>
-                           <CustomSwitch
-                              checked={isChecked}
-                              onChange={(e) =>
-                                 onConfigChange(item.key, e.target.checked)
-                              }
-                           />
                         </Stack>
                      </React.Fragment>
                   );
@@ -624,32 +624,75 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                   return (
                      // RP-5: three-across only from lg up.
                      <Grid size={{ xs: 12, sm: 6, lg: 4 }} key={template.id}>
+                        <Box sx={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", pt: "13px" }}>
+                           {/* Category ribbon — a folder-style tab
+                               sitting on the card's top edge: soft
+                               accent tint, accent dot, uppercase
+                               category, slanted right edge. */}
+                           <Box
+                              sx={{
+                                 position: "absolute",
+                                 top: 0,
+                                 left: 20,
+                                 zIndex: 2,
+                                 height: 26,
+                                 display: "flex",
+                                 alignItems: "center",
+                                 gap: 0.75,
+                                 pl: 1.25,
+                                 pr: 2.5,
+                                 bgcolor: (theme) =>
+                                    alpha(selectedAccent, theme.palette.mode === "dark" ? 0.28 : 0.14),
+                                 color: (theme) =>
+                                    theme.palette.mode === "dark"
+                                       ? shadeHex(selectedAccent, 48)
+                                       : shadeHex(selectedAccent, -10),
+                                 clipPath: "polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)",
+                              }}
+                           >
+                              <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: selectedAccent, flexShrink: 0 }} />
+                              <Typography sx={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", lineHeight: 1, whiteSpace: "nowrap" }}>
+                                 {template.category}
+                              </Typography>
+                           </Box>
                         <Card
                            variant="outlined"
                            onClick={() => handleOpenPreview(template.id)}
                            sx={{
-                              height: "100%",
+                              flexGrow: 1,
                               display: "flex",
                               flexDirection: "column",
-                              justifyContent: "space-between",
-                              borderRadius: 2,
-                              transition: "all 0.2s",
+                              borderRadius: 2.5,
+                              transition: "transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease",
                               borderWidth: isSelected ? 2 : 1,
                               borderColor: isSelected ? selectedAccent : "divider",
-                              bgcolor: isSelected ? "action.selected" : "background.paper",
+                              bgcolor: "background.paper",
                               position: "relative",
                               overflow: "hidden",
                               cursor: "pointer",
                               "&:hover": {
-                                 borderColor: isSelected ? selectedAccent : "text.secondary",
-                                 boxShadow: (theme) => theme.shadows[4],
+                                 transform: "translateY(-4px)",
+                                 borderColor: selectedAccent,
+                                 boxShadow: `0 12px 32px ${alpha(selectedAccent, 0.25)}`,
+                                 "& .tpl-thumb-inner": {
+                                    transform: "translateX(-50%) scale(0.42)",
+                                 },
+                                 "& .tpl-badge": {
+                                    boxShadow: (theme) =>
+                                       `${theme.shadows[3]}, 0 0 0 4px ${alpha(selectedAccent, 0.25)}`,
+                                 },
+                              },
+                              "@media (prefers-reduced-motion: reduce)": {
+                                 transition: "none",
+                                 "&:hover": {
+                                    transform: "none",
+                                    "& .tpl-thumb-inner": {
+                                       transform: "translateX(-50%) scale(0.38)",
+                                    },
+                                 },
                               },
                            }}
                         >
-                           {/* The card's accent strip follows the
-                               SELECTED accent colour, like the
-                               thumbnail rendered inside it. */}
-                           <Box sx={{ height: 6, bgcolor: selectedAccent }} />
                            {isSelected && (
                               <Chip
                                  label="Active"
@@ -657,9 +700,9 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  color="primary"
                                  sx={{
                                     position: "absolute",
-                                    top: 14,
-                                    left: 12,
-                                    zIndex: 1,
+                                    top: 10,
+                                    left: 10,
+                                    zIndex: 3,
                                     height: 22,
                                     fontSize: 11,
                                     fontWeight: 700,
@@ -667,8 +710,50 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  }}
                               />
                            )}
-                           <CardContent sx={{ p: 2, flexGrow: 1 }}>
+                           {/* Preview block — the live-rendered
+                               template, with the circular badge
+                               overlapping its lower edge. */}
+                           <Box sx={{ position: "relative", mx: 1.5, mt: 1.5 }}>
                               <TemplateThumbnail template={template} accentColor={selectedAccent} />
+                              <Box
+                                 className="tpl-badge"
+                                 sx={{
+                                    position: "absolute",
+                                    left: 16,
+                                    bottom: -21,
+                                    zIndex: 2,
+                                    width: 42,
+                                    height: 42,
+                                    borderRadius: "50%",
+                                    bgcolor: "background.paper",
+                                    border: "1px solid",
+                                    borderColor: "divider",
+                                    boxShadow: (theme) => theme.shadows[3],
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    color: selectedAccent,
+                                    transition: "box-shadow 0.25s ease",
+                                 }}
+                              >
+                                 <Icon icon="solar:bill-list-bold-duotone" />
+                              </Box>
+                           </Box>
+                           {/* Content panel — centred title with
+                               the paper-size chip beside it, the
+                               accent rule, and the default action
+                               centred on the card surface. */}
+                           <Box
+                              sx={{
+                                 px: 2,
+                                 pt: 3.75,
+                                 pb: 2,
+                                 display: "flex",
+                                 flexDirection: "column",
+                                 alignItems: "center",
+                                 flexGrow: 1,
+                              }}
+                           >
                               <Stack direction="row" justifyContent="center" alignItems="center" spacing={1}>
                                  <Typography variant="subtitle1" fontWeight={700} textAlign="center">
                                     {template.name}
@@ -680,13 +765,29 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                     sx={{ fontWeight: 700, fontSize: "10px", height: 20 }}
                                  />
                               </Stack>
-                           </CardContent>
-                           <Box sx={{ px: 2, pb: 2, display: "flex", justifyContent: "center" }}>
+                              <Box sx={{ width: 36, height: 3, borderRadius: 1, bgcolor: selectedAccent, mt: 1.25 }} />
+                              <Box sx={{ flexGrow: 1 }} />
                               <Button
                                  variant={isSelected ? "contained" : "outlined"}
-                                 color={isSelected ? "primary" : "inherit"}
                                  size="small"
-                                 sx={{ minWidth: 150 }}
+                                 sx={{
+                                    mt: 1.75,
+                                    minWidth: 150,
+                                    ...(isSelected
+                                       ? {
+                                            bgcolor: selectedAccent,
+                                            color: "#fff",
+                                            "&:hover": { bgcolor: shadeHex(selectedAccent, -12) },
+                                         }
+                                       : {
+                                            borderColor: alpha(selectedAccent, 0.55),
+                                            color: "text.primary",
+                                            "&:hover": {
+                                               borderColor: selectedAccent,
+                                               bgcolor: alpha(selectedAccent, 0.08),
+                                            },
+                                         }),
+                                 }}
                                  onClick={(e) => {
                                     e.stopPropagation();
                                     handleSelectDefaultTemplate(template.id);
@@ -696,6 +797,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                               </Button>
                            </Box>
                         </Card>
+                        </Box>
                      </Grid>
                   );
                })}
