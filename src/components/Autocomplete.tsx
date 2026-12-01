@@ -67,7 +67,7 @@ const StyledPopper = (props: any) => {
             },
             [`& .${autocompleteClasses.option}`]: {
                padding: "6px 12px",
-               borderRadius: 0.5,
+               borderRadius: 1,
                "&.Mui-focused": {
                   backgroundColor: alpha(theme.palette.primary.main, 0.2),
                },

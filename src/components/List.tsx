@@ -84,7 +84,7 @@ export default function CustomList({ items, fullMenu }: CustomListProps) {
                      <ListItemButton
                         onClick={() => handleToggle(item, hasChildren)}
                         sx={{
-                           borderRadius: 0.5,
+                           borderRadius: 1,
                            mx: fullMenu ? 1 : 0,
                            mb: 0.5,
                            gap: fullMenu ? 1 : 0,
@@ -190,7 +190,7 @@ export default function CustomList({ items, fullMenu }: CustomListProps) {
                                        sx={{
                                           pl: 2,
                                           py: 0.75,
-                                          borderRadius: 0.5,
+                                          borderRadius: 1,
                                           mx: 1,
                                           mb: 0.5,
                                           gap: 1,

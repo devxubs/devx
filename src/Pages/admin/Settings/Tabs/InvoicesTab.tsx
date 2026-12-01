@@ -22,6 +22,7 @@ import {
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
+import ColorPicker from "@src/components/ColorPicker";
 import SettingsField from "./SettingsField";
 import CustomSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
@@ -1157,13 +1158,11 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  value={builder.accentColor}
                                  onPick={(hex) => setBuilder({ ...builder, accentColor: hex })}
                               />
-                              <Box
-                                 component="input"
-                                 type="color"
+                              <ColorPicker
+                                 shape="round"
                                  aria-label="Custom accent colour"
                                  value={/^#[0-9A-Fa-f]{6}$/.test(builder.accentColor) ? builder.accentColor : "#0F766E"}
-                                 onChange={(e: any) => setBuilder({ ...builder, accentColor: e.target.value })}
-                                 sx={{ width: 40, height: 40, p: 0, border: "1px solid", borderColor: "divider", borderRadius: "50%", bgcolor: "transparent", cursor: "pointer", overflow: "hidden" }}
+                                 onChange={(hex) => setBuilder({ ...builder, accentColor: hex })}
                               />
                               <Typography variant="body2" fontWeight={600}>
                                  {accentColorPresets.find((c) => c.hex === builder.accentColor)?.name || builder.accentColor}

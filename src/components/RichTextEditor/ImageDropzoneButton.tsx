@@ -35,7 +35,7 @@ function ImageDropzoneButton({ editor }: { editor: any }) {
           minWidth: "0px!important",
           height: "28px",
           width: "28px",
-          borderRadius: "6px",
+          borderRadius: 1,
           boxShadow: "none",
           border: 1,
           borderColor: "transparent",

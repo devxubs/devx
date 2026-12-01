@@ -111,7 +111,7 @@ const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
             p: 2.5,
             border: `1px solid ${alpha(toneColor, isDark ? 0.18 : 0.16)}`,
             boxShadow: `inset 2px 0 0 ${alpha(toneColor, 0.9)}, ${theme.shadows[20]}`,
-            borderRadius: 1.5,
+            borderRadius: 1,
          }}
       >
          <Stack

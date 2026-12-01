@@ -266,7 +266,7 @@ export default function ExportButton({
             open={modalOpen}
             onClose={() => !isExporting && setModalOpen(false)}
             title={`Export ${resolvedEntityName} Records`}
-            sx={{ width: { xs: "90%", sm: 480 }, p: 0, borderRadius: 2 }}
+            sx={{ width: { xs: "90%", sm: 480 }, p: 0, borderRadius: 1 }}
          >
             <Stack spacing={2.5} sx={{ p: 2.5 }}>
                {/* 1. Format Selection */}
@@ -307,7 +307,7 @@ export default function ExportButton({
                               p: 1.5,
                               cursor: "pointer",
                               textAlign: "center",
-                              borderRadius: 2,
+                              borderRadius: 1,
                               transition: "all 0.2s",
                               borderColor:
                                  format === fmt.type
@@ -353,7 +353,7 @@ export default function ExportButton({
                            sx={{
                               p: 1.5,
                               mb: 1,
-                              borderRadius: 1.5,
+                              borderRadius: 1,
                               borderColor:
                                  scope === "selected"
                                     ? "primary.main"
@@ -397,7 +397,7 @@ export default function ExportButton({
                         sx={{
                            p: 1.5,
                            mb: 1,
-                           borderRadius: 1.5,
+                           borderRadius: 1,
                            borderColor:
                               scope === "page" ? "primary.main" : "divider",
                         }}
@@ -428,7 +428,7 @@ export default function ExportButton({
                            variant="outlined"
                            sx={{
                               p: 1.5,
-                              borderRadius: 1.5,
+                              borderRadius: 1,
                               borderColor:
                                  scope === "all" ? "primary.main" : "divider",
                            }}

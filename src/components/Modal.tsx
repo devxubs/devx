@@ -72,7 +72,7 @@ export default function CustomModal({
                      xs: 2,
                      sm: 3,
                   },
-                  borderRadius: 2,
+                  borderRadius: 1,
                   ...(size ? { width: sizeWidths[size] } : {}),
                   ...(fullScreen
                      ? {

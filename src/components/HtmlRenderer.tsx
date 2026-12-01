@@ -176,7 +176,7 @@ export const HtmlRenderer: React.FC<HtmlRendererProps> = ({
             "& code": {
                px: 0.75,
                py: 0.25,
-               borderRadius: 0.75,
+               borderRadius: 1,
                bgcolor: "action.hover",
                fontSize: "0.82rem",
                fontFamily: "monospace",

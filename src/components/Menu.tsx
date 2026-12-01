@@ -76,7 +76,7 @@ const Menu = ({ item, size = "medium", onClose }: MenuProps) => {
                   <ListItemButton
                      key={label}
                      sx={{
-                        borderRadius: 0.5,
+                        borderRadius: 1,
                         mb: currentSize.listItemMarginBottom,
                         px: currentSize.px,
                         py: currentSize.py,

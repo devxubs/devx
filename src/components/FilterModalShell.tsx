@@ -48,7 +48,7 @@ export default function FilterModalShell({
          size="lg"
          sx={{
             maxHeight: { xs: "96vh", md: "88vh" },
-            borderRadius: { xs: 2, md: 2.5 },
+            borderRadius: 1,
             display: "flex",
             flexDirection: "column",
          }}

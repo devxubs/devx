@@ -18,6 +18,7 @@ import {
 } from "@mui/material";
 import { alpha, darken } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
+import ColorPicker from "@src/components/ColorPicker";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
 import useGlobalState from "@src/handler/globalState";
@@ -431,13 +432,10 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                Custom Color
             </Typography>
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-               <Box
-                  component="input"
-                  type="color"
+               <ColorPicker
                   aria-label="Custom accent colour"
                   value={isHexColor(customHex) ? customHex : "#BE123C"}
-                  onChange={(e: any) => setCustomHex(e.target.value)}
-                  sx={{ width: 44, height: 32, p: 0, border: "1px solid", borderColor: "divider", borderRadius: 1, bgcolor: "transparent", cursor: "pointer" }}
+                  onChange={(hex) => setCustomHex(hex)}
                />
                <TextField
                   size="small"

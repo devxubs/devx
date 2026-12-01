@@ -119,7 +119,7 @@ function MenuBar({
             minWidth: "0px!important",
             height: "28px",
             width: "100%",
-            borderRadius: "6px",
+            borderRadius: 1,
             boxShadow: "none",
             border: 1,
             borderColor: theme.palette.action.hover,
@@ -156,7 +156,7 @@ function MenuBar({
                     my: 0.5,
                     px: 1,
                     py: 0.5,
-                    borderRadius: "6px",
+                    borderRadius: 1,
                     cursor: "pointer",
                     "&:hover": {
                       backgroundColor: theme.palette.action.hover,
@@ -206,7 +206,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("bold")
@@ -233,7 +233,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("italic")
@@ -259,7 +259,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("strike")
@@ -285,7 +285,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("underline")
@@ -320,7 +320,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("bulletList")
@@ -347,7 +347,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("orderedList")
@@ -382,7 +382,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive({ textAlign: "left" })
@@ -409,7 +409,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive({ textAlign: "center" })
@@ -436,7 +436,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive({ textAlign: "right" })
@@ -463,7 +463,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive({ textAlign: "justify" })
@@ -512,7 +512,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: editor.isActive("link")
@@ -540,7 +540,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: "transparent",
@@ -566,7 +566,7 @@ function MenuBar({
               }}
               sx={{
                 "& > div": {
-                  borderRadius: "8px!important",
+                  borderRadius: "12px!important",
                 },
                 "& .MuiInputBase-input": {
                   fontSize: 13,
@@ -616,7 +616,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: "transparent",
@@ -641,7 +641,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: "transparent",
@@ -673,7 +673,7 @@ function MenuBar({
               minWidth: "0px!important",
               height: "28px",
               width: "28px",
-              borderRadius: "6px",
+              borderRadius: 1,
               boxShadow: "none",
               border: 1,
               borderColor: "transparent",

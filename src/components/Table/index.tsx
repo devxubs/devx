@@ -281,7 +281,7 @@ export default function CustomTable({
                              }
                            : {})}
                         sx={{
-                           borderRadius: 0.5,
+                           borderRadius: 1,
                            fontWeight: 700,
                            fontSize: "0.75rem",
                            bgcolor: paletteColor.main
@@ -448,7 +448,7 @@ export default function CustomTable({
                }}
                sx={{
                   border: "none",
-                  borderRadius: 0,
+                  borderRadius: 1,
                   bgcolor: "background.paper",
 
                   "& .MuiDataGrid-virtualScroller": {

@@ -10,7 +10,7 @@ const NoRows = () => {
          <Stack
             border={1}
             borderColor={"divider"}
-            borderRadius={2}
+            borderRadius={1}
             width={"100%"}
             height={"100%"}
             bgcolor={alpha(theme.palette.grey[600], 0.1)}

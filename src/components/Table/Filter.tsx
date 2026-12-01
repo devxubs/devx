@@ -847,7 +847,7 @@ const FilterChipWrapper = ({
       alignItems="center"
       border={1}
       borderColor="divider"
-      borderRadius={0.5}
+      borderRadius={1}
       p={1}
       sx={{ borderStyle: "dashed" }}
    >
@@ -857,7 +857,7 @@ const FilterChipWrapper = ({
 );
 
 const chipStyle = (theme: any) => ({
-   borderRadius: 0.5,
+   borderRadius: 1,
    fontWeight: 700,
    fontSize: "0.75rem",
    bgcolor: alpha(theme.palette.grey[300], 0.1),

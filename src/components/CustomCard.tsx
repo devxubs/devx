@@ -15,7 +15,7 @@ const CustomCard = ({ children, title, subtitle, sx }: CustomCardProps) => {
             p: 3,
             boxShadow: 20,
             height: "100%",
-            borderRadius: 1.5,
+            borderRadius: 1,
             bgcolor: "background.paper",
             ...sx,
          }}

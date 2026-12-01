@@ -56,7 +56,7 @@ const AlertDialog: React.FC<AlertDialogProps> = ({
       <CustomModal
          sx={{
             width: { xs: "90%", sm: 400 },
-            borderRadius: 2,
+            borderRadius: 1,
             overflow: "hidden",
          }}
          open={open}

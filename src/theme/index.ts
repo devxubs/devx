@@ -77,6 +77,45 @@ export const buildAppTheme = (
                },
             },
          },
+         // Global border-radius standard (2026-12-01): every
+         // surface defaults to borderRadius 1 in sx terms —
+         // theme.shape.borderRadius (12px) — stated explicitly
+         // here so the standard holds even where MUI's own
+         // defaults differ. Local sx still wins where a design
+         // sets its own radius.
+         //
+         // APPROVED EXCEPTIONS — do not "fix" these in a future
+         // standardisation sweep:
+         // 1. Appearance Layout/Presets panels keep radius 2.5
+         //    (owner's reference screenshots, 2026-12-01).
+         // 2. Settings fields keep the 8px design-layer standard
+         //    (settingsDesign.ts, owner-approved 2026-11-28).
+         // 3. Invoice template picker cards keep radius 2.5
+         //    (owner-approved composition, Task 9).
+         // 4. Circles and pills keep "50%", 999 and other
+         //    intentional shape values (dots, avatars, badges,
+         //    switch tracks).
+         MuiCard: {
+            styleOverrides: { root: { borderRadius: 12 } },
+         },
+         MuiPaper: {
+            styleOverrides: { root: { borderRadius: 12 } },
+         },
+         MuiButton: {
+            styleOverrides: { root: { borderRadius: 12 } },
+         },
+         MuiMenu: {
+            styleOverrides: { paper: { borderRadius: 12 } },
+         },
+         MuiDialog: {
+            styleOverrides: { paper: { borderRadius: 12 } },
+         },
+         MuiPopover: {
+            styleOverrides: { paper: { borderRadius: 12 } },
+         },
+         MuiAutocomplete: {
+            styleOverrides: { paper: { borderRadius: 12 } },
+         },
          // MuiPaper: {
          //    styleOverrides: {
          //       root: {

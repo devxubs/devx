@@ -8,7 +8,7 @@ import { Stack, Skeleton, Grid, Box, Paper } from "@mui/material";
  */
 export const TableSkeleton = ({ rows = 5, cols = 5 }: { rows?: number; cols?: number }) => {
    return (
-      <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, width: "100%" }}>
+      <Paper variant="outlined" sx={{ p: 2, borderRadius: 1, width: "100%" }}>
          {/* Top Filter Bar Skeleton */}
          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
             <Skeleton variant="rounded" width={220} height={36} />
@@ -48,29 +48,29 @@ export const DashboardSkeleton = () => {
          {/* 3 Metric Summary Cards */}
          <Grid container spacing={3}>
             <Grid size={{ xs: 12, md: 4 }}>
-               <Skeleton variant="rounded" height={130} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={130} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
-               <Skeleton variant="rounded" height={130} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={130} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
-               <Skeleton variant="rounded" height={130} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={130} sx={{ borderRadius: 1 }} />
             </Grid>
 
             {/* Inventory Distribution by Category (4 cols) + Yearly Chart (8 cols) */}
             <Grid size={{ xs: 12, md: 4 }}>
-               <Skeleton variant="rounded" height={340} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={340} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, md: 8 }}>
-               <Skeleton variant="rounded" height={340} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={340} sx={{ borderRadius: 1 }} />
             </Grid>
 
             {/* Sales Overview (8 cols) + Balance (4 cols) */}
             <Grid size={{ xs: 12, md: 8 }}>
-               <Skeleton variant="rounded" height={300} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={300} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
-               <Skeleton variant="rounded" height={300} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={300} sx={{ borderRadius: 1 }} />
             </Grid>
 
             {/* Employee Ranking Table (12 cols) */}
@@ -97,13 +97,13 @@ export const ProductSkeleton = () => {
          {/* Product Metric Highlights */}
          <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={90} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={90} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={90} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={90} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={90} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={90} sx={{ borderRadius: 1 }} />
             </Grid>
          </Grid>
 
@@ -122,12 +122,12 @@ export const OrderSkeleton = () => {
          {/* Order Status Tabs */}
          <Stack direction="row" spacing={1} overflow="hidden">
             {Array.from({ length: 6 }).map((_, i) => (
-               <Skeleton key={i} variant="rounded" width={90} height={36} sx={{ borderRadius: 1.5 }} />
+               <Skeleton key={i} variant="rounded" width={90} height={36} sx={{ borderRadius: 1 }} />
             ))}
          </Stack>
 
          {/* Filter Bar */}
-         <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+         <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1 }}>
             <Grid container spacing={1.5} alignItems="center">
                <Grid size={{ xs: 12, sm: 4 }}>
                   <Skeleton variant="rounded" height={38} />
@@ -162,28 +162,28 @@ export const ReportSkeleton = () => {
          {/* Reports Tab Navigation */}
          <Stack direction="row" spacing={1} overflow="hidden">
             {Array.from({ length: 8 }).map((_, i) => (
-               <Skeleton key={i} variant="rounded" width={100} height={38} sx={{ borderRadius: 1.5 }} />
+               <Skeleton key={i} variant="rounded" width={100} height={38} sx={{ borderRadius: 1 }} />
             ))}
          </Stack>
 
          {/* 3 Analytics Cards */}
          <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={110} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={110} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={110} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={110} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={110} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={110} sx={{ borderRadius: 1 }} />
             </Grid>
 
             {/* Main Graph & Secondary Chart */}
             <Grid size={{ xs: 12, md: 8 }}>
-               <Skeleton variant="rounded" height={320} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={320} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
-               <Skeleton variant="rounded" height={320} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={320} sx={{ borderRadius: 1 }} />
             </Grid>
 
             {/* Table */}
@@ -233,14 +233,14 @@ export const ChatSkeleton = () => {
 
             {/* Alternating Message Bubbles */}
             <Stack spacing={2} flex={1} justifyContent="center" px={2}>
-               <Skeleton variant="rounded" width={220} height={45} sx={{ borderRadius: 2, alignSelf: "flex-start" }} />
-               <Skeleton variant="rounded" width={180} height={40} sx={{ borderRadius: 2, alignSelf: "flex-end" }} />
-               <Skeleton variant="rounded" width={260} height={50} sx={{ borderRadius: 2, alignSelf: "flex-start" }} />
-               <Skeleton variant="rounded" width={200} height={45} sx={{ borderRadius: 2, alignSelf: "flex-end" }} />
+               <Skeleton variant="rounded" width={220} height={45} sx={{ borderRadius: 1, alignSelf: "flex-start" }} />
+               <Skeleton variant="rounded" width={180} height={40} sx={{ borderRadius: 1, alignSelf: "flex-end" }} />
+               <Skeleton variant="rounded" width={260} height={50} sx={{ borderRadius: 1, alignSelf: "flex-start" }} />
+               <Skeleton variant="rounded" width={200} height={45} sx={{ borderRadius: 1, alignSelf: "flex-end" }} />
             </Stack>
 
             {/* Bottom Input Area */}
-            <Skeleton variant="rounded" height={48} sx={{ borderRadius: 1.5 }} />
+            <Skeleton variant="rounded" height={48} sx={{ borderRadius: 1 }} />
          </Stack>
       </Stack>
    );
@@ -272,7 +272,7 @@ export const DetailModalSkeleton = () => {
          </Grid>
 
          {/* Secondary table or history */}
-         <Skeleton variant="rounded" height={160} sx={{ borderRadius: 1.5 }} />
+         <Skeleton variant="rounded" height={160} sx={{ borderRadius: 1 }} />
       </Stack>
    );
 };
@@ -290,13 +290,13 @@ export const PageSkeleton = () => {
 
          <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={100} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={100} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={100} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={100} sx={{ borderRadius: 1 }} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-               <Skeleton variant="rounded" height={100} sx={{ borderRadius: 2 }} />
+               <Skeleton variant="rounded" height={100} sx={{ borderRadius: 1 }} />
             </Grid>
          </Grid>
 
