@@ -66,13 +66,13 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
             borderColor: p.line,
             bgcolor: p.bg,
             overflow: "hidden",
-            height: 168,
+            height: 216,
             display: "flex",
             flexDirection: "column",
          }}
       >
          {/* window chrome / top bar */}
-         <Box sx={{ bgcolor: p.paper, borderBottom: `1px solid ${p.line}`, px: 1.5, py: 1, display: "flex", alignItems: "center", gap: 1.25 }}>
+         <Box sx={{ bgcolor: p.paper, borderBottom: `1px solid ${p.line}`, px: 1.5, py: 1.25, display: "flex", alignItems: "center", gap: 1.25 }}>
             <Stack direction="row" spacing={0.75}>
                {["#FF5630", "#FFA800", "#00A76F"].map((c) => (
                   <Box key={c} sx={{ width: 9, height: 9, borderRadius: "50%", bgcolor: c }} />
@@ -83,8 +83,8 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
          </Box>
          <Box sx={{ flex: 1, display: "flex", minHeight: 0 }}>
             {/* sidebar */}
-            <Box sx={{ width: "27%", bgcolor: p.paper, borderRight: `1px solid ${p.line}`, p: 1.25, display: "flex", flexDirection: "column", gap: 1 }}>
-               <Box sx={{ display: "flex", alignItems: "center", gap: 1, bgcolor: accent, borderRadius: 1, px: 1, py: 0.75 }}>
+            <Box sx={{ width: "27%", bgcolor: p.paper, borderRight: `1px solid ${p.line}`, p: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}>
+               <Box sx={{ display: "flex", alignItems: "center", gap: 1, bgcolor: accent, borderRadius: 1, px: 1, py: 1 }}>
                   <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: "#FFFFFF" }} />
                   {bar("55%", "rgba(255,255,255,0.85)", 5)}
                </Box>
@@ -93,10 +93,10 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
                {bar("72%", p.sub)}
             </Box>
             {/* main */}
-            <Box sx={{ flex: 1, p: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}>
+            <Box sx={{ flex: 1, p: 1.75, display: "flex", flexDirection: "column", gap: 1.5 }}>
                <Stack direction="row" spacing={1.25}>
                   {[0, 1, 2].map((i) => (
-                     <Box key={i} sx={{ flex: 1, bgcolor: p.paper, border: `1px solid ${p.line}`, borderRadius: 1, p: 1, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                     <Box key={i} sx={{ flex: 1, bgcolor: p.paper, border: `1px solid ${p.line}`, borderRadius: 1, p: 1.25, display: "flex", flexDirection: "column", gap: 1 }}>
                         {bar("60%", p.sub, 5)}
                         {bar("85%", p.text, 7)}
                      </Box>
@@ -104,7 +104,7 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
                </Stack>
                {bar("92%", p.sub, 5)}
                {bar("78%", p.sub, 5)}
-               <Box sx={{ mt: "auto", alignSelf: "flex-start", bgcolor: accent, color: "#FFF", borderRadius: 1, px: 1.5, py: 0.75 }}>
+               <Box sx={{ mt: "auto", alignSelf: "flex-start", bgcolor: accent, color: "#FFF", borderRadius: 1, px: 1.5, py: 1 }}>
                   <Typography sx={{ fontSize: 10.5, fontWeight: 700, lineHeight: 1, color: "#FFF" }}>New Sale</Typography>
                </Box>
             </Box>
@@ -197,8 +197,8 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                transition: "border-color 200ms ease",
             }}
          >
-            <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
-               <Stack direction="row" alignItems="center" spacing={1.25} mb={2}>
+            <CardContent sx={{ px: 2.5, py: 3, "&:last-child": { pb: 3 } }}>
+               <Stack direction="row" alignItems="center" spacing={1.25} mb={2.5}>
                   <Box
                      sx={{
                         width: 38,
@@ -222,7 +222,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   )}
                </Stack>
                <ThemePreviewMock dark={mode === "dark"} accent={activeAccent} />
-               <Typography variant="caption" color="text.secondary" display="block" textAlign="center" mt={1.25}>
+               <Typography variant="caption" color="text.secondary" display="block" textAlign="center" mt={1.5}>
                   {mode === "dark" ? "Dark Preview" : "Light Preview"}
                </Typography>
             </CardContent>
