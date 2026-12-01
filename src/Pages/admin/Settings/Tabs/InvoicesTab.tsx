@@ -22,7 +22,7 @@ import {
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
-import ColorPicker from "@src/components/ColorPicker";
+import ColorPickerButton from "@src/components/ColorPickerButton";
 import SettingsField from "./SettingsField";
 import CustomSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
@@ -1158,7 +1158,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  value={builder.accentColor}
                                  onPick={(hex) => setBuilder({ ...builder, accentColor: hex })}
                               />
-                              <ColorPicker
+                              <ColorPickerButton
                                  value={/^#[0-9A-Fa-f]{6}$/.test(builder.accentColor) ? builder.accentColor : "#0F766E"}
                                  onChange={(hex) => setBuilder({ ...builder, accentColor: hex })}
                               />
@@ -1167,7 +1167,7 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                               </Typography>
                            </Stack>
                            <Typography variant="caption" color="text.secondary" display="block" mt={0.75}>
-                              Overrides the base layout&apos;s accent colour for this template only. Use the round colour well for a custom shade.
+                              Overrides the base layout&apos;s accent colour for this template only. Use the colour picker for a custom shade.
                            </Typography>
                         </Box>
                         <SettingsField

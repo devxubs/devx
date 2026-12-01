@@ -18,7 +18,7 @@ import {
 } from "@mui/material";
 import { alpha, darken } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
-import ColorPicker from "@src/components/ColorPicker";
+import ColorPickerButton from "@src/components/ColorPickerButton";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
 import useGlobalState from "@src/handler/globalState";
@@ -435,8 +435,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                Custom Color
             </Typography>
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-               <ColorPicker
-                  aria-label="Custom accent colour"
+               <ColorPickerButton
                   value={isHexColor(customHex) ? customHex : "#BE123C"}
                   onChange={(hex) => setCustomHex(hex)}
                />
