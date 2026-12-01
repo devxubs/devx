@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useId } from "react";
 import type { CSSProperties } from "react";
-import ColorPicker from "./ColorPicker";
+import ColorPicker from "./ColorPicker.jsx";
 
 export interface ColorPickerButtonProps {
    /** Controlled value (hex). Omit to let the component manage its own state. */

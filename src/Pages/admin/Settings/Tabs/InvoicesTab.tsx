@@ -1159,8 +1159,6 @@ export default function InvoicesTab({ values, onChange, onConfigChange }: Invoic
                                  onPick={(hex) => setBuilder({ ...builder, accentColor: hex })}
                               />
                               <ColorPicker
-                                 shape="round"
-                                 aria-label="Custom accent colour"
                                  value={/^#[0-9A-Fa-f]{6}$/.test(builder.accentColor) ? builder.accentColor : "#0F766E"}
                                  onChange={(hex) => setBuilder({ ...builder, accentColor: hex })}
                               />
