@@ -54,3 +54,11 @@ product select korte gele stock thaka product gulio dekhay je undefind out of st
 2.7 Invoice No prefix.
 2.8 default Payment Method
 2.9 Payment Method <!-- Payment Method add korte parbe remove korte parbe.
+
+## settings problems
+
+puro settings a joto guli reset selection button ache sob remove kore dite hobe
+
+1. General Store
+2. Sales & POS Terminal
+   2.1 Status Order aitay notun add hoye na field a num diye enter dile add hoye jabe ahon korte hobe. r joto guli edit button ache sob button guli ke icon button korte dite hobe r field er label er pase choto kore dite hober button hover korle tooltip show hobe

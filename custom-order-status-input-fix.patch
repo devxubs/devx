@@ -1,0 +1,77 @@
+diff --git a/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx b/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx
+index 77b395d..07997b3 100644
+--- a/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx
++++ b/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ 
+-import React, { useRef, useState } from "react";
++import React, { useMemo, useRef, useState } from "react";
+ import {
+    Box,
+    Button,
+@@ -168,18 +168,46 @@ export default function OrderDisplaySection({
+    const { orderStatusDefs: defs, refreshOrderStatusDefs } = useSettings();
+    const { showSnackbar } = useSnackbar();
+ 
+-   const statusOrder = resolveOrderStatusOrder(config, defs);
+-   const hiddenInCreate = resolveHiddenStatuses(config, "create", defs);
+-   const hiddenInFilter = resolveHiddenStatuses(config, "filter", defs);
+-   const defaultStatuses = resolveOrderListDefaultStatuses(config, defs);
+-   const columnLayout = resolveOrderTableColumns(config, ALL_COLUMN_FIELDS);
++   // These derivations are MEMOISED on (config, defs) — a
++   // hard requirement, not a nicety: the multiple-select
++   // Status Order field receives `value={statusOptions}`, and
++   // MUI Autocomplete clears its text input whenever the value
++   // array's identity changes. Rebuilding the options on every
++   // render (e.g. on each keystroke's pageInput state update)
++   // made MUI reset the input after every character, so typed
++   // text never stayed visible and Enter-to-create always saw
++   // an empty string. Stable identities fix both symptoms.
++   const statusOrder = useMemo(
++      () => resolveOrderStatusOrder(config, defs),
++      [config, defs],
++   );
++   const hiddenInCreate = useMemo(
++      () => resolveHiddenStatuses(config, "create", defs),
++      [config, defs],
++   );
++   const hiddenInFilter = useMemo(
++      () => resolveHiddenStatuses(config, "filter", defs),
++      [config, defs],
++   );
++   const defaultStatuses = useMemo(
++      () => resolveOrderListDefaultStatuses(config, defs),
++      [config, defs],
++   );
++   const columnLayout = useMemo(
++      () => resolveOrderTableColumns(config, ALL_COLUMN_FIELDS),
++      [config],
++   );
+ 
+-   const defByKey = new Map(defs.map((d) => [d.key, d]));
++   const defByKey = useMemo(
++      () => new Map(defs.map((d) => [d.key, d])),
++      [defs],
++   );
+    const labelOf = (key: string) => statusLabelFor(key, defs);
+-   const statusOptions = statusOrder.map((s) => ({
+-      value: s,
+-      label: labelOf(s),
+-   }));
++   const statusOptions = useMemo(
++      () => statusOrder.map((s) => ({ value: s, label: labelOf(s) })),
++      // eslint-disable-next-line react-hooks/exhaustive-deps
++      [statusOrder, defs],
++   );
+ 
+    const [statusEditOpen, setStatusEditOpen] = useState(false);
+    const statusSnapshotRef = useRef<Record<string, any> | null>(null);
+@@ -428,6 +456,7 @@ export default function OrderDisplaySection({
+                            multiple
+                            arrow
+                            size="small"
++                           inputValue={pageInput}
+                            options={statusOptions}
+                            getOptionLabel={(o: any) => o.label}
+                            isOptionEqualToValue={(a: any, b: any) => a.value === b.value}

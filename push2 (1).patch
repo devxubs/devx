@@ -1,0 +1,264 @@
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index c2f8e51..2ced91c 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -379,7 +379,7 @@ model Order {
+   orderCode          String?     @unique
+   orderId            String      @unique // Human-readable e.g. ORD_1
+   invoiceNo          String      @unique // INV-6012
+-  status             OrderStatus @default(PENDING)
++  status             String      @default("PENDING")
+   orderNote          String?
+   orderSource        String?
+   paymentMethod      String?
+diff --git a/src/app/api/orders/route.ts b/src/app/api/orders/route.ts
+index e78f0cf..f590eaf 100644
+--- a/src/app/api/orders/route.ts
++++ b/src/app/api/orders/route.ts
+@@ -27,6 +27,7 @@ import {
+    orderReachesTrigger,
+ } from "@src/lib/productSettings";
+ import {
++   ORDER_STATUSES,
+    normalizeOrderStatus,
+    VALID_ORDER_WHERE,
+    type OrderStatusValue,
+@@ -395,94 +396,153 @@ export async function GET(request: NextRequest) {
+    const validSortBy = allowedSortFields.includes(sortBy) ? sortBy : "createdAt";
+    const orderClause = { [validSortBy]: sortOrder };
+ 
+-   try {
+-      const [orders, total, aggregates, statusGroup] = await Promise.all([
+-         prisma.order.findMany({
+-            where,
+-            skip,
+-            take: limit,
+-            // P4-1 (audit §F.7/O-01): select only the fields the list
+-            // UI actually renders. Every Order scalar is kept (the
+-            // table, Quick Edit, bulk modals and the print flow read
+-            // assorted order fields), but the relations are narrowed:
+-            // the old `customer: true` / `product: true` includes
+-            // shipped the full customer row and the full product row
+-            // (incl. the Text `content`, specifications and every
+-            // price column) for every line of every order on the page.
+-            // The consumers read exactly: customer id/name/email/
+-            // phone/address; item id/productId/variantId/name/code/
+-            // quantity/price/subtotal; product id/productCode/
+-            // productName/images/isDeleted; the variant select below
+-            // is unchanged from the previous include.
+-            select: {
+-               id: true,
+-               customId: true,
+-               orderCode: true,
+-               orderId: true,
+-               invoiceNo: true,
+-               status: true,
+-               orderNote: true,
+-               orderSource: true,
+-               paymentMethod: true,
+-               subtotal: true,
+-               deliveryCharge: true,
+-               discount: true,
+-               total: true,
+-               advancePayment: true,
+-               dueAmount: true,
+-               paymentTxId: true,
+-               paymentSenderNumber: true,
+-               paymentStatus: true,
+-               cancellationReason: true,
+-               deliveredAt: true,
+-               isDeleted: true,
+-               deletedAt: true,
+-               courier: true,
+-               courierStatus: true,
+-               courierCharge: true,
+-               courierSubmittedAt: true,
+-               printStatus: true,
+-               printedAt: true,
+-               orderType: true,
+-               orderTags: true,
+-               customerTags: true,
+-               utmSource: true,
+-               referenceId: true,
+-               pathaoCity: true,
+-               pathaoZone: true,
+-               courierConsignmentId: true,
+-               courierTrackingCode: true,
+-               courierProviderStatus: true,
+-               courierLastSyncAt: true,
+-               customerId: true,
+-               employeeId: true,
+-               createdAt: true,
+-               updatedAt: true,
+-               customer: {
+-                  select: { id: true, customId: true, name: true, email: true, phone: true, address: true },
+-               },
+-               employee: { select: { id: true, name: true, email: true, phoneNumber: true, customId: true } },
+-               items: {
+-                  select: {
+-                     id: true,
+-                     productId: true,
+-                     variantId: true,
+-                     name: true,
+-                     code: true,
+-                     quantity: true,
+-                     price: true,
+-                     subtotal: true,
+-                     product: {
+-                        select: { id: true, productCode: true, productName: true, images: true, isDeleted: true },
+-                     },
+-                     variant: {
+-                        select: { id: true, variantName: true, sku: true, barcode: true, attributes: true, quantity: true },
+-                     },
++   // One page of the order list, with the P4-1 narrowed select. The
++   // fetch lives in this closure so the status-ordered fetch below
++   // can reuse the exact same query shape.
++   const fetchOrderPage = (
++      pageWhere: any,
++      pageSkip: number,
++      pageTake: number,
++      pageOrderBy: any,
++   ) =>
++      prisma.order.findMany({
++         where: pageWhere,
++         skip: pageSkip,
++         take: pageTake,
++         // P4-1 (audit §F.7/O-01): select only the fields the list
++         // UI actually renders. Every Order scalar is kept (the
++         // table, Quick Edit, bulk modals and the print flow read
++         // assorted order fields), but the relations are narrowed:
++         // the old `customer: true` / `product: true` includes
++         // shipped the full customer row and the full product row
++         // (incl. the Text `content`, specifications and every
++         // price column) for every line of every order on the page.
++         // The consumers read exactly: customer id/name/email/
++         // phone/address; item id/productId/variantId/name/code/
++         // quantity/price/subtotal; product id/productCode/
++         // productName/images/isDeleted; the variant select below
++         // is unchanged from the previous include.
++         select: {
++            id: true,
++            customId: true,
++            orderCode: true,
++            orderId: true,
++            invoiceNo: true,
++            status: true,
++            orderNote: true,
++            orderSource: true,
++            paymentMethod: true,
++            subtotal: true,
++            deliveryCharge: true,
++            discount: true,
++            total: true,
++            advancePayment: true,
++            dueAmount: true,
++            paymentTxId: true,
++            paymentSenderNumber: true,
++            paymentStatus: true,
++            cancellationReason: true,
++            deliveredAt: true,
++            isDeleted: true,
++            deletedAt: true,
++            courier: true,
++            courierStatus: true,
++            courierCharge: true,
++            courierSubmittedAt: true,
++            printStatus: true,
++            printedAt: true,
++            orderType: true,
++            orderTags: true,
++            customerTags: true,
++            utmSource: true,
++            referenceId: true,
++            pathaoCity: true,
++            pathaoZone: true,
++            courierConsignmentId: true,
++            courierTrackingCode: true,
++            courierProviderStatus: true,
++            courierLastSyncAt: true,
++            customerId: true,
++            employeeId: true,
++            createdAt: true,
++            updatedAt: true,
++            customer: {
++               select: { id: true, customId: true, name: true, email: true, phone: true, address: true },
++            },
++            employee: { select: { id: true, name: true, email: true, phoneNumber: true, customId: true } },
++            items: {
++               select: {
++                  id: true,
++                  productId: true,
++                  variantId: true,
++                  name: true,
++                  code: true,
++                  quantity: true,
++                  price: true,
++                  subtotal: true,
++                  product: {
++                     select: { id: true, productCode: true, productName: true, images: true, isDeleted: true },
++                  },
++                  variant: {
++                     select: { id: true, variantName: true, sku: true, barcode: true, attributes: true, quantity: true },
+                   },
+                },
+             },
+-            orderBy: orderClause,
+-         }),
++         },
++         orderBy: pageOrderBy,
++      });
++
++   // Push 2 (Order.status enum → String): a database ORDER BY on
++   // the new VARCHAR column would sort alphabetically, silently
++   // replacing the ENUM declaration order this list has always
++   // used. When the caller sorts by status, page through the
++   // statuses in ORDER_STATUSES declaration order instead — one
++   // ordinary skip/take query per status bucket, honouring any
++   // status filter already present in `where` — so page
++   // boundaries and totals are exactly as before. Within one
++   // status, rows order by createdAt (ties under the old ENUM
++   // sort were unspecified).
++   const fetchOrdersByStatusOrder = async (): Promise<
++      Awaited<ReturnType<typeof fetchOrderPage>>
++   > => {
++      const statusFilter: any = (where as any).status;
++      let buckets: readonly string[] = ORDER_STATUSES;
++      if (typeof statusFilter === "string") {
++         buckets = buckets.filter((s) => s === statusFilter);
++      } else if (statusFilter?.in) {
++         buckets = buckets.filter((s) => statusFilter.in.includes(s));
++      } else if (statusFilter?.notIn) {
++         buckets = buckets.filter((s) => !statusFilter.notIn.includes(s));
++      }
++      const orderedBuckets =
++         sortOrder === "asc" ? buckets : [...buckets].reverse();
++      const pageOrders: Awaited<ReturnType<typeof fetchOrderPage>> = [];
++      let remainingSkip = skip;
++      let remainingTake = limit;
++      for (const bucketStatus of orderedBuckets) {
++         if (remainingTake <= 0) break;
++         const bucketWhere = { ...where, status: bucketStatus };
++         const bucketCount = await prisma.order.count({ where: bucketWhere });
++         if (remainingSkip >= bucketCount) {
++            remainingSkip -= bucketCount;
++            continue;
++         }
++         const rows = await fetchOrderPage(bucketWhere, remainingSkip, remainingTake, [
++            { createdAt: sortOrder },
++            { id: sortOrder },
++         ]);
++         pageOrders.push(...rows);
++         remainingTake -= rows.length;
++         remainingSkip = 0;
++      }
++      return pageOrders;
++   };
++
++   try {
++      const [orders, total, aggregates, statusGroup] = await Promise.all([
++         validSortBy === "status"
++            ? fetchOrdersByStatusOrder()
++            : fetchOrderPage(where, skip, limit, orderClause),
+          prisma.order.count({ where }),
+          prisma.order.aggregate({
+             where,

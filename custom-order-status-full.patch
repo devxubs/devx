@@ -1,0 +1,3108 @@
+diff --git a/src/Pages/admin/Customers/components/CustomerFilters.tsx b/src/Pages/admin/Customers/components/CustomerFilters.tsx
+index 1928f48..c9c9434 100644
+--- a/src/Pages/admin/Customers/components/CustomerFilters.tsx
++++ b/src/Pages/admin/Customers/components/CustomerFilters.tsx
+@@ -454,8 +454,8 @@ const CustomerFilters = ({
+    // Phase 2: the order-status multi-select follows the central
+    // order-display config (global order, filter visibility) —
+    // values stay enum strings, as this filter's contract expects.
+-   const { settings } = useSettings();
+-   const statusOptions = statusOptionsFor("filter", settings?.customConfig).map(
++   const { settings, orderStatusDefs } = useSettings();
++   const statusOptions = statusOptionsFor("filter", settings?.customConfig, orderStatusDefs).map(
+       (o) => o.value,
+    );
+    const set = (partial: Partial<CustomerFilterState>) =>
+diff --git a/src/Pages/admin/Order/Details/components/OrderHeader.tsx b/src/Pages/admin/Order/Details/components/OrderHeader.tsx
+index 2907ce7..42490a8 100644
+--- a/src/Pages/admin/Order/Details/components/OrderHeader.tsx
++++ b/src/Pages/admin/Order/Details/components/OrderHeader.tsx
+@@ -13,6 +13,12 @@ import {
+    alpha,
+ } from "@mui/material";
+ import { useRouter } from "next/navigation";
++import { useSettings } from "@src/lib/settingsContext";
++import {
++   resolveStatusInput,
++   statusColorFor,
++   statusLabelFor,
++} from "@src/lib/orderStatusRegistry";
+ import Icon from "@src/components/Icon";
+ import Breadcrumbs from "@src/components/Breadcrumbs";
+ 
+@@ -77,7 +83,18 @@ export default function OrderHeader({
+    const theme = useTheme();
+    const router = useRouter();
+ 
+-   const statusColor = statusColorMap[status] || "default";
++   const { orderStatusDefs } = useSettings();
++   // Custom Order Status: resolve the incoming status (key or
++   // label form) through the registry so custom statuses show
++   // their label and color; system statuses keep the local map
++   // (identical values), unknown values display as-is.
++   const statusKey = resolveStatusInput(status, orderStatusDefs);
++   const statusLabel = statusKey
++      ? statusLabelFor(statusKey, orderStatusDefs)
++      : status;
++   const statusColor =
++      statusColorMap[status] ||
++      statusColorFor(statusKey ?? status, orderStatusDefs);
+ 
+    return (
+       <Box sx={{ "@media print": { display: "none" } }}>
+@@ -117,7 +134,7 @@ export default function OrderHeader({
+                   </Typography>
+ 
+                   <Chip
+-                     label={status}
++                     label={statusLabel}
+                      color={statusColor}
+                      size="small"
+                      sx={{
+diff --git a/src/Pages/admin/Order/OrderFilterModel.tsx b/src/Pages/admin/Order/OrderFilterModel.tsx
+index d7ee1af..0e1603a 100644
+--- a/src/Pages/admin/Order/OrderFilterModel.tsx
++++ b/src/Pages/admin/Order/OrderFilterModel.tsx
+@@ -69,10 +69,10 @@ const OrderFilterModal = ({
+    const theme = useTheme();
+    // Phase 2: status options from the central order-display
+    // config (global order, filter-location visibility).
+-   const { settings } = useSettings();
++   const { settings, orderStatusDefs } = useSettings();
+    const statusFilterOptions = [
+       "All",
+-      ...statusLabelsFor("filter", settings?.customConfig),
++      ...statusLabelsFor("filter", settings?.customConfig, orderStatusDefs),
+    ];
+    const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+    const [filterData, setFilterData] = useState<OrderFilter>({
+diff --git a/src/Pages/admin/Order/Publish/OrderInfo.tsx b/src/Pages/admin/Order/Publish/OrderInfo.tsx
+index f7a7f4a..7948284 100644
+--- a/src/Pages/admin/Order/Publish/OrderInfo.tsx
++++ b/src/Pages/admin/Order/Publish/OrderInfo.tsx
+@@ -29,9 +29,9 @@ const OrderInfo = ({ control, errors, data }: DetailsProps) => {
+    // Phase 2: status options from the central order-display
+    // config (global order, create-location visibility); the
+    // order's own status always stays selectable on edit.
+-   const { settings } = useSettings();
++   const { settings, orderStatusDefs } = useSettings();
+    const statusOptions = withCurrentStatus(
+-      statusLabelsFor("create", settings?.customConfig),
++      statusLabelsFor("create", settings?.customConfig, orderStatusDefs),
+       (data as any)?.status,
+    );
+ 
+diff --git a/src/Pages/admin/Order/Publish/index.tsx b/src/Pages/admin/Order/Publish/index.tsx
+index 33ebdd0..547cd4a 100644
+--- a/src/Pages/admin/Order/Publish/index.tsx
++++ b/src/Pages/admin/Order/Publish/index.tsx
+@@ -44,6 +44,7 @@ import {
+    resolveOrderCreateDefaultStatus,
+    resolveOrderCreateDefaults,
+ } from "@src/lib/orderStatusDisplay";
++import { statusLabelFor } from "@src/lib/orderStatusRegistry";
+ import { resolveDefaultPaymentMethod } from "@src/lib/paymentMethods";
+ 
+ const toTitleStatus = (s?: string | null) =>
+@@ -55,7 +56,7 @@ const Publish = () => {
+    const router = useRouter();
+    const params = useSearchParams();
+    const editId = params?.get("id");
+-   const { settings, loading: settingsLoading } = useSettings();
++   const { settings, loading: settingsLoading, orderStatusDefs } = useSettings();
+    const currencySymbol = settings.currencySymbol || "৳";
+ 
+    const oc = useOrderCreate();
+@@ -99,14 +100,14 @@ const Publish = () => {
+          return;
+       createDefaultsApplied.current = true;
+ 
+-      const defaults = resolveOrderCreateDefaults(settings?.customConfig);
+-      const statusValue = resolveOrderCreateDefaultStatus(settings?.customConfig);
++      const defaults = resolveOrderCreateDefaults(settings?.customConfig, orderStatusDefs);
++      const statusValue = resolveOrderCreateDefaultStatus(settings?.customConfig, orderStatusDefs);
+       const patchData: Record<string, string> = {};
+       if (defaults.source && orderSources.includes(defaults.source)) {
+          patchData.orderSource = defaults.source;
+       }
+       if (statusValue) {
+-         patchData.status = ORDER_STATUS_LABELS[statusValue];
++         patchData.status = statusLabelFor(statusValue, orderStatusDefs);
+       }
+       if (Object.keys(patchData).length > 0) patch(patchData);
+ 
+diff --git a/src/Pages/admin/Order/QuickEdit/components/QuickEditCustomerSection.tsx b/src/Pages/admin/Order/QuickEdit/components/QuickEditCustomerSection.tsx
+index 0397724..252f38f 100644
+--- a/src/Pages/admin/Order/QuickEdit/components/QuickEditCustomerSection.tsx
++++ b/src/Pages/admin/Order/QuickEdit/components/QuickEditCustomerSection.tsx
+@@ -5,6 +5,10 @@ import Icon from "@src/components/Icon";
+ import { QuickEditCustomerData } from "../types";
+ import { useSettings } from "@src/lib/settingsContext";
+ import { statusOptionsFor } from "@src/lib/orderStatusDisplay";
++import {
++   resolveStatusInput,
++   statusLabelFor,
++} from "@src/lib/orderStatusRegistry";
+ 
+ interface QuickEditCustomerSectionProps {
+    customer: QuickEditCustomerData;
+@@ -65,10 +69,11 @@ export const QuickEditCustomerSection: React.FC<
+    onChangeCourier,
+    disabled = false,
+ }) => {
+-   const { settings } = useSettings();
++   const { settings, orderStatusDefs } = useSettings();
+    const STATUS_OPTIONS: StatusOption[] = statusOptionsFor(
+       "change",
+       settings?.customConfig,
++      orderStatusDefs,
+    );
+    // Match current status with formatted label option
+    const selectedStatusOption =
+@@ -79,7 +84,19 @@ export const QuickEditCustomerSection: React.FC<
+          (opt) => opt.label.toUpperCase() === String(status || "").toUpperCase(),
+       ) ||
+       (status
+-         ? { label: status, value: status.toUpperCase() }
++         ? (() => {
++              // An order already IN an inactive custom status
++              // keeps it as its (only) selectable value, shown
++              // with its registry label — re-saving unchanged
++              // must always work.
++              const key = resolveStatusInput(status, orderStatusDefs);
++              return {
++                 label: key
++                    ? statusLabelFor(key, orderStatusDefs)
++                    : status,
++                 value: key ?? status.toUpperCase(),
++              };
++           })()
+          : STATUS_OPTIONS[0]);
+ 
+    return (
+diff --git a/src/Pages/admin/Order/QuickEdit/components/QuickEditHeader.tsx b/src/Pages/admin/Order/QuickEdit/components/QuickEditHeader.tsx
+index e7fae2e..bf29fe9 100644
+--- a/src/Pages/admin/Order/QuickEdit/components/QuickEditHeader.tsx
++++ b/src/Pages/admin/Order/QuickEdit/components/QuickEditHeader.tsx
+@@ -7,6 +7,12 @@ import {
+    Typography,
+    useTheme,
+ } from "@mui/material";
++import { useSettings } from "@src/lib/settingsContext";
++import {
++   isSystemStatusKey,
++   resolveStatusInput,
++   statusColorFor,
++} from "@src/lib/orderStatusRegistry";
+ 
+ interface QuickEditHeaderProps {
+    effectiveOrderId?: string;
+@@ -35,9 +41,23 @@ export const QuickEditHeader: React.FC<QuickEditHeaderProps> = ({
+    // now renders as a persistent inline alert at the top of the
+    // modal until the user dismisses it or saves successfully.
+ 
++   const { orderStatusDefs } = useSettings();
+    const getStatusColor = (
+       st: string,
+-   ): "success" | "error" | "info" | "warning" | "default" => {
++   ):
++      | "success"
++      | "error"
++      | "info"
++      | "warning"
++      | "default"
++      | "primary"
++      | "secondary" => {
++      // Custom statuses use their registry color; the system
++      // rules below are unchanged.
++      const key = resolveStatusInput(st, orderStatusDefs);
++      if (key && !isSystemStatusKey(key)) {
++         return statusColorFor(key, orderStatusDefs);
++      }
+       const upper = String(st || "").toUpperCase();
+       if (upper === "DELIVERED" || upper === "COMPLETED") return "success";
+       if (upper === "CANCELLED") return "error";
+diff --git a/src/Pages/admin/Order/Table.tsx b/src/Pages/admin/Order/Table.tsx
+index 87d7439..1c15884 100644
+--- a/src/Pages/admin/Order/Table.tsx
++++ b/src/Pages/admin/Order/Table.tsx
+@@ -33,6 +33,12 @@ import {
+    resolveOrderTableColumns,
+    statusLabelsFor,
+ } from "@src/lib/orderStatusDisplay";
++import {
++   isSystemStatusKey,
++   resolveStatusInput,
++   statusColorFor,
++   statusLabelFor,
++} from "@src/lib/orderStatusRegistry";
+ import CreateAt from "./CreateAt";
+ import User from "../Customers/CustomerInfo";
+ import OrderFilter from "./OrderFilter";
+@@ -107,7 +113,22 @@ const BULK_COURIER_STATUSES = COURIER_STATUSES;
+ 
+ const OrderTable = () => {
+    const router = useRouter();
+-   const { formatCurrency, settings, loading: settingsLoading } = useSettings();
++   const {
++      formatCurrency,
++      settings,
++      loading: settingsLoading,
++      orderStatusDefs,
++   } = useSettings();
++
++   // Custom Order Status: label → API key map = the static
++   // system map plus every custom status's registry label.
++   const labelToApi = React.useMemo(() => {
++      const map: Record<string, string> = { ...statusLabelToApi };
++      for (const d of orderStatusDefs) {
++         if (!d.isSystem) map[d.label] = d.key;
++      }
++      return map;
++   }, [orderStatusDefs]);
+ 
+    // Phase 2: status tabs from the central config — the global
+    // status order, minus statuses hidden from filters. "All" is
+@@ -115,11 +136,11 @@ const OrderTable = () => {
+    const statusTabs: StatusProps[] = React.useMemo(
+       () => [
+          { label: "All" },
+-         ...statusLabelsFor("filter", settings?.customConfig).map((label) => ({
++         ...statusLabelsFor("filter", settings?.customConfig, orderStatusDefs).map((label) => ({
+             label,
+          })),
+       ],
+-      [settings],
++      [settings, orderStatusDefs],
+    );
+    const { showSnackbar } = useSnackbar();
+    const { printDocument } = usePrint();
+@@ -223,10 +244,10 @@ const OrderTable = () => {
+          if (currentStatus && currentStatus !== "All") {
+             params.set(
+                "status",
+-               statusLabelToApi[currentStatus] || currentStatus,
++               labelToApi[currentStatus] || currentStatus,
+             );
+          } else if (f.status && f.status !== "All") {
+-            params.set("status", statusLabelToApi[f.status] || f.status);
++            params.set("status", labelToApi[f.status] || f.status);
+          }
+ 
+          if (filterQueryData.searchText) {
+@@ -327,7 +348,9 @@ const OrderTable = () => {
+                orderId: o.orderCode || o.customId || o.orderId || o.id,
+                invoiceNo: o.invoiceNo,
+                status: o.status
+-                  ? o.status.charAt(0) + o.status.slice(1).toLowerCase()
++                  ? isSystemStatusKey(o.status)
++                     ? o.status.charAt(0) + o.status.slice(1).toLowerCase()
++                     : statusLabelFor(o.status, orderStatusDefs)
+                   : "Pending",
+                orderNote: o.orderNote || "",
+                // QA fix B: the Note column shows the Employee Note,
+@@ -528,11 +551,11 @@ const OrderTable = () => {
+       // context from another page): the configured default is
+       // only an opening view when nothing else asked for one.
+       if ((filterQueryData.orderData as any)?.status) return;
+-      const defaults = resolveOrderListDefaultStatuses(settings?.customConfig);
++      const defaults = resolveOrderListDefaultStatuses(settings?.customConfig, orderStatusDefs);
+       if (defaults.length === 0) return;
+       if (defaults.length === 1) {
+          const idx = statusTabs.findIndex(
+-            (t) => statusLabelToApi[t.label] === defaults[0],
++            (t) => labelToApi[t.label] === defaults[0],
+          );
+          if (idx > 0) {
+             setOrderTab(idx);
+@@ -541,7 +564,7 @@ const OrderTable = () => {
+       }
+       setFilterQueryData({
+          orderData: {
+-            status: defaults.map((s) => ORDER_STATUS_LABELS[s]).join(","),
++            status: defaults.map((s) => statusLabelFor(s, orderStatusDefs)).join(","),
+          },
+       });
+       // eslint-disable-next-line react-hooks/exhaustive-deps
+@@ -756,7 +779,14 @@ const OrderTable = () => {
+          flex: 1,
+          chip: true,
+          color: (params) => {
+-            return statusColor[params.row.status] || "default";
++            if (statusColor[params.row.status])
++               return statusColor[params.row.status];
++            // Custom statuses take their registry color;
++            // system rows keep the exact existing behaviour.
++            const key = resolveStatusInput(params.row.status, orderStatusDefs);
++            return key && !isSystemStatusKey(key)
++               ? statusColorFor(key, orderStatusDefs)
++               : "default";
+          },
+          onClick: (params, e) => {
+             setStatus({ orderRow: params.row, anchorEl: e.currentTarget });
+@@ -783,7 +813,7 @@ const OrderTable = () => {
+          const total = Object.values(statusCounts).reduce((a, b) => a + b, 0);
+          return { ...s, value: total };
+       }
+-      const apiStatus = statusLabelToApi[s.label];
++      const apiStatus = labelToApi[s.label];
+       return {
+          ...s,
+          value: apiStatus ? (statusCounts[apiStatus] ?? 0) : undefined,
+@@ -997,7 +1027,7 @@ const OrderTable = () => {
+          >
+             <Menu
+                item={
+-                  statusLabelsFor("change", settings?.customConfig).map((s) => ({
++                  statusLabelsFor("change", settings?.customConfig, orderStatusDefs).map((s) => ({
+                      label: s,
+                      onClick: async (l) => {
+                         const targetId = status.orderRow.id;
+@@ -1031,14 +1061,14 @@ const OrderTable = () => {
+             transformOrigin={{ vertical: "top", horizontal: "right" }}
+          >
+             <Menu
+-               item={statusLabelsFor("change", settings?.customConfig).map((s) => ({
++               item={statusLabelsFor("change", settings?.customConfig, orderStatusDefs).map((s) => ({
+                   label: s,
+                   onClick: () => {
+                      setBulkStatusAnchor(null);
+                      runBulk(
+                         {
+                            action: "status",
+-                           status: statusLabelToApi[s] || s.toUpperCase(),
++                           status: labelToApi[s] || s.toUpperCase(),
+                         },
+                         selectedOrders,
+                      );
+diff --git a/src/Pages/admin/Order/components/CustomerProfileModal.tsx b/src/Pages/admin/Order/components/CustomerProfileModal.tsx
+index c2e7aea..0403471 100644
+--- a/src/Pages/admin/Order/components/CustomerProfileModal.tsx
++++ b/src/Pages/admin/Order/components/CustomerProfileModal.tsx
+@@ -25,6 +25,10 @@ import CustomModal from "@src/components/Modal";
+ import Icon from "@src/components/Icon";
+ import Autocomplete, { CustomAutocompleteOptionType } from "@src/components/Autocomplete";
+ import { useSettings } from "@src/lib/settingsContext";
++import {
++   statusColorFor,
++   statusLabelFor,
++} from "@src/lib/orderStatusRegistry";
+ import {
+    calculateCustomerAnalytics,
+    OrderRecord,
+@@ -81,7 +85,7 @@ export default function CustomerProfileModal({
+    customerId,
+ }: CustomerProfileModalProps) {
+    const router = useRouter();
+-   const { formatCurrency } = useSettings();
++   const { formatCurrency, orderStatusDefs } = useSettings();
+ 
+    const [customer, setCustomer] = useState<any>(null);
+    const [loading, setLoading] = useState(false);
+@@ -941,9 +945,15 @@ export default function CustomerProfileModal({
+                                        {/* Order Status */}
+                                        <TableCell align="center" sx={{ fontSize: "0.8rem" }}>
+                                           <Chip
+-                                             label={ord.status}
++                                             label={statusLabelFor(
++                                                ord.status,
++                                                orderStatusDefs,
++                                             )}
+                                              size="small"
+-                                             color={statusColorMap[ord.status] || "default"}
++                                             color={
++                                                statusColorMap[ord.status] ||
++                                                statusColorFor(ord.status, orderStatusDefs)
++                                             }
+                                              sx={{
+                                                 fontWeight: 700,
+                                                 height: 22,
+diff --git a/src/Pages/admin/Order/create/OrderInfoSection.tsx b/src/Pages/admin/Order/create/OrderInfoSection.tsx
+index fc73dbc..e2fc609 100644
+--- a/src/Pages/admin/Order/create/OrderInfoSection.tsx
++++ b/src/Pages/admin/Order/create/OrderInfoSection.tsx
+@@ -37,9 +37,9 @@ const OrderInfoSection = ({ orderSource, status, courier, onChange }: OrderInfoS
+    // Phase 2: status options from the central order-display
+    // config (global order, create-location visibility); the
+    // current value is always kept selectable.
+-   const { settings } = useSettings();
++   const { settings, orderStatusDefs } = useSettings();
+    const statusOptions = withCurrentStatus(
+-      statusLabelsFor("create", settings?.customConfig),
++      statusLabelsFor("create", settings?.customConfig, orderStatusDefs),
+       status,
+    );
+    const [orderPreview, setOrderPreview] = useState("Assigned on save");
+diff --git a/src/Pages/admin/Settings/Tabs/OrderCreateDefaultsSection.tsx b/src/Pages/admin/Settings/Tabs/OrderCreateDefaultsSection.tsx
+index d9f13da..d87d466 100644
+--- a/src/Pages/admin/Settings/Tabs/OrderCreateDefaultsSection.tsx
++++ b/src/Pages/admin/Settings/Tabs/OrderCreateDefaultsSection.tsx
+@@ -7,6 +7,7 @@ import {
+    Typography,
+ } from "@mui/material";
+ import CustomAutocomplete from "@src/components/Autocomplete";
++import { useSettings } from "@src/lib/settingsContext";
+ import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
+ import { orderSources } from "@src/Pages/admin/Order/data";
+ import {
+@@ -53,7 +54,8 @@ export default function OrderCreateDefaultsSection({
+    onConfigChange,
+ }: OrderCreateDefaultsSectionProps) {
+    const config = values?.customConfig;
+-   const defaults = resolveOrderCreateDefaults(config);
++   const { orderStatusDefs } = useSettings();
++   const defaults = resolveOrderCreateDefaults(config, orderStatusDefs);
+ 
+    // ── Default product (server-searched, like Order Create) ──
+    const [productOptions, setProductOptions] = useState<ProductOption[]>([]);
+@@ -108,7 +110,7 @@ export default function OrderCreateDefaultsSection({
+    const selectedProduct =
+       productOptions.find((p) => p.id === defaults.productId) || null;
+ 
+-   const statusOptions = statusOptionsFor("create", config);
++   const statusOptions = statusOptionsFor("create", config, orderStatusDefs);
+    const selectedStatus =
+       statusOptions.find((o) => o.value === defaults.status) || null;
+ 
+diff --git a/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx b/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx
+index 90814f5..77b395d 100644
+--- a/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx
++++ b/src/Pages/admin/Settings/Tabs/OrderDisplaySection.tsx
+@@ -4,21 +4,25 @@ import React, { useRef, useState } from "react";
+ import {
+    Box,
+    Button,
++   Chip,
+    Grid,
+    IconButton,
+    Stack,
+    Switch,
++   TextField,
+    Tooltip,
+    Typography,
+ } from "@mui/material";
+ import CustomAutocomplete from "@src/components/Autocomplete";
+ import CustomModal from "@src/components/Modal";
++import AlertDialog from "@src/components/AlertDialog";
+ import { SETTINGS_FIELD_MAX_WIDTH } from "./SettingsField";
+ import Icon from "@src/components/Icon";
++import { useSettings } from "@src/lib/settingsContext";
++import { useSnackbar } from "@src/lib/snackbarContext";
+ import {
+    ORDER_LIST_DEFAULT_STATUSES_KEY,
+    ORDER_STATUS_HIDDEN_KEY,
+-   ORDER_STATUS_LABELS,
+    ORDER_STATUS_ORDER_KEY,
+    ORDER_TABLE_COLUMNS_KEY,
+    ORDER_TABLE_CONFIGURABLE_FIELDS,
+@@ -27,7 +31,13 @@ import {
+    resolveOrderStatusOrder,
+    resolveOrderTableColumns,
+ } from "@src/lib/orderStatusDisplay";
+-import type { OrderStatusValue } from "@src/lib/orderStatus";
++import {
++   STATUS_COLOR_PALETTE,
++   statusKeyFromLabel,
++   statusLabelFor,
++   type OrderStatusDef,
++   type StatusColor,
++} from "@src/lib/orderStatusRegistry";
+ 
+ interface OrderDisplaySectionProps {
+    values: any;
+@@ -35,7 +45,12 @@ interface OrderDisplaySectionProps {
+ }
+ 
+ const ALL_COLUMN_FIELDS = ORDER_TABLE_CONFIGURABLE_FIELDS.map((f) => f.field);
+-const ALL_STATUS_VALUES = Object.keys(ORDER_STATUS_LABELS) as OrderStatusValue[];
++
++const COLOR_OPTIONS: Array<{ value: StatusColor; label: string }> =
++   STATUS_COLOR_PALETTE.map((c) => ({
++      value: c,
++      label: c.charAt(0).toUpperCase() + c.slice(1),
++   }));
+ 
+ function move<T>(list: T[], index: number, delta: number): T[] {
+    const next = [...list];
+@@ -127,52 +142,163 @@ const MODAL_ROW_SX = {
+ } as const;
+ 
+ /**
+- * Phase 2 — Order Display & Sorting settings (rendered inside
+- * the Sales & POS tab). Everything writes through the tab's
+- * onConfigChange into customConfig and persists via the shared
+- * settings Save flow; nothing here saves on its own. Reordering
+- * uses move buttons — the project ships no drag-and-drop library,
+- * and the ordering model (a single saved array) is identical
+- * either way.
++ * Order Display & Sorting settings (Sales & POS tab), including
++ * Custom Order Status management.
+  *
+- * Structure (after the Cleanup Phase 1 preview/modal split, the
+- * Status Order modal split, the RP-7 C6 refinement, and the
+- * RP-7 status-autocomplete redesign):
+- * - The status order is shown on the page as a multiple-select
+- *   autocomplete (chips in order) with an adjacent Edit button;
+- *   the dedicated Status Order & Visibility modal remains the
+- *   precise reorder tool (move buttons + Create/Filters
+- *   visibility).
+- * - "Order List — Default Statuses" is edited DIRECTLY on the
+- *   page (label above the field, helper text below), no modal.
+- * - Order List — Columns has its own modal (column order +
+- *   visibility only), opened from its preview line's Edit.
+- * - Statuses themselves are the Prisma OrderStatus enum — they
+- *   cannot be created, renamed or deleted at runtime (see
+- *   orderStatusDisplay.ts), so the autocomplete offers exactly
+- *   the enum values and is NOT freeSolo.
+- * Each modal snapshots ONLY its own config keys when it opens,
+- * so cancelling one can never discard the other's edits;
+- * "Done" keeps the edits in the form for the shared Settings
+- * Save, exactly as the original single modal behaved.
++ * Two kinds of state live here, deliberately separate:
++ *  - DISPLAY config (status order, Create/Filters visibility,
++ *    list default, table columns) writes through onConfigChange
++ *    into customConfig and persists via the shared Settings
++ *    Save flow; each modal snapshots only its own config keys.
++ *  - STATUS DEFINITIONS (the registry) are managed through the
++ *    /api/settings/order-statuses endpoints, effective
++ *    immediately (create on Enter, rename, palette color,
++ *    Active/Inactive, delete, reorder-on-Done) and mirrored
++ *    into the settings context via refreshOrderStatusDefs —
++ *    never through the form, so a mid-edit form is never
++ *    clobbered. System statuses are protected: no rename,
++ *    recolor, deactivate or delete controls are offered for
++ *    them. Custom statuses are lifecycle-neutral by design.
+  */
+ export default function OrderDisplaySection({
+    values,
+    onConfigChange,
+ }: OrderDisplaySectionProps) {
+    const config = values?.customConfig;
++   const { orderStatusDefs: defs, refreshOrderStatusDefs } = useSettings();
++   const { showSnackbar } = useSnackbar();
+ 
+-   const statusOrder = resolveOrderStatusOrder(config);
+-   const hiddenInCreate = resolveHiddenStatuses(config, "create");
+-   const hiddenInFilter = resolveHiddenStatuses(config, "filter");
+-   const defaultStatuses = resolveOrderListDefaultStatuses(config);
++   const statusOrder = resolveOrderStatusOrder(config, defs);
++   const hiddenInCreate = resolveHiddenStatuses(config, "create", defs);
++   const hiddenInFilter = resolveHiddenStatuses(config, "filter", defs);
++   const defaultStatuses = resolveOrderListDefaultStatuses(config, defs);
+    const columnLayout = resolveOrderTableColumns(config, ALL_COLUMN_FIELDS);
+ 
++   const defByKey = new Map(defs.map((d) => [d.key, d]));
++   const labelOf = (key: string) => statusLabelFor(key, defs);
++   const statusOptions = statusOrder.map((s) => ({
++      value: s,
++      label: labelOf(s),
++   }));
++
+    const [statusEditOpen, setStatusEditOpen] = useState(false);
+    const statusSnapshotRef = useRef<Record<string, any> | null>(null);
++   const orderAtOpenRef = useRef<string[] | null>(null);
+    const [columnsEditOpen, setColumnsEditOpen] = useState(false);
+    const columnsSnapshotRef = useRef<Record<string, any> | null>(null);
+ 
++   // ── Status management state ──────────────────────────────
++   const [busyKey, setBusyKey] = useState<string | null>(null);
++   const [createName, setCreateName] = useState("");
++   const [pageInput, setPageInput] = useState("");
++   const highlightRef = useRef<any>(null);
++   const [editingKey, setEditingKey] = useState<string | null>(null);
++   const [renameDraft, setRenameDraft] = useState("");
++   const [deleteTarget, setDeleteTarget] = useState<OrderStatusDef | null>(
++      null,
++   );
++
++   const apiCall = async (
++      method: string,
++      path: string,
++      body?: unknown,
++   ): Promise<any> => {
++      const res = await fetch(path, {
++         method,
++         headers: { "Content-Type": "application/json" },
++         body: body === undefined ? undefined : JSON.stringify(body),
++      });
++      const data = await res.json().catch(() => ({}));
++      if (!res.ok) {
++         throw new Error(
++            (typeof data?.message === "string" && data.message) ||
++               (typeof data?.error === "string" && data.error) ||
++               "Request failed",
++         );
++      }
++      return data;
++   };
++
++   const createStatus = async (rawName: string) => {
++      const name = rawName.trim();
++      if (!name || busyKey) return;
++      setBusyKey("create");
++      try {
++         const data = await apiCall("POST", "/api/settings/order-statuses", {
++            label: name,
++         });
++         await refreshOrderStatusDefs();
++         showSnackbar(`Status "${data?.def?.label ?? name}" created`, "success");
++         setCreateName("");
++         setPageInput("");
++      } catch (err: any) {
++         showSnackbar(err?.message || "Failed to create status", "error");
++      } finally {
++         setBusyKey(null);
++      }
++   };
++
++   const patchStatus = async (
++      def: OrderStatusDef,
++      patch: Record<string, unknown>,
++      successMessage?: string,
++   ) => {
++      setBusyKey(def.key);
++      try {
++         await apiCall(
++            "PATCH",
++            `/api/settings/order-statuses/${encodeURIComponent(def.key)}`,
++            patch,
++         );
++         await refreshOrderStatusDefs();
++         if (successMessage) showSnackbar(successMessage, "success");
++      } catch (err: any) {
++         showSnackbar(err?.message || "Failed to update status", "error");
++      } finally {
++         setBusyKey(null);
++      }
++   };
++
++   const confirmDelete = async () => {
++      const def = deleteTarget;
++      setDeleteTarget(null);
++      if (!def) return;
++      setBusyKey(def.key);
++      try {
++         await apiCall(
++            "DELETE",
++            `/api/settings/order-statuses/${encodeURIComponent(def.key)}`,
++         );
++         await refreshOrderStatusDefs();
++         showSnackbar(`Status "${def.label}" deleted`, "success");
++      } catch (err: any) {
++         // A 409 lands here with the server's message, which
++         // carries the exact used-by count.
++         showSnackbar(err?.message || "Failed to delete status", "error");
++      } finally {
++         setBusyKey(null);
++      }
++   };
++
++   // Enter-to-create on the page field: when the typed text
++   // does not exactly match an existing status and no option
++   // is highlighted for selection, Enter creates the status
++   // instead of selecting. Exact matches and highlighted
++   // options keep the normal autocomplete behaviour.
++   const handlePageKeyDown = (e: React.KeyboardEvent) => {
++      if (e.key !== "Enter") return;
++      const text = pageInput.trim();
++      if (!text || busyKey) return;
++      const exact = defs.some(
++         (d) => d.label.trim().toLowerCase() === text.toLowerCase(),
++      );
++      if (exact || highlightRef.current) return;
++      if (statusKeyFromLabel(text) === "") return;
++      e.preventDefault();
++      e.stopPropagation();
++      void createStatus(text);
++   };
++
+    const restoreSnapshot = (snap: Record<string, any> | null) => {
+       if (!snap) return;
+       for (const key of Object.keys(snap)) {
+@@ -185,6 +311,7 @@ export default function OrderDisplaySection({
+          [ORDER_STATUS_ORDER_KEY]: config?.[ORDER_STATUS_ORDER_KEY],
+          [ORDER_STATUS_HIDDEN_KEY]: config?.[ORDER_STATUS_HIDDEN_KEY],
+       };
++      orderAtOpenRef.current = [...statusOrder];
+       setStatusEditOpen(true);
+    };
+ 
+@@ -193,6 +320,30 @@ export default function OrderDisplaySection({
+       setStatusEditOpen(false);
+    };
+ 
++   const doneStatusEdit = () => {
++      setStatusEditOpen(false);
++      // Persist the same order as the registry sortOrder, so
++      // the registry's own ordering (used wherever no display
++      // config exists) matches what the admin arranged here.
++      // The display config above remains the primary source.
++      const before = orderAtOpenRef.current ?? [];
++      const changed =
++         before.length !== statusOrder.length ||
++         before.some((k, i) => k !== statusOrder[i]);
++      if (changed) {
++         apiCall("PUT", "/api/settings/order-statuses", {
++            keys: statusOrder,
++         })
++            .then(() => refreshOrderStatusDefs())
++            .catch((err: any) =>
++               showSnackbar(
++                  err?.message || "Failed to save status order",
++                  "error",
++               ),
++            );
++      }
++   };
++
+    const openColumnsEdit = () => {
+       columnsSnapshotRef.current = {
+          [ORDER_TABLE_COLUMNS_KEY]: config?.[ORDER_TABLE_COLUMNS_KEY],
+@@ -207,12 +358,12 @@ export default function OrderDisplaySection({
+ 
+    const writeHidden = (
+       location: "create" | "filter",
+-      status: OrderStatusValue,
++      status: string,
+       hidden: boolean,
+    ) => {
+       const current = {
+-         create: [...resolveHiddenStatuses(config, "create")],
+-         filter: [...resolveHiddenStatuses(config, "filter")],
++         create: [...resolveHiddenStatuses(config, "create", defs)],
++         filter: [...resolveHiddenStatuses(config, "filter", defs)],
+       };
+       const list = current[location];
+       current[location] = hidden
+@@ -221,11 +372,6 @@ export default function OrderDisplaySection({
+       onConfigChange(ORDER_STATUS_HIDDEN_KEY, current);
+    };
+ 
+-   const statusOptions = statusOrder.map((s) => ({
+-      value: s,
+-      label: ORDER_STATUS_LABELS[s],
+-   }));
+-
+    const visibleColumns =
+       columnLayout.order.length - columnLayout.hidden.length;
+ 
+@@ -239,20 +385,21 @@ export default function OrderDisplaySection({
+                   </Typography>
+                   <Typography variant="body2" color="text.secondary">
+                      Status order, picker visibility, list defaults and
+-                     table columns for orders.
++                     table columns for orders. Custom statuses can be
++                     created here — they are neutral labels and never
++                     affect stock, delivery, revenue or reports.
+                   </Typography>
+                </Box>
+ 
+                {/* Status order — a multiple-select autocomplete
+                    whose chips ARE the current order, with the
+                    Edit button beside it opening the dedicated
+-                   reorder modal. The order always covers every
+-                   status (the resolver appends any status the
+-                   saved order does not mention), so removing a
+-                   chip moves that status to the end of the
+-                   order; the modal's move buttons are the
+-                   precise reorder tool. Writes go through
+-                   onConfigChange like every other field here. */}
++                   reorder/manage modal. The order always covers
++                   every status (the resolver appends any status
++                   the saved order does not mention), so removing
++                   a chip moves that status to the end of the
++                   order. Typing a NEW name and pressing Enter
++                   creates a custom status immediately. */}
+                <Stack spacing={0.75}>
+                   <Stack direction="row" alignItems="center" spacing={0.5}>
+                      <Typography
+@@ -273,7 +420,10 @@ export default function OrderDisplaySection({
+                         </IconButton>
+                      </Tooltip>
+                   </Stack>
+-                  <Box sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
++                  <Box
++                     sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}
++                     onKeyDownCapture={handlePageKeyDown}
++                  >
+                         <CustomAutocomplete
+                            multiple
+                            arrow
+@@ -282,6 +432,12 @@ export default function OrderDisplaySection({
+                            getOptionLabel={(o: any) => o.label}
+                            isOptionEqualToValue={(a: any, b: any) => a.value === b.value}
+                            value={statusOptions}
++                           onInputChange={(_e: any, v: string) =>
++                              setPageInput(v ?? "")
++                           }
++                           onHighlightChange={(_e: any, o: any) => {
++                              highlightRef.current = o;
++                           }}
+                            onChange={(next: any) =>
+                               // Value-first (see the note in
+                               // OrderCreateDefaultsSection). The
+@@ -292,7 +448,7 @@ export default function OrderDisplaySection({
+                                  (next || [])
+                                     .map((o: any) => o.value)
+                                     .filter((v: any) =>
+-                                       ALL_STATUS_VALUES.includes(v),
++                                       statusOrder.includes(v),
+                                     ),
+                               )
+                            }
+@@ -300,12 +456,13 @@ export default function OrderDisplaySection({
+                         />
+                   </Box>
+                   <Typography variant="caption" color="text.secondary">
+-                     Pickers and lists follow this order. Removing a
+-                     chip moves that status to the end — use Edit
+-                     to reorder precisely and to set Create/Filters
+-                     visibility ({hiddenInCreate.size} hidden in
+-                     Create, {hiddenInFilter.size} hidden in
+-                     Filters).
++                     Pickers and lists follow this order. Type a new
++                     status name and press Enter to create it.
++                     Removing a chip moves that status to the end —
++                     use Edit to reorder precisely, set Create/Filters
++                     visibility, and manage custom statuses (
++                     {hiddenInCreate.size} hidden in Create,{" "}
++                     {hiddenInFilter.size} hidden in Filters).
+                   </Typography>
+                </Stack>
+ 
+@@ -339,24 +496,17 @@ export default function OrderDisplaySection({
+                               ) ?? null
+                            }
+                            onChange={(next: any) =>
+-                              // Single select (RP-7): the stored
+-                              // value stays the same key and shape —
+-                              // an array with at most one status —
+-                              // so the resolver and the Order page's
+-                              // one-shot default-filter effect keep
+-                              // working unchanged. Value-first
+-                              // onChange (see OrderCreateDefaults-
+-                              // Section); no arrow prop, so the
+-                              // field is clearable (empty = show
+-                              // all). Only a picked option object
+-                              // with a known status value is
+-                              // written — typed freeSolo text is
+-                              // ignored, never stored.
++                              // Single select: the stored value
++                              // stays an array with at most one
++                              // status. Only a picked option
++                              // object with a known status value
++                              // is written — typed freeSolo text
++                              // is ignored, never stored.
+                               onConfigChange(
+                                  ORDER_LIST_DEFAULT_STATUSES_KEY,
+                                  next &&
+                                     typeof next === "object" &&
+-                                    ALL_STATUS_VALUES.includes(next.value)
++                                    statusOrder.includes(next.value)
+                                     ? [next.value]
+                                     : [],
+                               )
+@@ -416,8 +566,36 @@ export default function OrderDisplaySection({
+                   One global order for statuses, applied to every status
+                   selector. Hiding affects only the named picker —
+                   status-change menus always offer every status.
++                  Custom statuses are managed here and apply
++                  immediately; system statuses are protected.
+                </Typography>
+ 
++               {/* Create a custom status — Enter or Add. */}
++               <Stack direction="row" spacing={1} alignItems="flex-start">
++                  <TextField
++                     size="small"
++                     fullWidth
++                     placeholder="New status name"
++                     value={createName}
++                     disabled={busyKey === "create"}
++                     onChange={(e) => setCreateName(e.target.value)}
++                     onKeyDown={(e) => {
++                        if (e.key === "Enter") {
++                           e.preventDefault();
++                           void createStatus(createName);
++                        }
++                     }}
++                     inputProps={{ "aria-label": "New status name" }}
++                  />
++                  <Button
++                     variant="contained"
++                     disabled={!createName.trim() || busyKey === "create"}
++                     onClick={() => void createStatus(createName)}
++                  >
++                     Add
++                  </Button>
++               </Stack>
++
+                {/* Column captions, aligned with the rows below. */}
+                <Stack
+                   direction="row"
+@@ -439,60 +617,208 @@ export default function OrderDisplaySection({
+                {/* Scrollable status list. */}
+                <Box sx={MODAL_SCROLL_SX}>
+                   <Stack spacing={1}>
+-                     {statusOrder.map((status, i) => (
+-                        <Stack
+-                           key={status}
+-                           direction="row"
+-                           alignItems="center"
+-                           spacing={1}
+-                           sx={MODAL_ROW_SX}
+-                        >
+-                           <Typography variant="body2" sx={{ flex: 1 }}>
+-                              <Typography
+-                                 component="span"
+-                                 variant="body2"
+-                                 color="text.secondary"
++                     {statusOrder.map((status, i) => {
++                        const def = defByKey.get(status);
++                        const isCustom = def ? !def.isSystem : false;
++                        const isActive = def?.isActive ?? true;
++                        const rowBusy = busyKey === status;
++                        return (
++                           <Stack key={status} spacing={0.75} sx={MODAL_ROW_SX}>
++                              <Stack
++                                 direction="row"
++                                 alignItems="center"
++                                 spacing={1}
+                               >
+-                                 {i + 1}.{" "}
+-                              </Typography>
+-                              {ORDER_STATUS_LABELS[status]}
+-                           </Typography>
+-                           <Box sx={{ width: 72, textAlign: "center" }}>
+-                              <Switch
+-                                 size="small"
+-                                 checked={!hiddenInCreate.has(status)}
+-                                 onChange={(e) =>
+-                                    writeHidden("create", status, !e.target.checked)
+-                                 }
+-                                 inputProps={{
+-                                    "aria-label": `Show ${ORDER_STATUS_LABELS[status]} in create pickers`,
+-                                 }}
+-                              />
+-                           </Box>
+-                           <Box sx={{ width: 72, textAlign: "center" }}>
+-                              <Switch
+-                                 size="small"
+-                                 checked={!hiddenInFilter.has(status)}
+-                                 onChange={(e) =>
+-                                    writeHidden("filter", status, !e.target.checked)
+-                                 }
+-                                 inputProps={{
+-                                    "aria-label": `Show ${ORDER_STATUS_LABELS[status]} in filters`,
+-                                 }}
+-                              />
+-                           </Box>
+-                           <MoveButtons
+-                              index={i}
+-                              count={statusOrder.length}
+-                              onMove={(delta) =>
+-                                 onConfigChange(
+-                                    ORDER_STATUS_ORDER_KEY,
+-                                    move(statusOrder, i, delta),
+-                                 )
+-                              }
+-                           />
+-                        </Stack>
+-                     ))}
++                                 {editingKey === status ? (
++                                    <TextField
++                                       size="small"
++                                       autoFocus
++                                       value={renameDraft}
++                                       disabled={rowBusy}
++                                       onChange={(e) =>
++                                          setRenameDraft(e.target.value)
++                                       }
++                                       onKeyDown={(e) => {
++                                          if (e.key === "Enter" && def) {
++                                             e.preventDefault();
++                                             setEditingKey(null);
++                                             void patchStatus(
++                                                def,
++                                                { label: renameDraft },
++                                                "Status renamed",
++                                             );
++                                          }
++                                          if (e.key === "Escape") {
++                                             setEditingKey(null);
++                                          }
++                                       }}
++                                       inputProps={{
++                                          "aria-label": "Status name",
++                                       }}
++                                       sx={{ flex: 1 }}
++                                    />
++                                 ) : (
++                                    <Typography
++                                       variant="body2"
++                                       sx={{
++                                          flex: 1,
++                                          opacity: isActive ? 1 : 0.55,
++                                       }}
++                                    >
++                                       <Typography
++                                          component="span"
++                                          variant="body2"
++                                          color="text.secondary"
++                                       >
++                                          {i + 1}.{" "}
++                                       </Typography>
++                                       {labelOf(status)}
++                                       <Typography
++                                          component="span"
++                                          variant="caption"
++                                          color="text.secondary"
++                                       >
++                                          {" "}
++                                          · {def?.isSystem ? "System" : "Custom"}
++                                          {!isActive ? " · Inactive" : ""}
++                                       </Typography>
++                                    </Typography>
++                                 )}
++                                 <Box sx={{ width: 72, textAlign: "center" }}>
++                                    <Switch
++                                       size="small"
++                                       checked={!hiddenInCreate.has(status)}
++                                       onChange={(e) =>
++                                          writeHidden("create", status, !e.target.checked)
++                                       }
++                                       inputProps={{
++                                          "aria-label": `Show ${labelOf(status)} in create pickers`,
++                                       }}
++                                    />
++                                 </Box>
++                                 <Box sx={{ width: 72, textAlign: "center" }}>
++                                    <Switch
++                                       size="small"
++                                       checked={!hiddenInFilter.has(status)}
++                                       onChange={(e) =>
++                                          writeHidden("filter", status, !e.target.checked)
++                                       }
++                                       inputProps={{
++                                          "aria-label": `Show ${labelOf(status)} in filters`,
++                                       }}
++                                    />
++                                 </Box>
++                                 <MoveButtons
++                                    index={i}
++                                    count={statusOrder.length}
++                                    onMove={(delta) =>
++                                       onConfigChange(
++                                          ORDER_STATUS_ORDER_KEY,
++                                          move(statusOrder, i, delta),
++                                       )
++                                    }
++                                 />
++                              </Stack>
++
++                              {/* Custom-status management line:
++                                  palette color, Active toggle,
++                                  rename and delete. System
++                                  statuses are protected and get
++                                  no management controls. */}
++                              {isCustom && def && (
++                                 <Stack
++                                    direction="row"
++                                    alignItems="center"
++                                    spacing={1}
++                                    sx={{ pl: 3.5, flexWrap: "wrap" }}
++                                 >
++                                    <Chip
++                                       size="small"
++                                       label={def.label}
++                                       color={def.color ?? "default"}
++                                       variant="outlined"
++                                    />
++                                    <Box sx={{ width: 150 }}>
++                                       <CustomAutocomplete
++                                          size="small"
++                                          options={COLOR_OPTIONS}
++                                          getOptionLabel={(o: any) => o.label}
++                                          isOptionEqualToValue={(a: any, b: any) =>
++                                             a.value === b.value
++                                          }
++                                          value={
++                                             COLOR_OPTIONS.find(
++                                                (o) =>
++                                                   o.value ===
++                                                   (def.color ?? "default"),
++                                             ) ?? null
++                                          }
++                                          disabled={rowBusy}
++                                          onChange={(next: any) => {
++                                             if (next && typeof next === "object") {
++                                                void patchStatus(def, {
++                                                   color: next.value,
++                                                });
++                                             }
++                                          }}
++                                          placeholder="Color"
++                                       />
++                                    </Box>
++                                    <Stack
++                                       direction="row"
++                                       alignItems="center"
++                                       spacing={0.5}
++                                    >
++                                       <Switch
++                                          size="small"
++                                          checked={isActive}
++                                          disabled={rowBusy}
++                                          onChange={(e) =>
++                                             void patchStatus(def, {
++                                                isActive: e.target.checked,
++                                             })
++                                          }
++                                          inputProps={{
++                                             "aria-label": `Status ${def.label} active`,
++                                          }}
++                                       />
++                                       <Typography variant="caption" color="text.secondary">
++                                          Active
++                                       </Typography>
++                                    </Stack>
++                                    <Tooltip title="Rename status">
++                                       <span>
++                                          <IconButton
++                                             size="small"
++                                             aria-label={`Rename ${def.label}`}
++                                             disabled={rowBusy}
++                                             onClick={() => {
++                                                setEditingKey(status);
++                                                setRenameDraft(def.label);
++                                             }}
++                                          >
++                                             <Icon icon="solar:pen-2-bold-duotone" size="16px" />
++                                          </IconButton>
++                                       </span>
++                                    </Tooltip>
++                                    <Tooltip title="Delete status">
++                                       <span>
++                                          <IconButton
++                                             size="small"
++                                             color="error"
++                                             aria-label={`Delete ${def.label}`}
++                                             disabled={rowBusy}
++                                             onClick={() => setDeleteTarget(def)}
++                                          >
++                                             <Icon icon="solar:trash-bin-trash-bold-duotone" size="16px" />
++                                          </IconButton>
++                                       </span>
++                                    </Tooltip>
++                                 </Stack>
++                              )}
++                           </Stack>
++                        );
++                     })}
+                   </Stack>
+                </Box>
+ 
+@@ -510,16 +836,28 @@ export default function OrderDisplaySection({
+                   >
+                      Cancel
+                   </Button>
+-                  <Button
+-                     variant="contained"
+-                     onClick={() => setStatusEditOpen(false)}
+-                  >
++                  <Button variant="contained" onClick={doneStatusEdit}>
+                      Done
+                   </Button>
+                </Stack>
+             </Stack>
+          </CustomModal>
+ 
++         {/* Delete confirmation. */}
++         <AlertDialog
++            open={deleteTarget !== null}
++            onClose={() => setDeleteTarget(null)}
++            type="delete"
++            title={
++               deleteTarget
++                  ? `Delete status "${deleteTarget.label}"? This cannot be undone.`
++                  : ""
++            }
++            onConfirm={confirmDelete}
++            confirmText="Delete"
++            cancelText="Cancel"
++         />
++
+          {/* ── Order List — Columns modal ── */}
+          <CustomModal
+             open={columnsEditOpen}
+diff --git a/src/app/api/orders/[id]/route.ts b/src/app/api/orders/[id]/route.ts
+index acfe68c..6f851a6 100644
+--- a/src/app/api/orders/[id]/route.ts
++++ b/src/app/api/orders/[id]/route.ts
+@@ -26,6 +26,11 @@ import {
+ } from "@src/lib/payments";
+ import { paymentMethodSelectionError } from "@src/lib/paymentMethods";
+ import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
++import {
++   isStatusTransitionAllowedWithDefs,
++   validateStatusAssignment,
++} from "@src/lib/orderStatusRegistry";
++import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
+ import {
+    normalizeOrderStatus,
+    isOrderStatusTransitionAllowed,
+@@ -158,19 +163,28 @@ export async function PUT(
+       // the CANCELLED stock-release/audit comparisons below never
+       // matched. Every downstream use reads `normalizedStatus`, never
+       // body.status. Unknown statuses are a 400, never a 500.
+-      let normalizedStatus: OrderStatusValue | undefined;
++      let normalizedStatus: string | undefined;
++      let statusDefs: Awaited<ReturnType<typeof loadEffectiveStatusDefs>> | null =
++         null;
+       if (body.status !== undefined) {
+-         const normalized = normalizeOrderStatus(body.status);
+-         if (!normalized) {
++         // Custom Order Status: resolve against the effective
++         // registry. An order may always be re-saved with its
++         // CURRENT status (even an inactive custom); a NEW
++         // assignment must be a system status or an ACTIVE
++         // custom status. Unknown → 400, never 500.
++         statusDefs = await loadEffectiveStatusDefs();
++         const verdict = validateStatusAssignment(
++            existingOrder.status,
++            body.status,
++            statusDefs,
++         );
++         if (!verdict.ok) {
+             return NextResponse.json(
+-               {
+-                  error: "Validation error",
+-                  message: `status must be one of the known order statuses (e.g. PENDING, OUT_FOR_DELIVERY, DELIVERED).`,
+-               },
++               { error: "Validation error", message: verdict.message },
+                { status: 400 },
+             );
+          }
+-         normalizedStatus = normalized;
++         normalizedStatus = verdict.key;
+       }
+ 
+       // BUG-C1 (Full Live QA Audit 2026-11-25): enforce the status
+@@ -183,7 +197,11 @@ export async function PUT(
+       // and pass through.
+       if (
+          normalizedStatus !== undefined &&
+-         !isOrderStatusTransitionAllowed(existingOrder.status, normalizedStatus)
++         !isStatusTransitionAllowedWithDefs(
++            existingOrder.status,
++            normalizedStatus,
++            statusDefs ?? [],
++         )
+       ) {
+          return NextResponse.json(
+             {
+diff --git a/src/app/api/orders/bulk/route.ts b/src/app/api/orders/bulk/route.ts
+index ed267a2..f58fb83 100644
+--- a/src/app/api/orders/bulk/route.ts
++++ b/src/app/api/orders/bulk/route.ts
+@@ -22,6 +22,12 @@ import {
+    ORDER_STATUSES,
+ } from "@src/lib/orderStatus";
+ import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
++import {
++   isStatusTransitionAllowedWithDefs,
++   resolveStatusInput,
++   validateStatusAssignment,
++} from "@src/lib/orderStatusRegistry";
++import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
+ import { resolveSubmittedCourierStatus } from "@src/lib/courierSubmission";
+ 
+ // Bulk order actions (Phase 3B, roadmap 3.5).
+@@ -100,21 +106,23 @@ export async function POST(request: NextRequest) {
+       }
+ 
+       let nextStatus: string | undefined;
++      let statusDefs: Awaited<ReturnType<typeof loadEffectiveStatusDefs>> = [];
+       if (action === "status") {
+-         // Phase B1 (P1-4): the shared normaliser, so Title-Case /
+-         // spaced forms ("Out for Delivery") are accepted exactly as
+-         // in the single-order routes; unknown → 400, never 500.
+-         const normalized = normalizeOrderStatus(body.status);
+-         if (!normalized) {
++         // Custom Order Status: resolve the target against the
++         // effective registry (system + custom keys/labels),
++         // exactly as in the single-order routes; unknown → 400.
++         statusDefs = await loadEffectiveStatusDefs();
++         const resolved = resolveStatusInput(body.status, statusDefs);
++         if (!resolved) {
+             return NextResponse.json(
+                {
+                   error: "Validation error",
+-                  message: `status must be one of ${ORDER_STATUSES.join(", ")}.`,
++                  message: "status must be one of the registered order statuses.",
+                },
+                { status: 400 },
+             );
+          }
+-         nextStatus = normalized;
++         nextStatus = resolved;
+       }
+       const courierName =
+          action === "courier" ? String(body.courier || "").trim() : "";
+@@ -226,7 +234,18 @@ export async function POST(request: NextRequest) {
+                   // resurrect CANCELLED / FAILED / COMPLETED orders
+                   // either (this path previously even re-deducted
+                   // stock for "reactivated" orders).
+-                  if (!isOrderStatusTransitionAllowed(order.status, target)) {
++                  // An inactive custom status cannot be newly
++                  // assigned (orders already in it were handled
++                  // by the same-status pass-through above).
++                  const assign = validateStatusAssignment(
++                     order.status,
++                     target,
++                     statusDefs,
++                  );
++                  if (!assign.ok) {
++                     return { ok: false, error: assign.message };
++                  }
++                  if (!isStatusTransitionAllowedWithDefs(order.status, target, statusDefs)) {
+                      return {
+                         ok: false,
+                         error: `An order in status ${order.status} cannot be changed to ${target}`,
+diff --git a/src/app/api/orders/route.ts b/src/app/api/orders/route.ts
+index ff9f525..1b7c256 100644
+--- a/src/app/api/orders/route.ts
++++ b/src/app/api/orders/route.ts
+@@ -33,6 +33,10 @@ import {
+    type OrderStatusValue,
+ } from "@src/lib/orderStatus";
+ import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
++import {
++   validateStatusAssignment,
++} from "@src/lib/orderStatusRegistry";
++import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
+ import {
+    findOrderWithTxId,
+    duplicateTxIdMessage,
+@@ -716,19 +720,21 @@ export async function POST(request: NextRequest) {
+       // old code only upper-cased it, storing the invalid
+       // "OUT FOR DELIVERY" instead of the OUT_FOR_DELIVERY enum.
+       // Unknown statuses are a 400, never a 500.
+-      let normalizedStatus: OrderStatusValue = "PENDING";
++      let normalizedStatus: string = "PENDING";
+       if (status !== undefined && status !== null && status !== "") {
+-         const normalized = normalizeOrderStatus(status);
+-         if (!normalized) {
++         // Custom Order Status: resolve against the effective
++         // registry (system statuses + ACTIVE custom statuses;
++         // labels accepted exactly like system Title-Case forms).
++         // Unknown or inactive-custom → 400, never 500.
++         const defs = await loadEffectiveStatusDefs();
++         const verdict = validateStatusAssignment(null, status, defs);
++         if (!verdict.ok) {
+             return NextResponse.json(
+-               {
+-                  error: "Validation error",
+-                  message: `status must be one of the known order statuses (e.g. PENDING, OUT_FOR_DELIVERY, DELIVERED).`,
+-               },
++               { error: "Validation error", message: verdict.message },
+                { status: 400 },
+             );
+          }
+-         normalizedStatus = normalized;
++         normalizedStatus = verdict.key;
+       }
+ 
+       if (!Array.isArray(products) || products.length === 0) {
+diff --git a/src/app/api/reports/route.ts b/src/app/api/reports/route.ts
+index 6e7e0b6..25cf90e 100644
+--- a/src/app/api/reports/route.ts
++++ b/src/app/api/reports/route.ts
+@@ -9,6 +9,7 @@ import {
+    INVALID_ORDER_STATUSES,
+    DELIVERED_ORDER_STATUSES,
+ } from "@src/lib/orderStatus";
++import { accumulateEmployeeOrderStats } from "@src/lib/employeeRanking";
+ 
+ export async function GET(request: NextRequest) {
+    const gate = await requirePermission(request, ["reports", "report", "report_view", "report_view_report"]);
+@@ -612,34 +613,20 @@ export async function GET(request: NextRequest) {
+             _count: { id: true },
+             _sum: { total: true },
+          });
+-         const handledByEmployee = new Map<
+-            string,
+-            {
+-               ordersHandled: number;
+-               completedSales: number;
+-               cancelledCount: number;
+-               revenue: number;
+-            }
+-         >();
+-         for (const group of handledOrderStats as any[]) {
+-            if (!group.employeeId) continue;
+-            const stats = handledByEmployee.get(group.employeeId) || {
+-               ordersHandled: 0,
+-               completedSales: 0,
+-               cancelledCount: 0,
+-               revenue: 0,
+-            };
+-            const count = Number(group._count?.id || 0);
+-            stats.ordersHandled += count;
+-            if (group.status === "COMPLETED" || group.status === "DELIVERED") {
+-               stats.completedSales += count;
+-               stats.revenue += Number(group._sum?.total || 0);
+-            }
+-            if (group.status === "CANCELLED" || group.status === "FAILED") {
+-               stats.cancelledCount += count;
+-            }
+-            handledByEmployee.set(group.employeeId, stats);
+-         }
++         // Accumulation semantics live in the shared pure
++         // helper (unit-tested): every status counts as
++         // handled; completed/revenue only from COMPLETED and
++         // DELIVERED; cancelled only from CANCELLED and
++         // FAILED — so a custom status counts as handled and
++         // nothing else.
++         const handledByEmployee = accumulateEmployeeOrderStats(
++            (handledOrderStats as any[]).map((group) => ({
++               employeeId: group.employeeId ?? null,
++               status: group.status,
++               count: Number(group._count?.id || 0),
++               totalSum: Number(group._sum?.total || 0),
++            })),
++         );
+ 
+          const ranks = users
+             .map((u) => {
+diff --git a/src/app/api/settings/order-statuses/[id]/route.ts b/src/app/api/settings/order-statuses/[id]/route.ts
+new file mode 100644
+index 0000000..c762085
+--- /dev/null
++++ b/src/app/api/settings/order-statuses/[id]/route.ts
+@@ -0,0 +1,240 @@
++import { NextRequest, NextResponse } from "next/server";
++import { requirePermission } from "@src/lib/auth";
++import { prisma } from "@src/lib/prisma";
++import {
++   isOrderStatusFkError,
++   isStatusColor,
++   resolveStatusDef,
++   validateStatusRename,
++} from "@src/lib/orderStatusRegistry";
++import {
++   loadEffectiveStatusDefs,
++   STATUS_MANAGE_PERMISSIONS,
++} from "@src/lib/orderStatusServer";
++
++/**
++ * Custom Order Status — single-status management endpoints.
++ * The route parameter is the status KEY (immutable).
++ *
++ * PATCH  — rename (label), recolor (fixed palette), and/or
++ *          activate/deactivate a CUSTOM status. System
++ *          statuses are protected: any PATCH on a system key
++ *          is refused (labels/colors locked, always active).
++ * DELETE — delete a CUSTOM status that no order uses. The
++ *          usage count is checked inside a transaction and
++ *          the Order_status_fkey FK (Push 3) is the authority:
++ *          if an order assignment races the check, the
++ *          database rejects the delete and this handler
++ *          answers 409 with a FRESH count. On success the key
++ *          is also scrubbed from the Settings display config
++ *          (status order / visibility / list default) in the
++ *          same transaction, so no dangling config remains.
++ */
++
++async function gate(request: NextRequest) {
++   return requirePermission(request, [...STATUS_MANAGE_PERMISSIONS]);
++}
++
++function keyOf(params: { id: string }): string {
++   return decodeURIComponent(params.id || "").trim().toUpperCase();
++}
++
++export async function PATCH(
++   request: NextRequest,
++   { params }: { params: Promise<{ id: string }> },
++) {
++   const g = await gate(request);
++   if (g instanceof NextResponse) return g;
++
++   try {
++      const key = keyOf(await params);
++      const defs = await loadEffectiveStatusDefs();
++      const def = resolveStatusDef(key, defs);
++      if (!def) {
++         return NextResponse.json(
++            { error: "Status not found" },
++            { status: 404 },
++         );
++      }
++      if (def.isSystem) {
++         return NextResponse.json(
++            {
++               error: "Protected status",
++               message:
++                  "System statuses are protected and cannot be renamed, recolored or deactivated.",
++            },
++            { status: 400 },
++         );
++      }
++      const body = await request.json().catch(() => ({}));
++      const data: { label?: string; color?: string | null; isActive?: boolean } =
++         {};
++
++      if (body?.label !== undefined) {
++         const verdict = validateStatusRename(key, body.label, defs);
++         if (!verdict.ok) {
++            return NextResponse.json(
++               { error: "Validation error", message: verdict.message },
++               { status: 400 },
++            );
++         }
++         data.label = verdict.label;
++      }
++      if (body?.color !== undefined) {
++         if (body.color !== null && !isStatusColor(body.color)) {
++            return NextResponse.json(
++               {
++                  error: "Validation error",
++                  message: "color must be one of the fixed palette colors.",
++               },
++               { status: 400 },
++            );
++         }
++         data.color = body.color;
++      }
++      if (body?.isActive !== undefined) {
++         if (typeof body.isActive !== "boolean") {
++            return NextResponse.json(
++               {
++                  error: "Validation error",
++                  message: "isActive must be a boolean.",
++               },
++               { status: 400 },
++            );
++         }
++         data.isActive = body.isActive;
++      }
++      if (Object.keys(data).length === 0) {
++         return NextResponse.json(
++            {
++               error: "Validation error",
++               message: "Nothing to update: provide label, color or isActive.",
++            },
++            { status: 400 },
++         );
++      }
++      const updated = await prisma.orderStatusDef.update({
++         where: { key },
++         data,
++      });
++      return NextResponse.json({ def: updated });
++   } catch {
++      return NextResponse.json(
++         { error: "Failed to update status" },
++         { status: 500 },
++      );
++   }
++}
++
++export async function DELETE(
++   request: NextRequest,
++   { params }: { params: Promise<{ id: string }> },
++) {
++   const g = await gate(request);
++   if (g instanceof NextResponse) return g;
++
++   const key = keyOf(await params);
++   const defs = await loadEffectiveStatusDefs();
++   const def = resolveStatusDef(key, defs);
++   if (!def) {
++      return NextResponse.json({ error: "Status not found" }, { status: 404 });
++   }
++   if (def.isSystem) {
++      return NextResponse.json(
++         {
++            error: "Protected status",
++            message: "System statuses are protected and cannot be deleted.",
++         },
++         { status: 400 },
++      );
++   }
++
++   const countOrders = () =>
++      prisma.order.count({ where: { status: key } });
++
++   try {
++      const outcome = await prisma.$transaction(async (tx) => {
++         // Friendly pre-check (UX layer): refuse with the
++         // exact count before attempting the delete. The FK
++         // remains the authority (below).
++         const used = await tx.order.count({ where: { status: key } });
++         if (used > 0) return { deleted: false, used } as const;
++
++         await tx.orderStatusDef.delete({ where: { key } });
++
++         // Scrub the key from the display config in the same
++         // transaction so no dangling references remain.
++         const setting = await tx.storeSetting.findUnique({
++            where: { id: "default" },
++            select: { customConfig: true },
++         });
++         const cfg =
++            setting?.customConfig &&
++            typeof setting.customConfig === "object" &&
++            !Array.isArray(setting.customConfig)
++               ? { ...(setting.customConfig as Record<string, any>) }
++               : null;
++         if (cfg) {
++            let touched = false;
++            if (Array.isArray(cfg.orderStatusOrder)) {
++               cfg.orderStatusOrder = cfg.orderStatusOrder.filter(
++                  (k: any) => k !== key,
++               );
++               touched = true;
++            }
++            if (cfg.orderStatusHidden && typeof cfg.orderStatusHidden === "object") {
++               for (const loc of ["create", "filter"] as const) {
++                  if (Array.isArray(cfg.orderStatusHidden[loc])) {
++                     cfg.orderStatusHidden[loc] =
++                        cfg.orderStatusHidden[loc].filter((k: any) => k !== key);
++                     touched = true;
++                  }
++               }
++            }
++            if (Array.isArray(cfg.orderListDefaultStatuses)) {
++               cfg.orderListDefaultStatuses =
++                  cfg.orderListDefaultStatuses.filter((k: any) => k !== key);
++               touched = true;
++            }
++            if (touched) {
++               await tx.storeSetting.update({
++                  where: { id: "default" },
++                  data: { customConfig: cfg },
++               });
++            }
++         }
++         return { deleted: true, used: 0 } as const;
++      });
++
++      if (!outcome.deleted) {
++         return NextResponse.json(
++            {
++               error: "Status in use",
++               message: `This status is used by ${outcome.used} order${outcome.used === 1 ? "" : "s"} and cannot be deleted.`,
++               count: outcome.used,
++            },
++            { status: 409 },
++         );
++      }
++      return NextResponse.json({ ok: true, key });
++   } catch (err) {
++      // FK race (authority layer): an order was assigned this
++      // status between the count and the delete — the database
++      // rejected the delete. Answer 409 with a FRESH count.
++      if (isOrderStatusFkError(err)) {
++         const used = await countOrders().catch(() => 0);
++         return NextResponse.json(
++            {
++               error: "Status in use",
++               message: `This status is used by ${used} order${used === 1 ? "" : "s"} and cannot be deleted.`,
++               count: used,
++            },
++            { status: 409 },
++         );
++      }
++      return NextResponse.json(
++         { error: "Failed to delete status" },
++         { status: 500 },
++      );
++   }
++}
+diff --git a/src/app/api/settings/order-statuses/route.ts b/src/app/api/settings/order-statuses/route.ts
+new file mode 100644
+index 0000000..bcad1d1
+--- /dev/null
++++ b/src/app/api/settings/order-statuses/route.ts
+@@ -0,0 +1,147 @@
++import { NextRequest, NextResponse } from "next/server";
++import { requirePermission } from "@src/lib/auth";
++import { prisma } from "@src/lib/prisma";
++import {
++   isStatusColor,
++   planStatusReorder,
++   validateNewStatusLabel,
++} from "@src/lib/orderStatusRegistry";
++import {
++   loadEffectiveStatusDefs,
++   STATUS_MANAGE_PERMISSIONS,
++} from "@src/lib/orderStatusServer";
++
++/**
++ * Custom Order Status — management collection endpoints.
++ *
++ * Every method is gated by the SETTINGS permission (the exact
++ * candidate list the Settings PUT gate uses — the approved
++ * decision: settings permission controls management, not
++ * admin-only). System statuses are protected: they are never
++ * created here, and the [id] route refuses to modify or
++ * delete them.
++ *
++ * GET  — the effective registry (DB rows merged over the
++ *        built-in system definitions).
++ * POST — create a custom status { label, color? }. The key is
++ *        generated once from the label and never changes.
++ * PUT  — reorder: { keys: [...] } must be an exact permutation
++ *        of the registry keys; sortOrder is rewritten in one
++ *        transaction (rows are upserted, so a reorder also
++ *        materialises any system definition the registration
++ *        script has not written yet — with its own data).
++ */
++export async function GET(request: NextRequest) {
++   const gate = await requirePermission(request, [
++      ...STATUS_MANAGE_PERMISSIONS,
++   ]);
++   if (gate instanceof NextResponse) return gate;
++   const defs = await loadEffectiveStatusDefs();
++   return NextResponse.json({ defs });
++}
++
++export async function POST(request: NextRequest) {
++   const gate = await requirePermission(request, [
++      ...STATUS_MANAGE_PERMISSIONS,
++   ]);
++   if (gate instanceof NextResponse) return gate;
++
++   try {
++      const body = await request.json().catch(() => ({}));
++      const defs = await loadEffectiveStatusDefs();
++      const verdict = validateNewStatusLabel(body?.label, defs);
++      if (!verdict.ok) {
++         return NextResponse.json(
++            { error: "Validation error", message: verdict.message },
++            { status: 400 },
++         );
++      }
++      const color = body?.color ?? null;
++      if (color !== null && !isStatusColor(color)) {
++         return NextResponse.json(
++            {
++               error: "Validation error",
++               message: "color must be one of the fixed palette colors.",
++            },
++            { status: 400 },
++         );
++      }
++      const sortOrder =
++         defs.reduce((max, d) => Math.max(max, d.sortOrder), -1) + 1;
++      try {
++         const created = await prisma.orderStatusDef.create({
++            data: {
++               key: verdict.key,
++               label: verdict.label,
++               sortOrder,
++               isSystem: false,
++               isActive: true,
++               color,
++            },
++         });
++         return NextResponse.json({ def: created }, { status: 201 });
++      } catch (err: any) {
++         // Unique-key race: a concurrent create took the key.
++         if (err?.code === "P2002") {
++            return NextResponse.json(
++               {
++                  error: "Duplicate status",
++                  message: `A status with the key ${verdict.key} already exists.`,
++               },
++               { status: 409 },
++            );
++         }
++         throw err;
++      }
++   } catch {
++      return NextResponse.json(
++         { error: "Failed to create status" },
++         { status: 500 },
++      );
++   }
++}
++
++export async function PUT(request: NextRequest) {
++   const gate = await requirePermission(request, [
++      ...STATUS_MANAGE_PERMISSIONS,
++   ]);
++   if (gate instanceof NextResponse) return gate;
++
++   try {
++      const body = await request.json().catch(() => ({}));
++      const defs = await loadEffectiveStatusDefs();
++      const planned = planStatusReorder(defs, body?.keys);
++      if (!planned) {
++         return NextResponse.json(
++            {
++               error: "Validation error",
++               message:
++                  "keys must list every registered status exactly once.",
++            },
++            { status: 400 },
++         );
++      }
++      await prisma.$transaction(
++         planned.map((def) =>
++            prisma.orderStatusDef.upsert({
++               where: { key: def.key },
++               create: {
++                  key: def.key,
++                  label: def.label,
++                  sortOrder: def.sortOrder,
++                  isSystem: def.isSystem,
++                  isActive: def.isActive,
++                  color: def.color,
++               },
++               update: { sortOrder: def.sortOrder },
++            }),
++         ),
++      );
++      return NextResponse.json({ defs: planned });
++   } catch {
++      return NextResponse.json(
++         { error: "Failed to reorder statuses" },
++         { status: 500 },
++      );
++   }
++}
+diff --git a/src/app/api/settings/route.ts b/src/app/api/settings/route.ts
+index a488de1..f547f66 100644
+--- a/src/app/api/settings/route.ts
++++ b/src/app/api/settings/route.ts
+@@ -1,5 +1,6 @@
+ import { NextRequest, NextResponse } from "next/server";
+ import { requireActiveSession, requirePermission } from "@src/lib/auth";
++import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
+ import { prisma } from "@src/lib/prisma";
+ import { sanitizeCustomConfig } from "@src/lib/customConfig";
+ import { validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
+@@ -122,6 +123,13 @@ export async function GET(request: NextRequest) {
+       // actions enabled only to receive a 403. Presentation only;
+       // both routes keep their requireAdmin enforcement.
+       const canAdminSettings = sessionGate.isAdmin === true;
++      // Custom Order Status: the effective status registry is
++      // display data every role needs (order pickers, chips and
++      // filters resolve labels/colors from it), so it is
++      // attached for ALL callers, like the flat identity fields.
++      // loadEffectiveStatusDefs never throws — without the
++      // registry table it returns the built-in system defs.
++      const orderStatusDefs = await loadEffectiveStatusDefs();
+       if (
+          !canSeeSettings &&
+          payload &&
+@@ -201,10 +209,11 @@ export async function GET(request: NextRequest) {
+             customConfig: scrubbed,
+             canUpdateSettings,
+             canAdminSettings,
++            orderStatusDefs,
+          });
+       }
+ 
+-      return NextResponse.json({ ...payload, canUpdateSettings, canAdminSettings });
++      return NextResponse.json({ ...payload, canUpdateSettings, canAdminSettings, orderStatusDefs });
+    } catch {
+       return NextResponse.json(
+          { error: "Failed to fetch settings" },
+@@ -374,7 +383,10 @@ export async function PUT(request: NextRequest) {
+          // the same way (a present default status must be a real
+          // OrderStatus; product/source must be strings).
+          const createDefaultsVerdict =
+-            validateOrderCreateDefaultsInConfig(body.customConfig);
++            validateOrderCreateDefaultsInConfig(
++               body.customConfig,
++               await loadEffectiveStatusDefs(),
++            );
+          if (!createDefaultsVerdict.ok) {
+             return NextResponse.json(
+                { error: "Validation error", message: createDefaultsVerdict.message },
+diff --git a/src/lib/employeeRanking.ts b/src/lib/employeeRanking.ts
+new file mode 100644
+index 0000000..35459dd
+--- /dev/null
++++ b/src/lib/employeeRanking.ts
+@@ -0,0 +1,61 @@
++/**
++ * Employee ranking accumulation (Reports → Employees tab).
++ *
++ * Extracted from the reports route so the ranking semantics
++ * are unit-testable. The semantics are APPROVED and must not
++ * drift (see the Custom Order Status clarifications):
++ *
++ *  - ordersHandled counts EVERY status group;
++ *  - completedSales and revenue accrue ONLY from COMPLETED
++ *    and DELIVERED groups;
++ *  - cancelledCount accrues ONLY from CANCELLED and FAILED.
++ *
++ * A custom order status therefore counts as a handled order
++ * and contributes nothing else — no completed sale, no
++ * revenue, no cancellation.
++ */
++
++export interface EmployeeOrderStats {
++   ordersHandled: number;
++   completedSales: number;
++   cancelledCount: number;
++   revenue: number;
++}
++
++export interface EmployeeStatusGroup {
++   employeeId: string | null;
++   status: string;
++   count: number;
++   totalSum: number;
++}
++
++export function emptyEmployeeOrderStats(): EmployeeOrderStats {
++   return {
++      ordersHandled: 0,
++      completedSales: 0,
++      cancelledCount: 0,
++      revenue: 0,
++   };
++}
++
++export function accumulateEmployeeOrderStats(
++   groups: readonly EmployeeStatusGroup[],
++): Map<string, EmployeeOrderStats> {
++   const byEmployee = new Map<string, EmployeeOrderStats>();
++   for (const group of groups) {
++      if (!group.employeeId) continue;
++      const stats =
++         byEmployee.get(group.employeeId) ?? emptyEmployeeOrderStats();
++      const count = Number(group.count || 0);
++      stats.ordersHandled += count;
++      if (group.status === "COMPLETED" || group.status === "DELIVERED") {
++         stats.completedSales += count;
++         stats.revenue += Number(group.totalSum || 0);
++      }
++      if (group.status === "CANCELLED" || group.status === "FAILED") {
++         stats.cancelledCount += count;
++      }
++      byEmployee.set(group.employeeId, stats);
++   }
++   return byEmployee;
++}
+diff --git a/src/lib/orderStatusDisplay.ts b/src/lib/orderStatusDisplay.ts
+index 22dd603..8557b96 100644
+--- a/src/lib/orderStatusDisplay.ts
++++ b/src/lib/orderStatusDisplay.ts
+@@ -13,12 +13,17 @@
+  *   orderListDefaultStatuses: string[] — enum values
+  *   orderTableColumns:       { order?: string[], hidden?: string[] }
+  *
+- * Statuses are the Prisma OrderStatus enum (see orderStatus.ts):
+- * they cannot be created or deleted at runtime, so "a new status
+- * appears" means a value exists in the canonical list that the
+- * saved order does not mention yet — it is appended at the end in
+- * canonical order, and the saved order is otherwise preserved.
+- * Unknown strings in the saved config are ignored.
++ * Statuses are the registry keys (see orderStatus.ts for the
++ * 10 system statuses and orderStatusRegistry.ts for the full
++ * registry): every resolver accepts an optional `defs` list —
++ * the effective OrderStatusDef registry — and treats its keys
++ * as the known universe, with registry labels for customs.
++ * Without `defs`, behaviour is exactly the original enum-only
++ * behaviour: "a new status appears" means a value exists in
++ * the canonical list that the saved order does not mention
++ * yet — it is appended at the end in canonical order, and the
++ * saved order is otherwise preserved. Unknown strings in the
++ * saved config are ignored.
+  *
+  * Visibility is PER LOCATION and only ever affects SELECTORS:
+  *   - "create": Order Create / Edit / Quick Edit status pickers.
+@@ -30,6 +35,7 @@
+  */
+ 
+ import { ORDER_STATUSES, type OrderStatusValue } from "@src/lib/orderStatus";
++import type { OrderStatusDef } from "@src/lib/orderStatusRegistry";
+ 
+ export const ORDER_STATUS_ORDER_KEY = "orderStatusOrder";
+ export const ORDER_STATUS_HIDDEN_KEY = "orderStatusHidden";
+@@ -54,6 +60,42 @@ export type StatusSelectorLocation = "create" | "filter" | "change";
+ 
+ const KNOWN: ReadonlySet<string> = new Set(ORDER_STATUSES);
+ 
++/**
++ * The known status universe for a resolver call: the registry
++ * keys in registry order when defs are supplied (system keys
++ * always included, canonical order breaking any omission),
++ * else exactly the 10 system statuses.
++ */
++function universeKeys(defs?: readonly OrderStatusDef[]): string[] {
++   if (!defs || defs.length === 0) return [...ORDER_STATUSES];
++   const keys: string[] = [];
++   for (const d of defs) {
++      const k = typeof d?.key === "string" ? d.key.toUpperCase() : "";
++      if (k && !keys.includes(k)) keys.push(k);
++   }
++   for (const sys of ORDER_STATUSES) {
++      if (!keys.includes(sys)) keys.push(sys);
++   }
++   return keys;
++}
++
++/** Display label for a universe key: canonical for systems, registry label for customs, the key itself as a last resort. */
++function labelForKey(key: string, defs?: readonly OrderStatusDef[]): string {
++   if (KNOWN.has(key)) return ORDER_STATUS_LABELS[key as OrderStatusValue];
++   const def = defs?.find((d) => d.key.toUpperCase() === key);
++   return def?.label ?? key;
++}
++
++function knownInUniverse(value: unknown, universe: readonly string[]): string[] {
++   if (!Array.isArray(value)) return [];
++   const set = new Set(universe);
++   const out: string[] = [];
++   for (const v of value) {
++      if (typeof v === "string" && set.has(v) && !out.includes(v)) out.push(v);
++   }
++   return out;
++}
++
+ function asConfigObject(customConfig: unknown): Record<string, unknown> {
+    return customConfig &&
+       typeof customConfig === "object" &&
+@@ -62,16 +104,6 @@ function asConfigObject(customConfig: unknown): Record<string, unknown> {
+       : {};
+ }
+ 
+-function knownStatuses(value: unknown): OrderStatusValue[] {
+-   if (!Array.isArray(value)) return [];
+-   const out: OrderStatusValue[] = [];
+-   for (const v of value) {
+-      if (typeof v === "string" && KNOWN.has(v) && !out.includes(v as OrderStatusValue)) {
+-         out.push(v as OrderStatusValue);
+-      }
+-   }
+-   return out;
+-}
+ 
+ /**
+  * The effective global status order: the saved order first
+@@ -79,10 +111,14 @@ function knownStatuses(value: unknown): OrderStatusValue[] {
+  * does not mention, in canonical order. With no saved order this
+  * is exactly ORDER_STATUSES.
+  */
+-export function resolveOrderStatusOrder(customConfig: unknown): OrderStatusValue[] {
++export function resolveOrderStatusOrder(
++   customConfig: unknown,
++   defs?: readonly OrderStatusDef[],
++): string[] {
+    const cfg = asConfigObject(customConfig);
+-   const saved = knownStatuses(cfg[ORDER_STATUS_ORDER_KEY]);
+-   const missing = ORDER_STATUSES.filter((s) => !saved.includes(s));
++   const universe = universeKeys(defs);
++   const saved = knownInUniverse(cfg[ORDER_STATUS_ORDER_KEY], universe);
++   const missing = universe.filter((s) => !saved.includes(s));
+    return [...saved, ...missing];
+ }
+ 
+@@ -90,14 +126,15 @@ export function resolveOrderStatusOrder(customConfig: unknown): OrderStatusValue
+ export function resolveHiddenStatuses(
+    customConfig: unknown,
+    location: "create" | "filter",
+-): ReadonlySet<OrderStatusValue> {
++   defs?: readonly OrderStatusDef[],
++): ReadonlySet<string> {
+    const cfg = asConfigObject(customConfig);
+    const hidden = asConfigObject(cfg[ORDER_STATUS_HIDDEN_KEY]);
+-   return new Set(knownStatuses(hidden[location]));
++   return new Set(knownInUniverse(hidden[location], universeKeys(defs)));
+ }
+ 
+ export interface StatusOption {
+-   value: OrderStatusValue;
++   value: string;
+    label: string;
+ }
+ 
+@@ -111,22 +148,37 @@ export interface StatusOption {
+ export function statusOptionsFor(
+    location: StatusSelectorLocation,
+    customConfig: unknown,
++   defs?: readonly OrderStatusDef[],
+ ): StatusOption[] {
+    const hidden =
+       location === "change"
+-         ? new Set<OrderStatusValue>()
+-         : resolveHiddenStatuses(customConfig, location);
+-   return resolveOrderStatusOrder(customConfig)
++         ? new Set<string>()
++         : resolveHiddenStatuses(customConfig, location, defs);
++   const activeOnly = location === "create" || location === "change";
++   return resolveOrderStatusOrder(customConfig, defs)
+       .filter((s) => !hidden.has(s))
+-      .map((s) => ({ value: s, label: ORDER_STATUS_LABELS[s] }));
++      .filter((s) => {
++         // Custom Order Status: an INACTIVE custom status is
++         // never offered for new assignments (create pickers
++         // and status-change menus). It stays visible in
++         // "filter" (orders already in it must stay findable)
++         // and in every display; an order already IN it keeps
++         // it via withCurrentStatus / the API's same-status
++         // allowance. System statuses are always active.
++         if (!activeOnly || !defs) return true;
++         const def = defs.find((d) => d.key.toUpperCase() === s);
++         return !def || def.isSystem || def.isActive;
++      })
++      .map((s) => ({ value: s, label: labelForKey(s, defs) }));
+ }
+ 
+ /** Ordered Title-Case labels for a location (the form most legacy selectors use). */
+ export function statusLabelsFor(
+    location: StatusSelectorLocation,
+    customConfig: unknown,
++   defs?: readonly OrderStatusDef[],
+ ): string[] {
+-   return statusOptionsFor(location, customConfig).map((o) => o.label);
++   return statusOptionsFor(location, customConfig, defs).map((o) => o.label);
+ }
+ 
+ /**
+@@ -141,10 +193,14 @@ export function withCurrentStatus(labels: string[], current: unknown): string[]
+ }
+ 
+ /** Sort Title-Case labels by the configured global order (unknown labels keep their relative order, last). */
+-export function sortStatusLabels(labels: string[], customConfig: unknown): string[] {
+-   const order = resolveOrderStatusOrder(customConfig);
++export function sortStatusLabels(
++   labels: string[],
++   customConfig: unknown,
++   defs?: readonly OrderStatusDef[],
++): string[] {
++   const order = resolveOrderStatusOrder(customConfig, defs);
+    const rank = new Map<string, number>();
+-   order.forEach((s, i) => rank.set(ORDER_STATUS_LABELS[s], i));
++   order.forEach((s, i) => rank.set(labelForKey(s, defs), i));
+    return [...labels].sort(
+       (a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER),
+    );
+@@ -153,9 +209,13 @@ export function sortStatusLabels(labels: string[], customConfig: unknown): strin
+ /** The Order List's configured default status filter (empty = show All). */
+ export function resolveOrderListDefaultStatuses(
+    customConfig: unknown,
+-): OrderStatusValue[] {
++   defs?: readonly OrderStatusDef[],
++): string[] {
+    const cfg = asConfigObject(customConfig);
+-   return knownStatuses(cfg[ORDER_LIST_DEFAULT_STATUSES_KEY]);
++   return knownInUniverse(
++      cfg[ORDER_LIST_DEFAULT_STATUSES_KEY],
++      universeKeys(defs),
++   );
+ }
+ 
+ /**
+@@ -234,22 +294,24 @@ export const ORDER_CREATE_DEFAULT_STATUS_KEY = "orderCreateDefaultStatus";
+ export interface OrderCreateDefaults {
+    productId: string | null;
+    source: string | null;
+-   status: OrderStatusValue | null;
++   status: string | null;
+ }
+ 
+-export function resolveOrderCreateDefaults(customConfig: unknown): OrderCreateDefaults {
++export function resolveOrderCreateDefaults(
++   customConfig: unknown,
++   defs?: readonly OrderStatusDef[],
++): OrderCreateDefaults {
+    const cfg = asConfigObject(customConfig);
+    const productId = cfg[ORDER_CREATE_DEFAULT_PRODUCT_ID_KEY];
+    const source = cfg[ORDER_CREATE_DEFAULT_SOURCE_KEY];
+    const status = cfg[ORDER_CREATE_DEFAULT_STATUS_KEY];
++   const universe = new Set(universeKeys(defs));
+    return {
+       productId:
+          typeof productId === "string" && productId.trim() !== "" ? productId : null,
+       source: typeof source === "string" && source.trim() !== "" ? source : null,
+       status:
+-         typeof status === "string" && KNOWN.has(status)
+-            ? (status as OrderStatusValue)
+-            : null,
++         typeof status === "string" && universe.has(status) ? status : null,
+    };
+ }
+ 
+@@ -262,10 +324,11 @@ export function resolveOrderCreateDefaults(customConfig: unknown): OrderCreateDe
+  */
+ export function resolveOrderCreateDefaultStatus(
+    customConfig: unknown,
+-): OrderStatusValue | null {
+-   const configured = resolveOrderCreateDefaults(customConfig).status;
++   defs?: readonly OrderStatusDef[],
++): string | null {
++   const configured = resolveOrderCreateDefaults(customConfig, defs).status;
+    if (!configured) return null;
+-   const visible = statusOptionsFor("create", customConfig).map((o) => o.value);
++   const visible = statusOptionsFor("create", customConfig, defs).map((o) => o.value);
+    if (visible.includes(configured)) return configured;
+    if (visible.includes("PENDING")) return "PENDING";
+    return visible[0] ?? "PENDING";
+@@ -277,7 +340,10 @@ export function resolveOrderCreateDefaultStatus(
+  * a present status must be a known OrderStatus; product/source
+  * must be strings when present.
+  */
+-export function validateOrderCreateDefaultsInConfig(customConfig: unknown):
++export function validateOrderCreateDefaultsInConfig(
++   customConfig: unknown,
++   defs?: readonly OrderStatusDef[],
++):
+    | { ok: true }
+    | { ok: false; message: string } {
+    if (
+@@ -289,15 +355,16 @@ export function validateOrderCreateDefaultsInConfig(customConfig: unknown):
+    }
+    const cfg = customConfig as Record<string, unknown>;
+    const status = cfg[ORDER_CREATE_DEFAULT_STATUS_KEY];
++   const universe = new Set(universeKeys(defs));
+    if (
+       status !== undefined &&
+       status !== null &&
+       status !== "" &&
+-      (typeof status !== "string" || !KNOWN.has(status))
++      (typeof status !== "string" || !universe.has(status))
+    ) {
+       return {
+          ok: false,
+-         message: `${ORDER_CREATE_DEFAULT_STATUS_KEY} must be one of: ${ORDER_STATUSES.join(", ")}.`,
++         message: `${ORDER_CREATE_DEFAULT_STATUS_KEY} must be one of: ${[...universe].join(", ")}.`,
+       };
+    }
+    for (const key of [ORDER_CREATE_DEFAULT_PRODUCT_ID_KEY, ORDER_CREATE_DEFAULT_SOURCE_KEY]) {
+diff --git a/src/lib/orderStatusRegistry.ts b/src/lib/orderStatusRegistry.ts
+index 94233f9..7cb83fe 100644
+--- a/src/lib/orderStatusRegistry.ts
++++ b/src/lib/orderStatusRegistry.ts
+@@ -1,4 +1,10 @@
+-import { ORDER_STATUSES, type OrderStatusValue } from "./orderStatus";
++import {
++   ORDER_STATUSES,
++   isOrderStatusTransitionAllowed,
++   normalizeOrderStatus,
++   TERMINAL_ORDER_STATUSES,
++   type OrderStatusValue,
++} from "./orderStatus";
+ import { ORDER_STATUS_LABELS } from "./orderStatusDisplay";
+ 
+ /**
+@@ -223,3 +229,289 @@ export function planSystemStatusRegistration(
+    const existing = new Set(existingKeys.map((k) => normalizeKey(k)));
+    return getSystemStatusDefs().filter((def) => !existing.has(def.key));
+ }
++
++// ── Full implementation: effective defs, write validation,
++// transitions, and management rules ─────────────────────────────
++//
++// The functions below power the management API, the order write
++// routes and every status selector once custom statuses exist.
++// They are pure (defs are passed in) so the rules are unit-
++// testable without a database; the server loader lives in
++// orderStatusServer.ts.
++
++/**
++ * The EFFECTIVE definition list: database rows laid over the
++ * built-in system definitions. A system key missing from the
++ * database (registration not run yet) falls back to its
++ * built-in definition, active — system statuses can never
++ * become unavailable because a table is empty. Database rows
++ * win for everything they define. Sorted by sortOrder, with
++ * the canonical system order breaking ties.
++ */
++export function mergeStatusDefs(
++   dbDefs: readonly OrderStatusDef[] | null | undefined,
++): OrderStatusDef[] {
++   const byKey = new Map<string, OrderStatusDef>();
++   for (const def of SYSTEM_STATUS_DEFS) byKey.set(def.key, { ...def });
++   for (const row of dbDefs ?? []) {
++      if (!row || typeof row.key !== "string" || !row.key) continue;
++      const key = row.key.toUpperCase();
++      const base = byKey.get(key);
++      byKey.set(key, {
++         key,
++         label:
++            typeof row.label === "string" && row.label
++               ? row.label
++               : (base?.label ?? row.key),
++         sortOrder:
++            typeof row.sortOrder === "number"
++               ? row.sortOrder
++               : (base?.sortOrder ?? 1000),
++         // A row claiming a system key stays system (protected);
++         // the built-in flag wins over a tampered row.
++         isSystem: base ? true : row.isSystem === true,
++         isActive:
++            typeof row.isActive === "boolean"
++               ? row.isActive
++               : (base?.isActive ?? true),
++         color: isStatusColor(row.color)
++            ? row.color
++            : (base?.color ?? null),
++      });
++   }
++   const canonical = new Map(ORDER_STATUSES.map((k, i) => [k, i] as const));
++   return [...byKey.values()].sort(
++      (a, b) =>
++         a.sortOrder - b.sortOrder ||
++         (canonical.get(a.key as OrderStatusValue) ?? 1000) -
++            (canonical.get(b.key as OrderStatusValue) ?? 1000) ||
++         a.key.localeCompare(b.key),
++   );
++}
++
++/**
++ * Resolve ANY client-supplied status input to a canonical
++ * registry key: a system status via the shared normaliser, a
++ * custom key in any case/spacing form, or a custom LABEL
++ * (case-insensitive) — the pickers speak labels, exactly as
++ * they do for system statuses. Returns null when nothing in
++ * the registry matches.
++ */
++export function resolveStatusInput(
++   input: unknown,
++   defs: readonly OrderStatusDef[],
++): string | null {
++   const system = normalizeOrderStatus(input);
++   if (system) return system;
++   if (typeof input !== "string" || !input.trim()) return null;
++   const asKey = statusKeyFromLabel(input);
++   if (asKey) {
++      const byKey = resolveStatusDef(asKey, defs);
++      if (byKey) return byKey.key;
++   }
++   const wanted = input.trim().toLowerCase();
++   const byLabel = defs.find((d) => d.label.trim().toLowerCase() === wanted);
++   return byLabel ? byLabel.key : null;
++}
++
++export type StatusAssignmentResult =
++   | { ok: true; key: string }
++   | { ok: false; message: string };
++
++/**
++ * Validate assigning `targetInput` to an order whose current
++ * status is `currentKey` (null for a new order):
++ *  - the target must resolve in the registry;
++ *  - an INACTIVE custom status cannot be newly assigned — but
++ *    an order already IN that status may always be re-saved
++ *    with it (target === current passes);
++ *  - system statuses are always assignable.
++ */
++export function validateStatusAssignment(
++   currentKey: string | null,
++   targetInput: unknown,
++   defs: readonly OrderStatusDef[],
++): StatusAssignmentResult {
++   const key = resolveStatusInput(targetInput, defs);
++   if (!key) {
++      return {
++         ok: false,
++         message:
++            "status must be one of the registered order statuses (system statuses or an active custom status).",
++      };
++   }
++   const def = resolveStatusDef(key, defs);
++   if (
++      def &&
++      !def.isSystem &&
++      !def.isActive &&
++      normalizeKey(currentKey) !== key
++   ) {
++      return {
++         ok: false,
++         message: `Status "${def.label}" is inactive and cannot be assigned to new orders.`,
++      };
++   }
++   return { ok: true, key };
++}
++
++/**
++ * The transition policy WITH custom statuses. System↔system
++ * moves delegate to isOrderStatusTransitionAllowed UNCHANGED.
++ * Customs are lifecycle-neutral, non-terminal statuses:
++ *  - an active system status may move to an active custom;
++ *  - a custom may move to any system status (the target's own
++ *    semantics then apply — e.g. moving to CANCELLED cancels)
++ *    or to another active custom;
++ *  - terminal sources (CANCELLED, FAILED, COMPLETED) and
++ *    DELIVERED (which may only complete) keep their locks for
++ *    custom targets too;
++ *  - an inactive custom or an unknown key is never a valid
++ *    target; staying in the same status is always allowed.
++ */
++export function isStatusTransitionAllowedWithDefs(
++   from: unknown,
++   to: unknown,
++   defs: readonly OrderStatusDef[],
++): boolean {
++   const f = normalizeKey(from);
++   const t = normalizeKey(to);
++   if (!f || !t) return false;
++   if (f === t) return true;
++   const toDef = resolveStatusDef(t, defs);
++   if (!toDef) return false;
++   if (!toDef.isSystem && !toDef.isActive) return false;
++   if (isSystemStatusKey(f) && isSystemStatusKey(t)) {
++      return isOrderStatusTransitionAllowed(f, t);
++   }
++   if ((TERMINAL_ORDER_STATUSES as readonly string[]).includes(f))
++      return false;
++   if (f === "COMPLETED") return false;
++   if (f === "DELIVERED") return false; // DELIVERED may only move to COMPLETED (system↔system, above)
++   return true;
++}
++
++export type NewStatusValidation =
++   | { ok: true; key: string; label: string }
++   | { ok: false; message: string };
++
++/**
++ * Validate a label for a NEW custom status against the
++ * registry: length, key generation, reserved system keys, and
++ * duplicate key/label collisions (case-insensitive). The key
++ * is generated once here and never changes afterwards —
++ * renaming a status changes only its label.
++ */
++export function validateNewStatusLabel(
++   label: unknown,
++   defs: readonly OrderStatusDef[],
++): NewStatusValidation {
++   if (typeof label !== "string" || !label.trim()) {
++      return { ok: false, message: "A status name is required." };
++   }
++   const clean = label.trim().replace(/\s+/g, " ");
++   if (clean.length < 2 || clean.length > 60) {
++      return {
++         ok: false,
++         message: "Status name must be between 2 and 60 characters.",
++      };
++   }
++   const key = statusKeyFromLabel(clean);
++   if (!key) {
++      return {
++         ok: false,
++         message: "Status name must contain at least one letter or number.",
++      };
++   }
++   if (isSystemStatusKey(key)) {
++      return {
++         ok: false,
++         message: `"${clean}" is a system status name and is reserved.`,
++      };
++   }
++   if (resolveStatusDef(key, defs)) {
++      return {
++         ok: false,
++         message: `A status with the key ${key} already exists.`,
++      };
++   }
++   const clash = defs.find(
++      (d) => d.label.trim().toLowerCase() === clean.toLowerCase(),
++   );
++   if (clash) {
++      return {
++         ok: false,
++         message: `A status named "${clash.label}" already exists.`,
++      };
++   }
++   return { ok: true, key, label: clean };
++}
++
++/**
++ * Validate a RENAME of an existing custom status: the def
++ * must exist, must not be a system status, and the new label
++ * must not collide with a DIFFERENT status's label or key.
++ */
++export function validateStatusRename(
++   key: unknown,
++   label: unknown,
++   defs: readonly OrderStatusDef[],
++): NewStatusValidation {
++   const target = resolveStatusDef(key, defs);
++   if (!target) return { ok: false, message: "Status not found." };
++   if (target.isSystem) {
++      return {
++         ok: false,
++         message: "System statuses are protected and cannot be renamed.",
++      };
++   }
++   if (typeof label !== "string" || !label.trim()) {
++      return { ok: false, message: "A status name is required." };
++   }
++   const clean = label.trim().replace(/\s+/g, " ");
++   if (clean.length < 2 || clean.length > 60) {
++      return {
++         ok: false,
++         message: "Status name must be between 2 and 60 characters.",
++      };
++   }
++   const generated = statusKeyFromLabel(clean);
++   if (generated && generated !== target.key && resolveStatusDef(generated, defs)) {
++      return {
++         ok: false,
++         message: `That name belongs to another status (${generated}).`,
++      };
++   }
++   const clash = defs.find(
++      (d) =>
++         d.key !== target.key &&
++         d.label.trim().toLowerCase() === clean.toLowerCase(),
++   );
++   if (clash) {
++      return {
++         ok: false,
++         message: `A status named "${clash.label}" already exists.`,
++      };
++   }
++   return { ok: true, key: target.key, label: clean };
++}
++
++/**
++ * Plan a full reorder: `keys` must name every def exactly
++ * once. Returns the defs with sortOrder rewritten to the
++ * list position, or null when the list is not an exact
++ * permutation of the registry keys.
++ */
++export function planStatusReorder(
++   defs: readonly OrderStatusDef[],
++   keys: unknown,
++): OrderStatusDef[] | null {
++   if (!Array.isArray(keys)) return null;
++   const wanted = keys.map((k) => normalizeKey(k));
++   if (wanted.some((k) => !k)) return null;
++   if (new Set(wanted).size !== wanted.length) return null;
++   if (wanted.length !== defs.length) return null;
++   const byKey = new Map(defs.map((d) => [d.key, d]));
++   if (wanted.some((k) => !byKey.has(k))) return null;
++   return wanted.map((k, i) => ({ ...byKey.get(k)!, sortOrder: i }));
++}
+diff --git a/src/lib/orderStatusServer.ts b/src/lib/orderStatusServer.ts
+new file mode 100644
+index 0000000..10b270e
+--- /dev/null
++++ b/src/lib/orderStatusServer.ts
+@@ -0,0 +1,50 @@
++import { prisma } from "@src/lib/prisma";
++import {
++   mergeStatusDefs,
++   type OrderStatusDef,
++} from "@src/lib/orderStatusRegistry";
++
++/**
++ * Server-side loading of the EFFECTIVE order status registry
++ * (Custom Order Status). Reads OrderStatusDef and merges it
++ * over the built-in system definitions via mergeStatusDefs.
++ *
++ * Resilience contract: if the table does not exist yet (the
++ * Phase A db push has not been run on this database) or the
++ * read fails for any reason, the built-in system definitions
++ * are returned — order flows must never break because the
++ * registry table is absent. System statuses always work;
++ * custom statuses appear exactly when their rows do.
++ */
++export async function loadEffectiveStatusDefs(): Promise<OrderStatusDef[]> {
++   try {
++      const rows = await prisma.orderStatusDef.findMany({
++         orderBy: { sortOrder: "asc" },
++      });
++      return mergeStatusDefs(
++         rows.map((r) => ({
++            key: r.key,
++            label: r.label,
++            sortOrder: r.sortOrder,
++            isSystem: r.isSystem,
++            isActive: r.isActive,
++            color: r.color as OrderStatusDef["color"],
++         })),
++      );
++   } catch {
++      return mergeStatusDefs([]);
++   }
++}
++
++/**
++ * The permission candidates that gate status management —
++ * exactly the list the Settings PUT gate (and the
++ * canUpdateSettings capability) uses, per the approved
++ * decision that the settings permission controls management.
++ */
++export const STATUS_MANAGE_PERMISSIONS = [
++   "settings",
++   "setting",
++   "setting_update_setting",
++   "setting_update",
++] as const;
+diff --git a/src/lib/settingsContext.tsx b/src/lib/settingsContext.tsx
+index 567746f..a143dfa 100644
+--- a/src/lib/settingsContext.tsx
++++ b/src/lib/settingsContext.tsx
+@@ -1,6 +1,10 @@
+ "use client";
+ 
+ import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
++import {
++   getSystemStatusDefs,
++   type OrderStatusDef,
++} from "@src/lib/orderStatusRegistry";
+ 
+ export interface StoreSettings {
+    // RP-3 (U3): server-computed capability (GET /api/settings) —
+@@ -130,6 +134,15 @@ const defaultSettings: StoreSettings = {
+ 
+ interface SettingsContextType {
+    settings: StoreSettings;
++   // Custom Order Status: the effective status registry,
++   // carried SEPARATELY from `settings` on purpose — updating
++   // it must not re-populate the Settings form (the Layout
++   // effect re-baselines on any settings identity change, so a
++   // mid-edit refresh would clobber unsaved form edits).
++   // Populated from the settings GET payload; refreshed on
++   // demand after status-management operations.
++   orderStatusDefs: OrderStatusDef[];
++   refreshOrderStatusDefs: () => Promise<void>;
+    loading: boolean;
+    updateSettings: (newSettings: Partial<StoreSettings>) => Promise<boolean>;
+    // Server message from the most recent failed updateSettings call
+@@ -143,6 +156,8 @@ interface SettingsContextType {
+ 
+ const SettingsContext = createContext<SettingsContextType>({
+    settings: defaultSettings,
++   orderStatusDefs: getSystemStatusDefs(),
++   refreshOrderStatusDefs: async () => {},
+    loading: false,
+    updateSettings: async () => false,
+    getLastSaveError: () => null,
+@@ -153,13 +168,33 @@ const SettingsContext = createContext<SettingsContextType>({
+ 
+ export const SettingsProvider = ({ children }: { children: React.ReactNode }) => {
+    const [settings, setSettings] = useState<StoreSettings>(defaultSettings);
++   const [orderStatusDefs, setOrderStatusDefs] = useState<OrderStatusDef[]>(() =>
++      getSystemStatusDefs(),
++   );
+    const [loading, setLoading] = useState(true);
+ 
++   const refreshOrderStatusDefs = useCallback(async () => {
++      try {
++         const res = await fetch("/api/settings");
++         if (res.ok) {
++            const data = await res.json();
++            if (Array.isArray(data?.orderStatusDefs)) {
++               setOrderStatusDefs(data.orderStatusDefs);
++            }
++         }
++      } catch {
++         // keep the current defs — pickers fall back gracefully
++      }
++   }, []);
++
+    const refreshSettings = useCallback(async () => {
+       try {
+          const res = await fetch("/api/settings");
+          if (res.ok) {
+             const data = await res.json();
++            if (Array.isArray(data?.orderStatusDefs)) {
++               setOrderStatusDefs(data.orderStatusDefs);
++            }
+             setSettings({
+                ...defaultSettings,
+                ...data,
+@@ -250,6 +285,8 @@ export const SettingsProvider = ({ children }: { children: React.ReactNode }) =>
+       <SettingsContext.Provider
+          value={{
+             settings,
++            orderStatusDefs,
++            refreshOrderStatusDefs,
+             loading,
+             updateSettings,
+             getLastSaveError,
+diff --git a/tests/employee-ranking.test.ts b/tests/employee-ranking.test.ts
+new file mode 100644
+index 0000000..fff90e8
+--- /dev/null
++++ b/tests/employee-ranking.test.ts
+@@ -0,0 +1,49 @@
++import { describe, it, expect } from "vitest";
++import { accumulateEmployeeOrderStats } from "@src/lib/employeeRanking";
++
++// Reports → Employees ranking semantics (approved; regression
++// guard for Custom Order Status): a custom status counts as a
++// handled order ONLY — never a completed sale, never revenue,
++// never a cancellation. Completed/revenue remain limited to
++// COMPLETED and DELIVERED; cancelled to CANCELLED and FAILED.
++
++describe("accumulateEmployeeOrderStats", () => {
++   it("accumulates the classic system statuses exactly as before", () => {
++      const map = accumulateEmployeeOrderStats([
++         { employeeId: "e1", status: "COMPLETED", count: 3, totalSum: 900 },
++         { employeeId: "e1", status: "DELIVERED", count: 2, totalSum: 500 },
++         { employeeId: "e1", status: "CANCELLED", count: 1, totalSum: 100 },
++         { employeeId: "e1", status: "FAILED", count: 1, totalSum: 50 },
++         { employeeId: "e1", status: "PENDING", count: 5, totalSum: 2000 },
++      ]);
++      expect(map.get("e1")).toEqual({
++         ordersHandled: 12,
++         completedSales: 5,
++         cancelledCount: 2,
++         revenue: 1400,
++      });
++   });
++
++   it("a custom status counts as handled — and nothing else", () => {
++      const map = accumulateEmployeeOrderStats([
++         { employeeId: "e1", status: "QUALITY_CHECK", count: 4, totalSum: 4000 },
++         { employeeId: "e1", status: "COMPLETED", count: 1, totalSum: 300 },
++      ]);
++      expect(map.get("e1")).toEqual({
++         ordersHandled: 5,
++         completedSales: 1,
++         cancelledCount: 0,
++         revenue: 300,
++      });
++   });
++
++   it("skips groups without an employee and keeps employees separate", () => {
++      const map = accumulateEmployeeOrderStats([
++         { employeeId: null, status: "COMPLETED", count: 9, totalSum: 9 },
++         { employeeId: "e2", status: "DELIVERED", count: 1, totalSum: 10 },
++      ]);
++      expect(map.size).toBe(1);
++      expect(map.get("e2")?.ordersHandled).toBe(1);
++      expect(map.get("e1")).toBeUndefined();
++   });
++});
+diff --git a/tests/order-status-display-defs.test.ts b/tests/order-status-display-defs.test.ts
+new file mode 100644
+index 0000000..71c3860
+--- /dev/null
++++ b/tests/order-status-display-defs.test.ts
+@@ -0,0 +1,118 @@
++import { describe, it, expect } from "vitest";
++import { ORDER_STATUSES } from "@src/lib/orderStatus";
++import {
++   resolveOrderStatusOrder,
++   resolveOrderListDefaultStatuses,
++   resolveOrderCreateDefaultStatus,
++   statusOptionsFor,
++   statusLabelsFor,
++   sortStatusLabels,
++   validateOrderCreateDefaultsInConfig,
++} from "@src/lib/orderStatusDisplay";
++import {
++   mergeStatusDefs,
++   type OrderStatusDef,
++} from "@src/lib/orderStatusRegistry";
++
++// Custom Order Status: the display resolvers with a registry.
++// Without defs they are enum-only (covered by the original
++// order-status-display tests); with defs, custom statuses join
++// the universe with their registry labels, and INACTIVE
++// customs are excluded from assignment pickers (create/change)
++// but never from filters or displays.
++
++const CUSTOM_ACTIVE: OrderStatusDef = {
++   key: "QUALITY_CHECK",
++   label: "Quality Check",
++   sortOrder: 10,
++   isSystem: false,
++   isActive: true,
++   color: "info",
++};
++const CUSTOM_INACTIVE: OrderStatusDef = {
++   key: "ON_HOLD_REVIEW",
++   label: "On Hold Review",
++   sortOrder: 11,
++   isSystem: false,
++   isActive: false,
++   color: null,
++};
++const DEFS = mergeStatusDefs([CUSTOM_ACTIVE, CUSTOM_INACTIVE]);
++
++describe("resolveOrderStatusOrder with defs", () => {
++   it("appends customs after the systems in registry order", () => {
++      expect(resolveOrderStatusOrder(null, DEFS)).toEqual([
++         ...ORDER_STATUSES,
++         "QUALITY_CHECK",
++         "ON_HOLD_REVIEW",
++      ]);
++   });
++
++   it("honours a saved order that includes custom keys", () => {
++      const cfg = { orderStatusOrder: ["QUALITY_CHECK", "PENDING"] };
++      const order = resolveOrderStatusOrder(cfg, DEFS);
++      expect(order.slice(0, 2)).toEqual(["QUALITY_CHECK", "PENDING"]);
++      expect(order).toHaveLength(12);
++   });
++
++   it("still drops custom keys when no defs are supplied", () => {
++      const cfg = { orderStatusOrder: ["QUALITY_CHECK", "PENDING"] };
++      expect(resolveOrderStatusOrder(cfg)).toEqual([...ORDER_STATUSES]);
++   });
++});
++
++describe("statusOptionsFor with defs", () => {
++   it("create and change exclude the inactive custom but include the active one, with registry labels", () => {
++      for (const loc of ["create", "change"] as const) {
++         const values = statusOptionsFor(loc, null, DEFS).map((o) => o.value);
++         expect(values).toContain("QUALITY_CHECK");
++         expect(values).not.toContain("ON_HOLD_REVIEW");
++      }
++      const opt = statusOptionsFor("create", null, DEFS).find(
++         (o) => o.value === "QUALITY_CHECK",
++      );
++      expect(opt?.label).toBe("Quality Check");
++   });
++
++   it("filter keeps the inactive custom (orders in it stay findable)", () => {
++      const values = statusOptionsFor("filter", null, DEFS).map((o) => o.value);
++      expect(values).toContain("ON_HOLD_REVIEW");
++      expect(statusLabelsFor("filter", null, DEFS)).toContain("On Hold Review");
++   });
++});
++
++describe("sortStatusLabels with defs", () => {
++   it("ranks custom labels by the registry order", () => {
++      expect(
++         sortStatusLabels(["Quality Check", "Pending"], null, DEFS),
++      ).toEqual(["Pending", "Quality Check"]);
++   });
++});
++
++describe("list defaults and create defaults with defs", () => {
++   it("resolveOrderListDefaultStatuses accepts a custom key only with defs", () => {
++      const cfg = { orderListDefaultStatuses: ["QUALITY_CHECK"] };
++      expect(resolveOrderListDefaultStatuses(cfg, DEFS)).toEqual([
++         "QUALITY_CHECK",
++      ]);
++      expect(resolveOrderListDefaultStatuses(cfg)).toEqual([]);
++   });
++
++   it("the settings validator accepts a registered custom default only with defs", () => {
++      const cfg = { orderCreateDefaultStatus: "QUALITY_CHECK" };
++      expect(validateOrderCreateDefaultsInConfig(cfg, DEFS)).toEqual({
++         ok: true,
++      });
++      expect(validateOrderCreateDefaultsInConfig(cfg).ok).toBe(false);
++   });
++
++   it("an inactive custom create-default falls back to PENDING", () => {
++      const cfg = { orderCreateDefaultStatus: "ON_HOLD_REVIEW" };
++      expect(resolveOrderCreateDefaultStatus(cfg, DEFS)).toBe("PENDING");
++   });
++
++   it("an active custom create-default is honoured", () => {
++      const cfg = { orderCreateDefaultStatus: "QUALITY_CHECK" };
++      expect(resolveOrderCreateDefaultStatus(cfg, DEFS)).toBe("QUALITY_CHECK");
++   });
++});
+diff --git a/tests/order-status-registry.test.ts b/tests/order-status-registry.test.ts
+index e3b5140..08c591e 100644
+--- a/tests/order-status-registry.test.ts
++++ b/tests/order-status-registry.test.ts
+@@ -15,6 +15,13 @@ import {
+    statusKeyFromLabel,
+    planSystemStatusRegistration,
+    isOrderStatusFkError,
++   mergeStatusDefs,
++   resolveStatusInput,
++   validateStatusAssignment,
++   isStatusTransitionAllowedWithDefs,
++   validateNewStatusLabel,
++   validateStatusRename,
++   planStatusReorder,
+    type OrderStatusDef,
+ } from "@src/lib/orderStatusRegistry";
+ 
+@@ -243,3 +250,187 @@ describe("registration script lockstep", () => {
+       }
+    });
+ });
++
++// ── Full implementation: effective defs, write validation,
++// transitions, and management rules ─────────────────────────
++
++const CUSTOM_ACTIVE: OrderStatusDef = {
++   key: "QUALITY_CHECK",
++   label: "Quality Check",
++   sortOrder: 10,
++   isSystem: false,
++   isActive: true,
++   color: "info",
++};
++const CUSTOM_INACTIVE: OrderStatusDef = {
++   key: "ON_HOLD_REVIEW",
++   label: "On Hold Review",
++   sortOrder: 11,
++   isSystem: false,
++   isActive: false,
++   color: null,
++};
++const DEFS: OrderStatusDef[] = mergeStatusDefs([CUSTOM_ACTIVE, CUSTOM_INACTIVE]);
++
++describe("mergeStatusDefs", () => {
++   it("empty input yields exactly the 10 system defs in canonical order", () => {
++      const merged = mergeStatusDefs([]);
++      expect(merged.map((d) => d.key)).toEqual([...ORDER_STATUSES]);
++      expect(merged.every((d) => d.isSystem && d.isActive)).toBe(true);
++   });
++
++   it("appends custom defs after the systems, ordered by sortOrder", () => {
++      expect(DEFS.map((d) => d.key)).toEqual([
++         ...ORDER_STATUSES,
++         "QUALITY_CHECK",
++         "ON_HOLD_REVIEW",
++      ]);
++   });
++
++   it("a database row wins for label/color but a system key stays protected", () => {
++      const merged = mergeStatusDefs([
++         { ...CUSTOM_ACTIVE, key: "PENDING", label: "Awaiting", color: "error", isSystem: false },
++      ]);
++      const pending = merged.find((d) => d.key === "PENDING")!;
++      expect(pending.label).toBe("Awaiting");
++      expect(pending.color).toBe("error");
++      expect(pending.isSystem).toBe(true);
++   });
++});
++
++describe("resolveStatusInput", () => {
++   it("resolves system statuses in every accepted form", () => {
++      expect(resolveStatusInput("PENDING", DEFS)).toBe("PENDING");
++      expect(resolveStatusInput("Out for Delivery", DEFS)).toBe("OUT_FOR_DELIVERY");
++      expect(resolveStatusInput("out_for_delivery", DEFS)).toBe("OUT_FOR_DELIVERY");
++   });
++
++   it("resolves custom statuses by key and by label, case-insensitively", () => {
++      expect(resolveStatusInput("QUALITY_CHECK", DEFS)).toBe("QUALITY_CHECK");
++      expect(resolveStatusInput("quality check", DEFS)).toBe("QUALITY_CHECK");
++      expect(resolveStatusInput("Quality Check", DEFS)).toBe("QUALITY_CHECK");
++   });
++
++   it("returns null for unknown or non-string input", () => {
++      expect(resolveStatusInput("NOPE", DEFS)).toBeNull();
++      expect(resolveStatusInput(42, DEFS)).toBeNull();
++      expect(resolveStatusInput("", DEFS)).toBeNull();
++   });
++});
++
++describe("validateStatusAssignment", () => {
++   it("allows system statuses and active customs for new orders", () => {
++      expect(validateStatusAssignment(null, "PENDING", DEFS)).toEqual({ ok: true, key: "PENDING" });
++      expect(validateStatusAssignment(null, "Quality Check", DEFS)).toEqual({ ok: true, key: "QUALITY_CHECK" });
++   });
++
++   it("rejects an inactive custom for a new assignment", () => {
++      const verdict = validateStatusAssignment(null, "ON_HOLD_REVIEW", DEFS);
++      expect(verdict.ok).toBe(false);
++      const move = validateStatusAssignment("PENDING", "ON_HOLD_REVIEW", DEFS);
++      expect(move.ok).toBe(false);
++   });
++
++   it("always allows re-saving an order with its current (inactive) status", () => {
++      expect(validateStatusAssignment("ON_HOLD_REVIEW", "ON_HOLD_REVIEW", DEFS)).toEqual({
++         ok: true,
++         key: "ON_HOLD_REVIEW",
++      });
++   });
++
++   it("rejects unknown statuses", () => {
++      expect(validateStatusAssignment(null, "BOGUS", DEFS).ok).toBe(false);
++   });
++});
++
++describe("isStatusTransitionAllowedWithDefs", () => {
++   it("keeps the system rules unchanged", () => {
++      expect(isStatusTransitionAllowedWithDefs("CANCELLED", "PENDING", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("COMPLETED", "PENDING", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("DELIVERED", "PENDING", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("DELIVERED", "COMPLETED", DEFS)).toBe(true);
++      expect(isStatusTransitionAllowedWithDefs("PENDING", "CANCELLED", DEFS)).toBe(true);
++   });
++
++   it("allows active system statuses to move to an active custom", () => {
++      expect(isStatusTransitionAllowedWithDefs("PENDING", "QUALITY_CHECK", DEFS)).toBe(true);
++      expect(isStatusTransitionAllowedWithDefs("HOLD", "QUALITY_CHECK", DEFS)).toBe(true);
++   });
++
++   it("keeps terminal and delivered locks for custom targets", () => {
++      expect(isStatusTransitionAllowedWithDefs("CANCELLED", "QUALITY_CHECK", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("FAILED", "QUALITY_CHECK", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("COMPLETED", "QUALITY_CHECK", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("DELIVERED", "QUALITY_CHECK", DEFS)).toBe(false);
++   });
++
++   it("allows a custom status to move to system statuses and other customs", () => {
++      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "DELIVERED", DEFS)).toBe(true);
++      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "CANCELLED", DEFS)).toBe(true);
++      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "QUALITY_CHECK", DEFS)).toBe(true);
++      // Leaving an inactive custom is always possible.
++      expect(isStatusTransitionAllowedWithDefs("ON_HOLD_REVIEW", "PENDING", DEFS)).toBe(true);
++   });
++
++   it("never allows an inactive custom or unknown key as a target", () => {
++      expect(isStatusTransitionAllowedWithDefs("PENDING", "ON_HOLD_REVIEW", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("QUALITY_CHECK", "ON_HOLD_REVIEW", DEFS)).toBe(false);
++      expect(isStatusTransitionAllowedWithDefs("PENDING", "BOGUS", DEFS)).toBe(false);
++   });
++});
++
++describe("validateNewStatusLabel", () => {
++   it("accepts a fresh label and generates its key once", () => {
++      expect(validateNewStatusLabel("Ready for Pickup", DEFS)).toEqual({
++         ok: true,
++         key: "READY_FOR_PICKUP",
++         label: "Ready for Pickup",
++      });
++   });
++
++   it("rejects reserved system names, duplicates, and unusable labels", () => {
++      expect(validateNewStatusLabel("Pending", DEFS).ok).toBe(false);
++      expect(validateNewStatusLabel("quality check", DEFS).ok).toBe(false);
++      expect(validateNewStatusLabel("Quality Check", DEFS).ok).toBe(false);
++      expect(validateNewStatusLabel("x", DEFS).ok).toBe(false);
++      expect(validateNewStatusLabel("!!!", DEFS).ok).toBe(false);
++      expect(validateNewStatusLabel("", DEFS).ok).toBe(false);
++   });
++});
++
++describe("validateStatusRename", () => {
++   it("renames a custom status, keeping its key", () => {
++      expect(validateStatusRename("QUALITY_CHECK", "Quality Review", DEFS)).toEqual({
++         ok: true,
++         key: "QUALITY_CHECK",
++         label: "Quality Review",
++      });
++   });
++
++   it("protects system statuses and unknown keys", () => {
++      expect(validateStatusRename("PENDING", "Awaiting", DEFS).ok).toBe(false);
++      expect(validateStatusRename("NOPE", "Whatever", DEFS).ok).toBe(false);
++   });
++
++   it("rejects a rename that collides with another status", () => {
++      expect(validateStatusRename("QUALITY_CHECK", "Delivered", DEFS).ok).toBe(false);
++      expect(validateStatusRename("QUALITY_CHECK", "On Hold Review", DEFS).ok).toBe(false);
++   });
++});
++
++describe("planStatusReorder", () => {
++   it("rewrites sortOrder from an exact permutation", () => {
++      const keys = DEFS.map((d) => d.key).reverse();
++      const planned = planStatusReorder(DEFS, keys)!;
++      expect(planned.map((d) => d.key)).toEqual(keys);
++      expect(planned.map((d) => d.sortOrder)).toEqual(keys.map((_, i) => i));
++   });
++
++   it("rejects missing, duplicate, or extra keys", () => {
++      const keys = DEFS.map((d) => d.key);
++      expect(planStatusReorder(DEFS, keys.slice(1))).toBeNull();
++      expect(planStatusReorder(DEFS, [...keys.slice(1), keys[1]])).toBeNull();
++      expect(planStatusReorder(DEFS, [...keys, "EXTRA"])).toBeNull();
++      expect(planStatusReorder(DEFS, "PENDING")).toBeNull();
++   });
++});

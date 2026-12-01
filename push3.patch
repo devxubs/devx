@@ -1,0 +1,225 @@
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 2ced91c..e6012c5 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -380,6 +380,7 @@ model Order {
+   orderId            String      @unique // Human-readable e.g. ORD_1
+   invoiceNo          String      @unique // INV-6012
+   status             String      @default("PENDING")
++  statusDef          OrderStatusDef @relation(fields: [status], references: [key], onDelete: Restrict, onUpdate: Restrict)
+   orderNote          String?
+   orderSource        String?
+   paymentMethod      String?
+@@ -486,6 +487,7 @@ model OrderStatusDef {
+   isSystem  Boolean  @default(false)
+   isActive  Boolean  @default(true)
+   color     String?
++  orders    Order[]
+   createdAt DateTime @default(now())
+   updatedAt DateTime @updatedAt
+ }
+diff --git a/src/app/api/orders/[id]/route.ts b/src/app/api/orders/[id]/route.ts
+index 7618934..acfe68c 100644
+--- a/src/app/api/orders/[id]/route.ts
++++ b/src/app/api/orders/[id]/route.ts
+@@ -25,6 +25,7 @@ import {
+    orderTxIdMethodErrorWithConfig,
+ } from "@src/lib/payments";
+ import { paymentMethodSelectionError } from "@src/lib/paymentMethods";
++import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
+ import {
+    normalizeOrderStatus,
+    isOrderStatusTransitionAllowed,
+@@ -1637,6 +1638,18 @@ export async function PUT(
+             { status: 409 },
+          );
+       }
++      if (isOrderStatusFkError(err)) {
++         // Push 3: the status FK rejected the write — the
++         // status was deleted/unregistered after validation.
++         // A client error, not a server fault.
++         return NextResponse.json(
++            {
++               error: "Unknown order status",
++               message: "The order status is not registered.",
++            },
++            { status: 400 },
++         );
++      }
+       // ORD-06 fix: do not leak raw internal error messages to clients.
+       return NextResponse.json(
+          { error: "Failed to update order" },
+diff --git a/src/app/api/orders/bulk/route.ts b/src/app/api/orders/bulk/route.ts
+index 41aa6fe..ed267a2 100644
+--- a/src/app/api/orders/bulk/route.ts
++++ b/src/app/api/orders/bulk/route.ts
+@@ -21,6 +21,7 @@ import {
+    isOrderStatusTransitionAllowed,
+    ORDER_STATUSES,
+ } from "@src/lib/orderStatus";
++import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
+ import { resolveSubmittedCourierStatus } from "@src/lib/courierSubmission";
+ 
+ // Bulk order actions (Phase 3B, roadmap 3.5).
+@@ -510,11 +511,12 @@ export async function POST(request: NextRequest) {
+                id: orderId,
+                orderId: label,
+                ok: false,
+-               error:
+-                  err instanceof InsufficientStockError ||
+-                  err instanceof InvalidVariantError
+-                     ? err.message
+-                     : "Update failed",
++               error: isOrderStatusFkError(err)
++                  ? "Order status is not registered"
++                  : err instanceof InsufficientStockError ||
++                      err instanceof InvalidVariantError
++                    ? err.message
++                    : "Update failed",
+             });
+          }
+       }
+diff --git a/src/app/api/orders/route.ts b/src/app/api/orders/route.ts
+index f590eaf..ff9f525 100644
+--- a/src/app/api/orders/route.ts
++++ b/src/app/api/orders/route.ts
+@@ -32,6 +32,7 @@ import {
+    VALID_ORDER_WHERE,
+    type OrderStatusValue,
+ } from "@src/lib/orderStatus";
++import { isOrderStatusFkError } from "@src/lib/orderStatusRegistry";
+ import {
+    findOrderWithTxId,
+    duplicateTxIdMessage,
+@@ -1113,6 +1114,18 @@ export async function POST(request: NextRequest) {
+             { status: 409 },
+          );
+       }
++      if (isOrderStatusFkError(err)) {
++         // Push 3: the status FK rejected the write — the
++         // status was deleted/unregistered after validation.
++         // A client error, not a server fault.
++         return NextResponse.json(
++            {
++               error: "Unknown order status",
++               message: "The order status is not registered.",
++            },
++            { status: 400 },
++         );
++      }
+       return NextResponse.json(
+          { error: "Failed to create order" },
+          { status: 500 },
+diff --git a/src/lib/orderStatusRegistry.ts b/src/lib/orderStatusRegistry.ts
+index 69ae0bb..94233f9 100644
+--- a/src/lib/orderStatusRegistry.ts
++++ b/src/lib/orderStatusRegistry.ts
+@@ -177,6 +177,38 @@ export function statusKeyFromLabel(label: unknown): string {
+       .replace(/^_+|_+$/g, "");
+ }
+ 
++/**
++ * True when `err` is the database rejecting a write because
++ * Order.status points at a status key that is not registered
++ * in OrderStatusDef — i.e. Prisma's P2003 foreign-key error
++ * on the Order_status_fkey constraint (Push 3). This happens
++ * when a status is deleted/unregistered between the API's
++ * validation and the write. Callers map it to a client error
++ * (400 on assignment; the future status-management delete
++ * endpoint maps its own raced P2003 to 409 with a fresh usage
++ * count) instead of an unhandled 500.
++ *
++ * Deliberately duck-typed (no @prisma/client import) so this
++ * module stays client-safe, and deliberately narrow: P2003
++ * alone is not enough — orders carry many foreign keys
++ * (customer, employee, items…), so the constraint/field must
++ * actually mention "status" (constraint name
++ * "Order_status_fkey", field `status`).
++ */
++export function isOrderStatusFkError(err: unknown): boolean {
++   if (!err || typeof err !== "object") return false;
++   const e = err as {
++      code?: unknown;
++      meta?: { field_name?: unknown };
++      message?: unknown;
++   };
++   if (e.code !== "P2003") return false;
++   const haystack = [e.meta?.field_name, e.message]
++      .filter((v): v is string => typeof v === "string")
++      .join(" ");
++   return /status/i.test(haystack);
++}
++
+ /**
+  * The registration decision, as a pure function so it is
+  * testable without a database: given the keys already present
+diff --git a/tests/order-status-registry.test.ts b/tests/order-status-registry.test.ts
+index c832372..e3b5140 100644
+--- a/tests/order-status-registry.test.ts
++++ b/tests/order-status-registry.test.ts
+@@ -14,6 +14,7 @@ import {
+    statusColorFor,
+    statusKeyFromLabel,
+    planSystemStatusRegistration,
++   isOrderStatusFkError,
+    type OrderStatusDef,
+ } from "@src/lib/orderStatusRegistry";
+ 
+@@ -170,6 +171,57 @@ describe("idempotent registration planning (no database)", () => {
+    });
+ });
+ 
++describe("isOrderStatusFkError (Push 3 FK failure detection)", () => {
++   it("matches a P2003 naming the status constraint", () => {
++      expect(
++         isOrderStatusFkError({
++            code: "P2003",
++            meta: { field_name: "Order_status_fkey" },
++         }),
++      ).toBe(true);
++      expect(
++         isOrderStatusFkError({
++            code: "P2003",
++            message:
++               "Foreign key constraint violated on the fields: (`status`)",
++         }),
++      ).toBe(true);
++      const err = new Error(
++         "Invalid invocation: Foreign key constraint violated on the fields: (`status`)",
++      ) as Error & { code?: string };
++      err.code = "P2003";
++      expect(isOrderStatusFkError(err)).toBe(true);
++   });
++
++   it("does NOT match P2003 from other foreign keys on an order", () => {
++      expect(
++         isOrderStatusFkError({
++            code: "P2003",
++            meta: { field_name: "Order_customerId_fkey" },
++            message:
++               "Foreign key constraint violated on the fields: (`customerId`)",
++         }),
++      ).toBe(false);
++      expect(
++         isOrderStatusFkError({
++            code: "P2003",
++            message:
++               "Foreign key constraint violated on the fields: (`productId`)",
++         }),
++      ).toBe(false);
++   });
++
++   it("does NOT match other errors, even ones mentioning status", () => {
++      expect(isOrderStatusFkError({ code: "P2002", message: "status" })).toBe(
++         false,
++      );
++      expect(isOrderStatusFkError(new Error("status exploded"))).toBe(false);
++      expect(isOrderStatusFkError(null)).toBe(false);
++      expect(isOrderStatusFkError("P2003")).toBe(false);
++      expect(isOrderStatusFkError({})).toBe(false);
++   });
++});
++
+ describe("registration script lockstep", () => {
+    const require = createRequire(import.meta.url);
+    const script = require("../prisma/register-order-statuses.js") as {
