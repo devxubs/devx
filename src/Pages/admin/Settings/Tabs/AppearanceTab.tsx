@@ -54,7 +54,7 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
    const p = dark
       ? { bg: "#141A21", paper: "#1C252E", line: "rgba(255,255,255,0.10)", text: "#F4F6F8", sub: "#919EAB" }
       : { bg: "#F4F6F8", paper: "#FFFFFF", line: "#DFE3E8", text: "#1C252E", sub: "#919EAB" };
-   const bar = (w: string, c: string, h = 5) => (
+   const bar = (w: string, c: string, h = 6) => (
       <Box sx={{ width: w, height: h, borderRadius: 1, bgcolor: c }} />
    );
    return (
@@ -66,46 +66,46 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
             borderColor: p.line,
             bgcolor: p.bg,
             overflow: "hidden",
-            height: 216,
+            height: 276,
             display: "flex",
             flexDirection: "column",
          }}
       >
          {/* window chrome / top bar */}
-         <Box sx={{ bgcolor: p.paper, borderBottom: `1px solid ${p.line}`, px: 1.5, py: 1.25, display: "flex", alignItems: "center", gap: 1.25 }}>
+         <Box sx={{ bgcolor: p.paper, borderBottom: `1px solid ${p.line}`, px: 1.75, py: 1.75, display: "flex", alignItems: "center", gap: 1.5 }}>
             <Stack direction="row" spacing={0.75}>
                {["#FF5630", "#FFA800", "#00A76F"].map((c) => (
-                  <Box key={c} sx={{ width: 9, height: 9, borderRadius: "50%", bgcolor: c }} />
+                  <Box key={c} sx={{ width: 11, height: 11, borderRadius: "50%", bgcolor: c }} />
                ))}
             </Stack>
-            <Box sx={{ flex: 1, height: 14, borderRadius: 1, border: `1px solid ${p.line}`, maxWidth: 140 }} />
-            <Box sx={{ width: 20, height: 20, borderRadius: "50%", bgcolor: accent }} />
+            <Box sx={{ flex: 1, height: 18, borderRadius: 1, border: `1px solid ${p.line}`, maxWidth: 170 }} />
+            <Box sx={{ width: 24, height: 24, borderRadius: "50%", bgcolor: accent }} />
          </Box>
          <Box sx={{ flex: 1, display: "flex", minHeight: 0 }}>
             {/* sidebar */}
-            <Box sx={{ width: "27%", bgcolor: p.paper, borderRight: `1px solid ${p.line}`, p: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}>
-               <Box sx={{ display: "flex", alignItems: "center", gap: 1, bgcolor: accent, borderRadius: 1, px: 1, py: 1 }}>
-                  <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: "#FFFFFF" }} />
-                  {bar("55%", "rgba(255,255,255,0.85)", 5)}
+            <Box sx={{ width: "27%", bgcolor: p.paper, borderRight: `1px solid ${p.line}`, p: 2, display: "flex", flexDirection: "column", gap: 1.75 }}>
+               <Box sx={{ display: "flex", alignItems: "center", gap: 1, bgcolor: accent, borderRadius: 1, px: 1.25, py: 1.25 }}>
+                  <Box sx={{ width: 12, height: 12, borderRadius: "50%", bgcolor: "#FFFFFF" }} />
+                  {bar("55%", "rgba(255,255,255,0.85)", 6)}
                </Box>
                {bar("80%", p.sub)}
                {bar("65%", p.sub)}
                {bar("72%", p.sub)}
             </Box>
             {/* main */}
-            <Box sx={{ flex: 1, p: 1.75, display: "flex", flexDirection: "column", gap: 1.5 }}>
-               <Stack direction="row" spacing={1.25}>
+            <Box sx={{ flex: 1, p: 2.25, display: "flex", flexDirection: "column", gap: 2 }}>
+               <Stack direction="row" spacing={1.5}>
                   {[0, 1, 2].map((i) => (
-                     <Box key={i} sx={{ flex: 1, bgcolor: p.paper, border: `1px solid ${p.line}`, borderRadius: 1, p: 1.25, display: "flex", flexDirection: "column", gap: 1 }}>
-                        {bar("60%", p.sub, 5)}
-                        {bar("85%", p.text, 7)}
+                     <Box key={i} sx={{ flex: 1, bgcolor: p.paper, border: `1px solid ${p.line}`, borderRadius: 1, p: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}>
+                        {bar("60%", p.sub, 6)}
+                        {bar("85%", p.text, 9)}
                      </Box>
                   ))}
                </Stack>
-               {bar("92%", p.sub, 5)}
-               {bar("78%", p.sub, 5)}
-               <Box sx={{ mt: "auto", alignSelf: "flex-start", bgcolor: accent, color: "#FFF", borderRadius: 1, px: 1.5, py: 1 }}>
-                  <Typography sx={{ fontSize: 10.5, fontWeight: 700, lineHeight: 1, color: "#FFF" }}>New Sale</Typography>
+               {bar("92%", p.sub, 6)}
+               {bar("78%", p.sub, 6)}
+               <Box sx={{ mt: "auto", alignSelf: "flex-start", bgcolor: accent, color: "#FFF", borderRadius: 1, px: 2, py: 1.25 }}>
+                  <Typography sx={{ fontSize: 11.5, fontWeight: 700, lineHeight: 1, color: "#FFF" }}>New Sale</Typography>
                </Box>
             </Box>
          </Box>
@@ -191,14 +191,16 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
             onClick={() => writeAppearance({ theme: mode })}
             sx={{
                height: "100%",
+               display: "flex",
+               flexDirection: "column",
                borderRadius: 2,
                cursor: "pointer",
                borderColor: active ? "primary.main" : "divider",
                transition: "border-color 200ms ease",
             }}
          >
-            <CardContent sx={{ px: 2.5, py: 3, "&:last-child": { pb: 3 } }}>
-               <Stack direction="row" alignItems="center" spacing={1.25} mb={2.5}>
+            <CardContent sx={{ px: 2.5, py: 3.25, flex: 1, "&:last-child": { pb: 3.25 } }}>
+               <Stack direction="row" alignItems="center" spacing={1.25} mb={3}>
                   <Box
                      sx={{
                         width: 38,
