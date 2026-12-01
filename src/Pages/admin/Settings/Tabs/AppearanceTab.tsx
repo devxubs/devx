@@ -29,7 +29,6 @@ import {
    FONT_OPTIONS,
    customColorTextWarning,
    isHexColor,
-   resolveFontStack,
 } from "@src/lib/appearance";
 
 interface AppearanceTabProps {
@@ -67,46 +66,46 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
             borderColor: p.line,
             bgcolor: p.bg,
             overflow: "hidden",
-            height: 132,
+            height: 168,
             display: "flex",
             flexDirection: "column",
          }}
       >
          {/* window chrome / top bar */}
-         <Box sx={{ bgcolor: p.paper, borderBottom: `1px solid ${p.line}`, px: 1.25, py: 0.75, display: "flex", alignItems: "center", gap: 1 }}>
-            <Stack direction="row" spacing={0.5}>
+         <Box sx={{ bgcolor: p.paper, borderBottom: `1px solid ${p.line}`, px: 1.5, py: 1, display: "flex", alignItems: "center", gap: 1.25 }}>
+            <Stack direction="row" spacing={0.75}>
                {["#FF5630", "#FFA800", "#00A76F"].map((c) => (
-                  <Box key={c} sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: c }} />
+                  <Box key={c} sx={{ width: 9, height: 9, borderRadius: "50%", bgcolor: c }} />
                ))}
             </Stack>
-            <Box sx={{ flex: 1, height: 12, borderRadius: 1, border: `1px solid ${p.line}`, maxWidth: 110 }} />
-            <Box sx={{ width: 16, height: 16, borderRadius: "50%", bgcolor: accent }} />
+            <Box sx={{ flex: 1, height: 14, borderRadius: 1, border: `1px solid ${p.line}`, maxWidth: 140 }} />
+            <Box sx={{ width: 20, height: 20, borderRadius: "50%", bgcolor: accent }} />
          </Box>
          <Box sx={{ flex: 1, display: "flex", minHeight: 0 }}>
             {/* sidebar */}
-            <Box sx={{ width: "27%", bgcolor: p.paper, borderRight: `1px solid ${p.line}`, p: 1, display: "flex", flexDirection: "column", gap: 0.75 }}>
-               <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, bgcolor: accent, borderRadius: 1, px: 0.75, py: 0.5 }}>
-                  <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "#FFFFFF" }} />
-                  {bar("55%", "rgba(255,255,255,0.85)", 4)}
+            <Box sx={{ width: "27%", bgcolor: p.paper, borderRight: `1px solid ${p.line}`, p: 1.25, display: "flex", flexDirection: "column", gap: 1 }}>
+               <Box sx={{ display: "flex", alignItems: "center", gap: 1, bgcolor: accent, borderRadius: 1, px: 1, py: 0.75 }}>
+                  <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: "#FFFFFF" }} />
+                  {bar("55%", "rgba(255,255,255,0.85)", 5)}
                </Box>
                {bar("80%", p.sub)}
                {bar("65%", p.sub)}
                {bar("72%", p.sub)}
             </Box>
             {/* main */}
-            <Box sx={{ flex: 1, p: 1.25, display: "flex", flexDirection: "column", gap: 1 }}>
-               <Stack direction="row" spacing={1}>
+            <Box sx={{ flex: 1, p: 1.5, display: "flex", flexDirection: "column", gap: 1.25 }}>
+               <Stack direction="row" spacing={1.25}>
                   {[0, 1, 2].map((i) => (
-                     <Box key={i} sx={{ flex: 1, bgcolor: p.paper, border: `1px solid ${p.line}`, borderRadius: 1, p: 0.75, display: "flex", flexDirection: "column", gap: 0.5 }}>
-                        {bar("60%", p.sub, 4)}
-                        {bar("85%", p.text, 6)}
+                     <Box key={i} sx={{ flex: 1, bgcolor: p.paper, border: `1px solid ${p.line}`, borderRadius: 1, p: 1, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                        {bar("60%", p.sub, 5)}
+                        {bar("85%", p.text, 7)}
                      </Box>
                   ))}
                </Stack>
-               {bar("92%", p.sub, 4)}
-               {bar("78%", p.sub, 4)}
-               <Box sx={{ mt: "auto", alignSelf: "flex-start", bgcolor: accent, color: "#FFF", borderRadius: 1, px: 1.25, py: 0.5 }}>
-                  <Typography sx={{ fontSize: 8.5, fontWeight: 700, lineHeight: 1, color: "#FFF" }}>New Sale</Typography>
+               {bar("92%", p.sub, 5)}
+               {bar("78%", p.sub, 5)}
+               <Box sx={{ mt: "auto", alignSelf: "flex-start", bgcolor: accent, color: "#FFF", borderRadius: 1, px: 1.5, py: 0.75 }}>
+                  <Typography sx={{ fontSize: 10.5, fontWeight: 700, lineHeight: 1, color: "#FFF" }}>New Sale</Typography>
                </Box>
             </Box>
          </Box>
@@ -130,8 +129,8 @@ function ThemePreviewMock({ dark, accent }: { dark: boolean; accent: string }) {
 // as "Active · System" on the resolved card — there is no
 // System card here; the drawer still offers it), a Color
 // Presets tile grid with a Custom Color row, a Font
-// autocomplete, Layout option cards for the store's
-// layoutFull key, and the live preview. Sections GitHub has
+// autocomplete, and Layout option cards for the store's
+// layoutFull key. Sections GitHub has
 // that DevX does not (contrast modes, emoji skin tone, tab
 // size, markdown editor font) were NOT fabricated — this app
 // has no such engines, and dead switches are worse than none.
@@ -198,12 +197,12 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                transition: "border-color 200ms ease",
             }}
          >
-            <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-               <Stack direction="row" alignItems="center" spacing={1} mb={1.5}>
+            <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
+               <Stack direction="row" alignItems="center" spacing={1.25} mb={2}>
                   <Box
                      sx={{
-                        width: 30,
-                        height: 30,
+                        width: 38,
+                        height: 38,
                         borderRadius: 1,
                         bgcolor: "action.selected",
                         display: "flex",
@@ -212,9 +211,9 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                         color: "text.secondary",
                      }}
                   >
-                     <Icon icon={mode === "dark" ? "solar:moon-bold-duotone" : "solar:sun-bold-duotone"} size="small" />
+                     <Icon icon={mode === "dark" ? "solar:moon-bold-duotone" : "solar:sun-bold-duotone"} size="medium" />
                   </Box>
-                  <Typography variant="subtitle2" fontWeight={700}>
+                  <Typography variant="subtitle1" fontWeight={700}>
                      {mode === "dark" ? "Dark Theme" : "Light Theme"}
                   </Typography>
                   <Box sx={{ flex: 1 }} />
@@ -223,7 +222,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   )}
                </Stack>
                <ThemePreviewMock dark={mode === "dark"} accent={activeAccent} />
-               <Typography variant="caption" color="text.secondary" display="block" textAlign="center" mt={1}>
+               <Typography variant="caption" color="text.secondary" display="block" textAlign="center" mt={1.25}>
                   {mode === "dark" ? "Dark Preview" : "Light Preview"}
                </Typography>
             </CardContent>
@@ -235,13 +234,15 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
    // rounded tile holding a two-tone palette chip (solid main
    // colour + lighter shade with two lines) and the name.
    // Selected = 1px accent border + subtle accent-tinted bg.
-   // A preset cell matching the reference panel: a 64×56 hit
-   // area (radius 12) centring a 20×18 palette glyph — a 7px
+   // A preset cell matching the reference panel: an 84×72 hit
+   // area (radius 12) centring a 28×24 palette glyph — a 10px
    // solid strip of the main colour beside a darker shade
    // carrying two tiny lines in the main colour. The selected
    // cell gets the reference treatment: a subtle accent-tinted
    // background with a 1px accent border. No text labels (the
-   // name lives in the aria-label).
+   // name lives in the aria-label). Sizes were scaled up from
+   // the original 64×56 / 20×18 in the 2026-12-01 refinement
+   // for easier seeing and clicking; composition unchanged.
    const presetTile = (
       key: string,
       name: string,
@@ -254,8 +255,8 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
          aria-label={`${name} color preset`}
          onClick={onPick}
          sx={{
-            width: 64,
-            height: 56,
+            width: 84,
+            height: 72,
             borderRadius: 1.5,
             border: "1px solid",
             borderColor: selected ? alpha(activeAccent, 0.55) : "transparent",
@@ -270,14 +271,14 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
             aria-hidden
             sx={{
                display: "flex",
-               width: 20,
-               height: 18,
+               width: 28,
+               height: 24,
                borderRadius: 0.5,
                overflow: "hidden",
                flexShrink: 0,
             }}
          >
-            <Box sx={{ width: 7, bgcolor: main }} />
+            <Box sx={{ width: 10, bgcolor: main }} />
             <Box
                sx={{
                   flex: 1,
@@ -285,12 +286,12 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "center",
-                  gap: "3px",
-                  pl: "4px",
+                  gap: "4px",
+                  pl: "5px",
                }}
             >
-               <Box sx={{ width: 5, height: 2, borderRadius: 1, bgcolor: main }} />
-               <Box sx={{ width: 5, height: 2, borderRadius: 1, bgcolor: main }} />
+               <Box sx={{ width: 7, height: 3, borderRadius: 1, bgcolor: main }} />
+               <Box sx={{ width: 7, height: 3, borderRadius: 1, bgcolor: main }} />
             </Box>
          </Box>
       </ButtonBase>
@@ -320,23 +321,23 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
             aria-label={boxed ? "Boxed layout" : "Full Width layout"}
             onClick={() => writeAppearance({ layoutFull: !boxed })}
             sx={{
-               width: 144,
-               height: 92,
+               width: 184,
+               height: 116,
                borderRadius: 1.5,
                border: "1px solid",
                borderColor: selected ? "primary.main" : "divider",
-               px: "6px",
-               py: "7px",
+               px: "8px",
+               py: "9px",
                display: "flex",
                alignItems: "stretch",
                transition: "border-color 200ms ease",
             }}
          >
             <Box aria-hidden sx={{ display: "flex", width: "100%", height: "100%" }}>
-               <Box sx={{ width: 22, flexShrink: 0, pt: "2px", pl: "2px" }}>
-                  <Box sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: dot }} />
-                  <Box sx={{ width: 16, height: 4, borderRadius: 1, bgcolor: line, mt: "5px" }} />
-                  <Box sx={{ width: 11, height: 4, borderRadius: 1, bgcolor: line, mt: "4px", opacity: 0.7 }} />
+               <Box sx={{ width: 28, flexShrink: 0, pt: "3px", pl: "3px" }}>
+                  <Box sx={{ width: 13, height: 13, borderRadius: "50%", bgcolor: dot }} />
+                  <Box sx={{ width: 20, height: 5, borderRadius: 1, bgcolor: line, mt: "6px" }} />
+                  <Box sx={{ width: 14, height: 5, borderRadius: 1, bgcolor: line, mt: "5px", opacity: 0.7 }} />
                </Box>
                <Box sx={{ flex: 1, display: "flex", justifyContent: boxed ? "center" : "stretch" }}>
                   <Box sx={{ width: boxed ? "78%" : "100%", borderRadius: 1, bgcolor: block }} />
@@ -360,7 +361,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
             <Typography variant="body2" color="text.secondary" mt={0.25} mb={1.5}>
                Personal to this device — the same preferences as the header appearance drawer. Changes apply immediately, everywhere.
             </Typography>
-            <Grid container spacing={1.5}>
+            <Grid container spacing={2}>
                <Grid size={{ xs: 12, md: 6 }}>{themeCard("light")}</Grid>
                <Grid size={{ xs: 12, md: 6 }}>{themeCard("dark")}</Grid>
             </Grid>
@@ -387,7 +388,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   border: "1px solid",
                   borderColor: "divider",
                   borderRadius: 2.5,
-                  p: 3,
+                  p: 3.5,
                }}
             >
                <Typography variant="subtitle1" fontWeight={600} mb={2.5}>
@@ -396,9 +397,9 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                <Box
                   sx={{
                      display: "grid",
-                     gridTemplateColumns: "repeat(3, 64px)",
-                     columnGap: "19px",
-                     rowGap: "16px",
+                     gridTemplateColumns: "repeat(3, 84px)",
+                     columnGap: "24px",
+                     rowGap: "20px",
                   }}
                >
                   {COLOR_PRESETS.map((preset) =>
@@ -452,11 +453,6 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                >
                   Apply Custom Colour
                </Button>
-               {isCustomColor && (
-                  <Typography variant="body2" color="text.secondary">
-                     Active: {colorValue}
-                  </Typography>
-               )}
             </Stack>
             {textWarning && (
                <Typography variant="caption" color="warning.main" display="block" mt={0.75}>
@@ -472,8 +468,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
 
          {/* Font — shared CustomAutocomplete (the three cards
              were replaced in the refinement pass). The selected
-             font's note and a live preview line keep the
-             information the cards carried. */}
+             font's note keeps the guidance the cards carried. */}
          <Box>
             <Typography variant="subtitle1" fontWeight={700} mb={1}>
                Font
@@ -490,13 +485,7 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                   }}
                />
             </Box>
-            <Typography
-               variant="body2"
-               sx={{ fontFamily: resolveFontStack(fontKey), mt: 1.25 }}
-            >
-               Point of Sale — পয়েন্ট অফ সেল 123
-            </Typography>
-            <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
+            <Typography variant="caption" color="text.secondary" display="block" mt={1}>
                {(FONT_OPTIONS.find((f) => f.key === fontKey) || FONT_OPTIONS[0]).note}
             </Typography>
          </Box>
@@ -513,36 +502,16 @@ export default function AppearanceTab(_props: AppearanceTabProps) {
                border: "1px solid",
                borderColor: "divider",
                borderRadius: 2.5,
-               p: "18px",
+               p: "22px",
             }}
          >
             <Typography variant="subtitle1" fontWeight={600} mb={2.5}>
                Layout
             </Typography>
-            <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
+            <Stack direction="row" spacing={4} flexWrap="wrap" useFlexGap>
                {layoutCard(false)}
                {layoutCard(true)}
             </Stack>
-         </Box>
-
-         {/* Live preview — the whole app has already re-themed;
-             this card makes the current state explicit. */}
-         <Box>
-            <Typography variant="subtitle1" fontWeight={700} mb={1}>
-               Preview
-            </Typography>
-            <Card variant="outlined" sx={{ borderRadius: 2 }}>
-               <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                  <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" gap={1}>
-                     <Button variant="contained" size="small">Primary Action</Button>
-                     <Button variant="outlined" size="small">Secondary</Button>
-                     <Chip label="Accent chip" color="primary" size="small" />
-                     <Typography variant="body2">
-                        Body text — ইনভয়েস মোট ৳1,250.00
-                     </Typography>
-                  </Stack>
-               </CardContent>
-            </Card>
          </Box>
       </Stack>
    );

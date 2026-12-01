@@ -51,13 +51,14 @@ export interface FontOption {
 
 /**
  * Curated fonts — only what is actually available:
- * - Inter is bundled with the app (next/font/local), so it
- *   always loads, offline included.
+ * - Inter, Public Sans, Plus Jakarta Sans, Manrope and Hind
+ *   Siliguri are all bundled with the app (next/font/local,
+ *   see src/app/layout.tsx), so each one always loads,
+ *   offline included.
  * - The system stack needs no loading at all.
- * - The Bengali-first stack names the Bengali faces the invoice
- *   renderer already uses; they resolve from the DEVICE's fonts
- *   when installed and fall back to Inter when not — the UI
- *   says exactly that instead of claiming the fonts are bundled.
+ * - The Bengali-first stack leads with the bundled Hind
+ *   Siliguri, so Bengali renders identically on every device
+ *   instead of depending on device fonts.
  * No webfont is fetched from a CDN: a POS must work offline.
  */
 export const FONT_OPTIONS: FontOption[] = [
@@ -66,6 +67,24 @@ export const FONT_OPTIONS: FontOption[] = [
       name: "Inter (Default)",
       stack: "var(--font-inter), 'Public Sans', sans-serif",
       note: "Bundled with the app — always available.",
+   },
+   {
+      key: "public-sans",
+      name: "Public Sans",
+      stack: "var(--font-public-sans), var(--font-inter), sans-serif",
+      note: "Bundled with the app — the DevX design font, neutral and highly legible.",
+   },
+   {
+      key: "plus-jakarta",
+      name: "Plus Jakarta Sans",
+      stack: "var(--font-jakarta), var(--font-inter), sans-serif",
+      note: "Bundled with the app — modern, slightly rounded letterforms.",
+   },
+   {
+      key: "manrope",
+      name: "Manrope",
+      stack: "var(--font-manrope), var(--font-inter), sans-serif",
+      note: "Bundled with the app — clean geometric sans, strong at small sizes.",
    },
    {
       key: "system",
@@ -78,8 +97,8 @@ export const FONT_OPTIONS: FontOption[] = [
       key: "bengali",
       name: "Bengali First",
       stack:
-         "'Hind Siliguri', 'Noto Sans Bengali', var(--font-inter), 'Public Sans', sans-serif",
-      note: "Uses your device's Bengali font when available; Inter otherwise.",
+         "var(--font-hind-siliguri), 'Noto Sans Bengali', var(--font-inter), 'Public Sans', sans-serif",
+      note: "Bundled Hind Siliguri — Bengali renders the same on every device.",
    },
 ];
 
