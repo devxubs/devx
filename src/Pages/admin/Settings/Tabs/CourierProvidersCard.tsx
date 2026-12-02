@@ -53,16 +53,18 @@ export default function CourierProvidersCard() {
    }, []);
 
    return (
-      <Box sx={{ pt: 1 }}>
-         <Typography variant="h6" fontWeight={600}>
-            Courier Providers
-         </Typography>
-         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Courier API credentials are configured on the server through
-            environment variables — they are never entered or shown here.
-            Live booking activates only after credentials are set and the
-            provider integration is verified.
-         </Typography>
+      <Stack spacing={2}>
+         <Box>
+            <Typography variant="subtitle1" fontWeight={700}>
+               Courier Providers
+            </Typography>
+            <Typography variant="body2" color="text.secondary" mt={0.25}>
+               Courier API credentials are configured on the server through
+               environment variables — they are never entered or shown here.
+               Live booking activates only after credentials are set and the
+               provider integration is verified.
+            </Typography>
+         </Box>
 
          {failed ? (
             <Typography variant="body2" color="error.main">
@@ -74,7 +76,7 @@ export default function CourierProvidersCard() {
             <Grid container spacing={2}>
                {providers.map((p) => (
                   <Grid key={p.provider} size={{ xs: 12, md: 6 }}>
-                     <Card variant="outlined" sx={{ borderRadius: 1.5, height: "100%" }}>
+                     <Card variant="outlined" sx={{ borderRadius: 1, height: "100%" }}>
                         <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
                            <Stack spacing={1}>
                               <Stack
@@ -93,6 +95,7 @@ export default function CourierProvidersCard() {
                                     color={p.configured ? "success" : "default"}
                                     variant={p.configured ? "filled" : "outlined"}
                                     label={p.configured ? "Configured" : "Not configured"}
+                                    sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
                                  />
                               </Stack>
                               {p.configured ? (
@@ -116,6 +119,6 @@ export default function CourierProvidersCard() {
                ))}
             </Grid>
          )}
-      </Box>
+      </Stack>
    );
 }
