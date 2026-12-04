@@ -8,16 +8,16 @@
  * reason).
  *
  * Event rows cover the notification producers that ACTUALLY
- * exist in this codebase — nothing else is offered:
- * - "Inventory": low-stock alerts from the stock engine
- *   (generation itself is gated separately by the
- *   enableLowStockAlert setting; these prefs only govern the
- *   toast + sound presentation when one arrives).
- * - "Chat": new chat message notifications.
- * - "default": any other category (e.g. notifications created
- *   through the notifications API) — labelled "Other".
- * There are no order/payment/courier notification producers
- * today, so no rows pretend otherwise.
+ * exist in this codebase — nothing else is offered as live:
+ * the stock engine (low stock / out of stock), chat messages,
+ * order creation and order status transitions, and the
+ * create endpoints for customers, purchases, expenses and
+ * products, plus the manual notifications API as the system
+ * bucket. The full 32-event registry (with per-event
+ * availability and reasons) lives further down this file.
+ * (Originally the rows were only "Inventory" / "Chat" /
+ * "default"; stored prefs under those legacy keys migrate
+ * onto the registry events — see LEGACY_CATEGORY_ALIASES.)
  *
  * Sounds are synthesized with the Web Audio API — the repo has
  * no audio assets (public/audio holds videos), and a POS must
@@ -45,6 +45,10 @@ export interface NotificationEventPref {
    toast: boolean;
    sound: boolean;
    soundId: string;
+   /** Per-event browser (desktop) channel opt-in. Delivery
+    * additionally requires globals.browserEnabled AND the
+    * browser's own permission grant. */
+   browser: boolean;
 }
 
 export type ToastPosition =
@@ -70,6 +74,10 @@ export interface NotificationGlobals {
     * recorded and remain in the notification centre (the same
     * presentation-only principle as the per-event toast prefs). */
    enabled: boolean;
+   /** Global toast gate, applied on top of the master switch and
+    * the per-event toast prefs (Global Preferences upgrade,
+    * 2026-12-05). */
+   toastEnabled: boolean;
    /** Global sound gate, applied on top of per-event sound prefs. */
    soundEnabled: boolean;
    /** Browser (desktop) notifications via the Notification API.
@@ -96,6 +104,7 @@ export interface NotificationPrefs {
 
 export const DEFAULT_GLOBALS: NotificationGlobals = {
    enabled: true,
+   toastEnabled: true,
    soundEnabled: true,
    browserEnabled: false,
    quietHours: { enabled: false, start: "22:00", end: "07:00" },
@@ -215,34 +224,112 @@ export const BROWSER_PERMISSION_META: Record<
    },
 };
 
-export const NOTIFICATION_EVENT_ROWS: {
+// ── Event registry (Global Preferences upgrade, 2026-12-05) ──
+//
+// Every notification event the settings UI offers, grouped for
+// display. `available` is TRUE only when a real producer exists
+// in the codebase today; unavailable events render disabled in
+// Settings with their reason, and no code path generates them.
+// Producers write the event KEY as the notification's category
+// (legacy producers still write "Inventory" / "Chat" / "System"
+// — see LEGACY_CATEGORY_ALIASES). Delivery resolution lives in
+// eventPrefForCategory below.
+
+export interface NotificationEventDef {
    key: string;
    label: string;
    desc: string;
-}[] = [
-   {
-      key: "Inventory",
-      label: "Low Stock Alerts",
-      desc: "Stock engine alerts when a product crosses its low-stock threshold",
-   },
-   {
-      key: "Chat",
-      label: "Chat Messages",
-      desc: "New message in a team chat conversation",
-   },
-   {
-      key: "default",
-      label: "Other Notifications",
-      desc: "Any other notification category, including ones added later",
-   },
+   group: string;
+   available: boolean;
+   unavailableReason?: string;
+   defaultSoundId: string;
+}
+
+export const NOTIFICATION_EVENT_GROUPS = [
+   "Sales & Orders",
+   "Inventory & Products",
+   "Finance & Balance",
+   "Purchases & Suppliers",
+   "Customers & Employees",
+   "Chat & Communication",
+   "System",
+] as const;
+
+export const NOTIFICATION_EVENTS: NotificationEventDef[] = [
+   // Sales & Orders — producers: POST /api/orders and the order
+   // status transitions in PUT /api/orders/[id].
+   { key: "order.created", label: "New Order", desc: "Notify when a new sales order is created.", group: "Sales & Orders", available: true, defaultSoundId: "chime" },
+   { key: "order.confirmed", label: "Order Confirmed", desc: "Notify when an order moves to Confirmed.", group: "Sales & Orders", available: true, defaultSoundId: "chime" },
+   { key: "order.processing", label: "Order Processing", desc: "Notify when an order moves to Processing.", group: "Sales & Orders", available: true, defaultSoundId: "ding" },
+   { key: "order.shipped", label: "Order Shipped", desc: "Notify when an order moves to Shipped.", group: "Sales & Orders", available: true, defaultSoundId: "ding" },
+   { key: "order.delivered", label: "Order Delivered", desc: "Notify when an order is delivered.", group: "Sales & Orders", available: true, defaultSoundId: "success" },
+   { key: "order.cancelled", label: "Order Cancelled", desc: "Notify when an order is cancelled.", group: "Sales & Orders", available: true, defaultSoundId: "alert" },
+   { key: "order.payment_received", label: "Order Payment Received", desc: "Notify when a payment is recorded against an order.", group: "Sales & Orders", available: false, unavailableReason: "Payments are recorded inside the order create/update flows — there is no separate, deduplicated payment event to attach to.", defaultSoundId: "ding" },
+   { key: "order.payment_failed", label: "Order Payment Failed", desc: "Notify when an order payment fails.", group: "Sales & Orders", available: false, unavailableReason: "DevX POS records cash and mobile-wallet payments manually — there is no payment gateway that can fail.", defaultSoundId: "alert" },
+   // Inventory & Products — producers: the stock engine
+   // (src/lib/stock.ts) and POST /api/products.
+   { key: "inventory.low_stock", label: "Low Stock Warning", desc: "Notify when product stock drops below its configured threshold.", group: "Inventory & Products", available: true, defaultSoundId: "alert" },
+   { key: "inventory.out_of_stock", label: "Out of Stock", desc: "Notify when a product's stock reaches zero.", group: "Inventory & Products", available: true, defaultSoundId: "alarm" },
+   { key: "inventory.restocked", label: "Stock Restocked", desc: "Notify when a product is restocked.", group: "Inventory & Products", available: false, unavailableReason: "Stock increases arrive through purchases, adjustments, returns and un-cancellations — there is no single restock event.", defaultSoundId: "success" },
+   { key: "product.added", label: "Product Added", desc: "Notify when a new product is created.", group: "Inventory & Products", available: true, defaultSoundId: "pop" },
+   { key: "product.updated", label: "Product Updated", desc: "Notify when a product is edited.", group: "Inventory & Products", available: false, unavailableReason: "Would fire on every minor edit — there is no meaningful-change detection to keep it useful.", defaultSoundId: "pop" },
+   // Finance & Balance — producer: POST /api/expenses. No cash
+   // or bank balance thresholds exist anywhere in the project.
+   { key: "finance.low_cash_balance", label: "Low Cash Balance", desc: "Notify when the cash balance falls below a threshold.", group: "Finance & Balance", available: false, unavailableReason: "No cash-balance threshold exists in DevX POS — there is nothing to monitor against.", defaultSoundId: "alarm" },
+   { key: "finance.low_bank_balance", label: "Low Bank Balance", desc: "Notify when a bank balance falls below a threshold.", group: "Finance & Balance", available: false, unavailableReason: "DevX POS does not track bank balances or thresholds.", defaultSoundId: "alarm" },
+   { key: "finance.expense_created", label: "Expense Created", desc: "Notify when a new expense is recorded.", group: "Finance & Balance", available: true, defaultSoundId: "beep" },
+   { key: "finance.payment_received", label: "Payment Received", desc: "Notify when a payment is received.", group: "Finance & Balance", available: false, unavailableReason: "No standalone payment-recording event exists outside the order flows.", defaultSoundId: "ding" },
+   { key: "finance.payment_due", label: "Payment Due", desc: "Notify when a payment becomes due.", group: "Finance & Balance", available: false, unavailableReason: "There is no due-date reminder scheduler in the project.", defaultSoundId: "alert" },
+   { key: "finance.payment_overdue", label: "Payment Overdue", desc: "Notify when a payment passes its due date.", group: "Finance & Balance", available: false, unavailableReason: "There is no due-date reminder scheduler in the project.", defaultSoundId: "urgent" },
+   // Purchases & Suppliers — producer: POST /api/purchases.
+   { key: "purchase.created", label: "New Purchase", desc: "Notify when a new purchase is created.", group: "Purchases & Suppliers", available: true, defaultSoundId: "chime" },
+   { key: "purchase.updated", label: "Purchase Updated", desc: "Notify when a purchase is edited.", group: "Purchases & Suppliers", available: false, unavailableReason: "Would fire on every minor edit — no meaningful-change detection exists.", defaultSoundId: "pop" },
+   { key: "purchase.completed", label: "Purchase Completed", desc: "Notify when a purchase is completed.", group: "Purchases & Suppliers", available: false, unavailableReason: "Completion is recorded through stock receiving — no single verified completion transition exists to attach to.", defaultSoundId: "success" },
+   { key: "supplier.payment_due", label: "Supplier Payment Due", desc: "Notify when a supplier payment becomes due.", group: "Purchases & Suppliers", available: false, unavailableReason: "There is no due-date reminder scheduler in the project.", defaultSoundId: "alert" },
+   { key: "supplier.payment_completed", label: "Supplier Payment Completed", desc: "Notify when a supplier payment is completed.", group: "Purchases & Suppliers", available: false, unavailableReason: "No verified supplier-payment completion hook exists.", defaultSoundId: "success" },
+   // Customers & Employees — producer: POST /api/customers.
+   // There is no employee create endpoint (staff accounts are
+   // managed under Users by an administrator).
+   { key: "customer.created", label: "New Customer", desc: "Notify when a new customer is added.", group: "Customers & Employees", available: true, defaultSoundId: "pop" },
+   { key: "customer.updated", label: "Customer Updated", desc: "Notify when a customer record is edited.", group: "Customers & Employees", available: false, unavailableReason: "Would fire on every minor edit — no meaningful-change detection exists.", defaultSoundId: "pop" },
+   { key: "employee.created", label: "New Employee", desc: "Notify when a new employee is added.", group: "Customers & Employees", available: false, unavailableReason: "There is no employee creation flow — staff accounts are created under Users.", defaultSoundId: "pop" },
+   { key: "employee.status_changed", label: "Employee Status Changed", desc: "Notify when an employee's status changes.", group: "Customers & Employees", available: false, unavailableReason: "There is no employee status flow to attach to.", defaultSoundId: "alert" },
+   // Chat & Communication — producer: POST /api/chat/messages.
+   { key: "chat.new_message", label: "New Chat Message", desc: "Notify when a new message arrives in a team conversation.", group: "Chat & Communication", available: true, defaultSoundId: "pop" },
+   { key: "chat.mention", label: "New Mention", desc: "Notify when someone mentions you in chat.", group: "Chat & Communication", available: false, unavailableReason: "The chat system has no mentions feature.", defaultSoundId: "ding" },
+   // System — producer: the notifications API (manual/admin
+   // creation) and the fallback bucket for any other category.
+   { key: "system.alerts", label: "System Alerts", desc: "General system notifications, including ones created through the notifications API.", group: "System", available: true, defaultSoundId: "chime" },
+   { key: "system.warnings", label: "Important System Warnings", desc: "Notify for important system warnings.", group: "System", available: false, unavailableReason: "Warnings are a severity on other events, not a separate event source.", defaultSoundId: "urgent" },
 ];
 
-export const KNOWN_EVENT_KEYS = NOTIFICATION_EVENT_ROWS.map((r) => r.key);
+export const NOTIFICATION_EVENT_KEYS = NOTIFICATION_EVENTS.map((e) => e.key);
+
+/** Category strings written by producers that predate the event
+ * registry, mapped to their registry event. */
+export const LEGACY_CATEGORY_ALIASES: Record<string, string> = {
+   Inventory: "inventory.low_stock",
+   Chat: "chat.new_message",
+   System: "system.alerts",
+   default: "system.alerts",
+};
+
+/** The registry definition for a stored category string, if any. */
+export function eventDefForCategory(
+   category: unknown,
+): NotificationEventDef | null {
+   if (typeof category !== "string") return null;
+   const key = LEGACY_CATEGORY_ALIASES[category] ?? category;
+   return NOTIFICATION_EVENTS.find((e) => e.key === key) ?? null;
+}
+
+export const KNOWN_EVENT_KEYS = NOTIFICATION_EVENT_KEYS;
 
 export const DEFAULT_EVENT_PREF: NotificationEventPref = {
    toast: true,
    sound: false,
    soundId: "chime",
+   browser: false,
 };
 
 export const DEFAULT_TOAST_CONFIG: ToastConfig = {
@@ -279,6 +366,10 @@ export const NOTIFICATION_SOUNDS: { id: string; name: string }[] = [
    { id: "ding", name: "Ding" },
    { id: "beep", name: "Beep" },
    { id: "pop", name: "Pop" },
+   { id: "success", name: "Success" },
+   { id: "alert", name: "Alert" },
+   { id: "alarm", name: "Alarm" },
+   { id: "urgent", name: "Urgent" },
 ];
 
 const SOUND_IDS = new Set(NOTIFICATION_SOUNDS.map((s) => s.id));
@@ -348,6 +439,28 @@ export function playNotificationSound(soundId: string): void {
          case "pop":
             tone(ctx, 420, t, 0.1, "sine", 0.18, 940);
             break;
+         case "success":
+            tone(ctx, 523.25, t, 0.12, "sine");
+            tone(ctx, 659.25, t + 0.1, 0.12, "sine");
+            tone(ctx, 783.99, t + 0.2, 0.16, "sine");
+            tone(ctx, 1046.5, t + 0.3, 0.34, "sine");
+            break;
+         case "alert":
+            tone(ctx, 987.77, t, 0.14, "triangle", 0.16);
+            tone(ctx, 987.77, t + 0.22, 0.2, "triangle", 0.16);
+            break;
+         case "alarm":
+            tone(ctx, 659.25, t, 0.16, "sawtooth", 0.06, 987.77);
+            tone(ctx, 987.77, t + 0.18, 0.16, "sawtooth", 0.06, 659.25);
+            tone(ctx, 659.25, t + 0.36, 0.16, "sawtooth", 0.06, 987.77);
+            tone(ctx, 987.77, t + 0.54, 0.22, "sawtooth", 0.06, 659.25);
+            break;
+         case "urgent":
+            tone(ctx, 1174.66, t, 0.09, "square", 0.07);
+            tone(ctx, 1174.66, t + 0.13, 0.09, "square", 0.07);
+            tone(ctx, 1174.66, t + 0.26, 0.09, "square", 0.07);
+            tone(ctx, 1174.66, t + 0.39, 0.16, "square", 0.07);
+            break;
       }
    } catch {
       // Audio is decorative — never break notification delivery.
@@ -364,7 +477,10 @@ function asConfigObject(customConfig: unknown): Record<string, unknown> {
       : {};
 }
 
-function resolveEventPref(raw: unknown): NotificationEventPref {
+function resolveEventPref(
+   raw: unknown,
+   defaultSoundId: string = DEFAULT_EVENT_PREF.soundId,
+): NotificationEventPref {
    const e =
       raw && typeof raw === "object" && !Array.isArray(raw)
          ? (raw as Record<string, unknown>)
@@ -374,7 +490,9 @@ function resolveEventPref(raw: unknown): NotificationEventPref {
       sound: typeof e.sound === "boolean" ? e.sound : DEFAULT_EVENT_PREF.sound,
       soundId: isKnownSoundId(e.soundId)
          ? (e.soundId as string)
-         : DEFAULT_EVENT_PREF.soundId,
+         : defaultSoundId,
+      browser:
+         typeof e.browser === "boolean" ? e.browser : DEFAULT_EVENT_PREF.browser,
    };
 }
 
@@ -425,6 +543,10 @@ function resolveGlobals(raw: unknown): NotificationGlobals {
    return {
       enabled:
          typeof g.enabled === "boolean" ? g.enabled : DEFAULT_GLOBALS.enabled,
+      toastEnabled:
+         typeof g.toastEnabled === "boolean"
+            ? g.toastEnabled
+            : DEFAULT_GLOBALS.toastEnabled,
       soundEnabled:
          typeof g.soundEnabled === "boolean"
             ? g.soundEnabled
@@ -471,8 +593,24 @@ export function resolveNotificationPrefs(
          ? (root.events as Record<string, unknown>)
          : {};
    const events: Record<string, NotificationEventPref> = {};
-   for (const key of KNOWN_EVENT_KEYS) {
-      events[key] = resolveEventPref(rawEvents[key]);
+   for (const def of NOTIFICATION_EVENTS) {
+      // Legacy migration: prefs stored under the pre-registry
+      // keys ("Inventory" / "Chat" / "default") carry onto their
+      // registry events when the new key was never saved.
+      let rawEvent = rawEvents[def.key];
+      if (rawEvent === undefined) {
+         // Several legacy keys can alias one event (both "System"
+         // and "default" mean system.alerts) — take the first
+         // alias that actually has a stored value.
+         for (const legacyKey of Object.keys(LEGACY_CATEGORY_ALIASES)) {
+            if (LEGACY_CATEGORY_ALIASES[legacyKey] !== def.key) continue;
+            if (rawEvents[legacyKey] !== undefined) {
+               rawEvent = rawEvents[legacyKey];
+               break;
+            }
+         }
+      }
+      events[def.key] = resolveEventPref(rawEvent, def.defaultSoundId);
    }
    // Preserve any additional stored categories (forward-compat).
    for (const [key, value] of Object.entries(rawEvents)) {
@@ -481,15 +619,20 @@ export function resolveNotificationPrefs(
    return { events, toast: resolveToastConfig(root.toast), globals: resolveGlobals(root.globals) };
 }
 
-/** The effective preference for one notification category. */
+/** The effective preference for one notification category.
+ * Accepts registry event keys ("order.created") and the legacy
+ * category strings ("Inventory", "Chat", "System"); anything
+ * unknown falls back to the System Alerts preference. */
 export function eventPrefForCategory(
    prefs: NotificationPrefs,
    category: unknown,
 ): NotificationEventPref {
-   if (typeof category === "string" && prefs.events[category]) {
-      return prefs.events[category];
+   if (typeof category === "string") {
+      if (prefs.events[category]) return prefs.events[category];
+      const alias = LEGACY_CATEGORY_ALIASES[category];
+      if (alias && prefs.events[alias]) return prefs.events[alias];
    }
-   return prefs.events.default ?? DEFAULT_EVENT_PREF;
+   return prefs.events["system.alerts"] ?? DEFAULT_EVENT_PREF;
 }
 
 /** MUI anchorOrigin for a toast position key. */
@@ -538,6 +681,9 @@ export function validateNotificationPrefsInConfig(
          if (e.soundId !== undefined && !isKnownSoundId(e.soundId)) {
             return { ok: false, message: `Notification preference for "${key}": unknown sound.` };
          }
+         if (e.browser !== undefined && typeof e.browser !== "boolean") {
+            return { ok: false, message: `Notification preference for "${key}": browser must be true or false.` };
+         }
       }
    }
    if (root.toast !== undefined && root.toast !== null) {
@@ -576,7 +722,7 @@ export function validateNotificationPrefsInConfig(
          return { ok: false, message: "notificationPrefs.globals must be an object." };
       }
       const g = root.globals as Record<string, unknown>;
-      for (const key of ["enabled", "soundEnabled", "browserEnabled"] as const) {
+      for (const key of ["enabled", "toastEnabled", "soundEnabled", "browserEnabled"] as const) {
          if (g[key] !== undefined && typeof g[key] !== "boolean") {
             return { ok: false, message: `notificationPrefs.globals.${key} must be true or false.` };
          }

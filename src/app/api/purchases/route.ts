@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
+import { createBroadcastNotification } from "@src/lib/notify";
 import { parsePagination } from "@src/lib/pagination";
 import { generateNextEntityId } from "@src/lib/idGenerator";
 import {
@@ -375,6 +376,15 @@ export async function POST(request: NextRequest) {
          });
 
          return newPurchase;
+      });
+
+      // Notification producer (purchase.created).
+      await createBroadcastNotification({
+         title: "New purchase created",
+         message: `Purchase ${purchase.customId || ""} was created.`,
+         category: "purchase.created",
+         type: "info",
+         link: "/admin/purchase",
       });
 
       return NextResponse.json(

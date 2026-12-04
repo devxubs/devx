@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
+import { createBroadcastNotification } from "@src/lib/notify";
 import { parsePagination } from "@src/lib/pagination";
 import {
    calculateOrderTotals,
@@ -1095,6 +1096,17 @@ export async function POST(request: NextRequest) {
          });
 
          return createdOrder;
+      });
+
+      // Notification producer (order.created): recorded after the
+      // transaction commits; a failed notification never fails
+      // the order (the helper swallows its own errors).
+      await createBroadcastNotification({
+         title: "New order received",
+         message: `Order ${order.orderId || order.customId} was created.`,
+         category: "order.created",
+         type: "info",
+         link: "/admin/order",
       });
 
       return NextResponse.json(

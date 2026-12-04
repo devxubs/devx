@@ -29,7 +29,8 @@ import {
    BROWSER_PERMISSION_META,
    BrowserPermissionState,
    deriveBrowserPermissionState,
-   NOTIFICATION_EVENT_ROWS,
+   NOTIFICATION_EVENTS,
+   NOTIFICATION_EVENT_GROUPS,
    NOTIFICATION_PREFS_KEY,
    NOTIFICATION_SOUNDS,
    NotificationPrefs,
@@ -394,13 +395,19 @@ export default function SystemTab({
          <Stack spacing={2}>
             <SectionHeader
                title="Global Preferences"
-               description="Delivery controls for every notification category. Notifications are always recorded in the notification centre, even when delivery is off."
+               description="Manage how notifications are delivered across your workspace. Notifications are always recorded in the notification centre, even when delivery is off."
             />
             <SwitchRow
                checked={globals.enabled}
                onChange={(checked) => setGlobals({ enabled: checked })}
                title="Enable All Notifications"
                description="Master switch for pop-up, sound and browser delivery across every category."
+            />
+            <SwitchRow
+               checked={globals.toastEnabled}
+               onChange={(checked) => setGlobals({ toastEnabled: checked })}
+               title="In-App Toast Notifications"
+               description="Show pop-up toasts for new notifications. Category toast choices still apply; the notification centre keeps every record either way."
             />
             <SwitchRow
                checked={globals.soundEnabled}
@@ -593,92 +600,135 @@ export default function SystemTab({
 
          <Divider />
 
-         {/* Cleanup Phase 3: per-event presentation preferences.
-             Rows exist only for producers that actually create
-             notifications (stock engine, chat, and a fallback for
-             any other category) — see lib/notificationPrefs. */}
+         {/* Global Preferences upgrade (2026-12-05): per-event
+             delivery preferences for the full event registry.
+             Events without a real producer render disabled with
+             their reason — their controls save nothing and no
+             code path generates them. Global preferences always
+             win over these per-event choices at delivery time. */}
          <Stack spacing={2}>
             <SectionHeader
-               title="Notification Preferences"
-               description="Choose how each event is presented when it arrives. Turning a toast off never deletes the notification — it still appears in the notification drawer."
+               title="Notification Categories"
+               description="Choose how each event is delivered when it happens. Browser switches apply only where the browser permission above is granted and the global Browser Notifications switch is on."
             />
-            <Stack spacing={1.5}>
-               {NOTIFICATION_EVENT_ROWS.map((row) => {
-                  const pref = notifPrefs.events[row.key];
-                  const soundOption =
-                     NOTIFICATION_SOUNDS.find((s) => s.id === pref.soundId) ||
-                     NOTIFICATION_SOUNDS[1];
-                  return (
-                     <Card key={row.key} variant="outlined" sx={{ borderRadius: 1 }}>
-                        <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                           <Grid container spacing={2} alignItems="center">
-                              <Grid size={{ xs: 12, md: 4 }}>
-                                 <Typography variant="subtitle2" fontWeight={600}>
-                                    {row.label}
-                                 </Typography>
-                                 <Typography variant="caption" color="text.secondary">
-                                    {row.desc}
-                                 </Typography>
-                              </Grid>
-                              <Grid size={{ xs: 6, md: 2 }}>
-                                 <FormControlLabel
-                                    control={
-                                       <CustomSwitch
-                                          checked={pref.toast}
-                                          onChange={(e) => setEventPref(row.key, { toast: e.target.checked })}
-                                       />
-                                    }
-                                    label={<Typography variant="body2">Toast</Typography>}
-                                 />
-                              </Grid>
-                              <Grid size={{ xs: 6, md: 2 }}>
-                                 <FormControlLabel
-                                    control={
-                                       <CustomSwitch
-                                          checked={pref.sound}
-                                          onChange={(e) => setEventPref(row.key, { sound: e.target.checked })}
-                                       />
-                                    }
-                                    label={<Typography variant="body2">Sound</Typography>}
-                                 />
-                              </Grid>
-                              <Grid size={{ xs: 10, md: 3 }}>
-                                 <CustomAutocomplete
-                                    arrow
-                                    size="small"
-                                    placeholder="Choose a sound"
-                                    options={NOTIFICATION_SOUNDS}
-                                    getOptionLabel={(o: any) => o?.name || ""}
-                                    isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
-                                    value={soundOption}
-                                    onChange={(next: any) => {
-                                       // CustomAutocomplete is value-first (Phase 1 lesson).
-                                       if (next) setEventPref(row.key, { soundId: next.id });
-                                    }}
-                                 />
-                              </Grid>
-                              <Grid size={{ xs: 2, md: 1 }}>
-                                 <Tooltip disableInteractive title="Preview sound">
-                                    <span>
-                                       <IconButton
+            {NOTIFICATION_EVENT_GROUPS.map((group) => (
+               <Stack key={group} spacing={1.5}>
+                  <Typography variant="subtitle2" fontWeight={700}>
+                     {group}
+                  </Typography>
+                  {NOTIFICATION_EVENTS.filter((e) => e.group === group).map((def) => {
+                     const pref = notifPrefs.events[def.key];
+                     const soundOption =
+                        NOTIFICATION_SOUNDS.find((s) => s.id === pref.soundId) ||
+                        NOTIFICATION_SOUNDS[1];
+                     const browserDisabled =
+                        !def.available || browserPermission !== "granted";
+                     return (
+                        <Card
+                           key={def.key}
+                           variant="outlined"
+                           sx={{ borderRadius: 1, opacity: def.available ? 1 : 0.72 }}
+                        >
+                           <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+                              <Stack spacing={1.25}>
+                                 <Stack
+                                    direction="row"
+                                    spacing={1}
+                                    alignItems="center"
+                                    justifyContent="space-between"
+                                 >
+                                    <Typography variant="subtitle2" fontWeight={600}>
+                                       {def.label}
+                                    </Typography>
+                                    {!def.available && (
+                                       <Chip
                                           size="small"
-                                          disabled={pref.soundId === "none"}
-                                          onClick={() => playNotificationSound(pref.soundId)}
-                                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                       >
-                                          <Icon icon="solar:play-bold" size="small" />
-                                       </IconButton>
-                                    </span>
-                                 </Tooltip>
-                              </Grid>
-                           </Grid>
-                        </CardContent>
-                     </Card>
-                  );
-               })}
-            </Stack>
+                                          variant="outlined"
+                                          label="Not available yet"
+                                          sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                                       />
+                                    )}
+                                 </Stack>
+                                 <Typography variant="caption" color="text.secondary">
+                                    {def.desc}
+                                    {!def.available && def.unavailableReason
+                                       ? ` ${def.unavailableReason}`
+                                       : ""}
+                                 </Typography>
+                                 <Stack
+                                    direction="row"
+                                    spacing={2}
+                                    alignItems="center"
+                                    flexWrap="wrap"
+                                    useFlexGap
+                                 >
+                                    <FormControlLabel
+                                       control={
+                                          <CustomSwitch
+                                             checked={pref.toast}
+                                             disabled={!def.available}
+                                             onChange={(e) => setEventPref(def.key, { toast: e.target.checked })}
+                                          />
+                                       }
+                                       label={<Typography variant="body2">Toast</Typography>}
+                                    />
+                                    <FormControlLabel
+                                       control={
+                                          <CustomSwitch
+                                             checked={pref.sound}
+                                             disabled={!def.available}
+                                             onChange={(e) => setEventPref(def.key, { sound: e.target.checked })}
+                                          />
+                                       }
+                                       label={<Typography variant="body2">Sound</Typography>}
+                                    />
+                                    <Box sx={{ width: 170 }}>
+                                       <CustomAutocomplete
+                                          arrow
+                                          size="small"
+                                          placeholder="Choose a sound"
+                                          disabled={!def.available}
+                                          options={NOTIFICATION_SOUNDS}
+                                          getOptionLabel={(o: any) => o?.name || ""}
+                                          isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
+                                          value={soundOption}
+                                          onChange={(next: any) => {
+                                             // CustomAutocomplete is value-first.
+                                             if (next) setEventPref(def.key, { soundId: next.id });
+                                          }}
+                                       />
+                                    </Box>
+                                    <Tooltip disableInteractive title="Preview sound">
+                                       <span>
+                                          <IconButton
+                                             size="small"
+                                             disabled={!def.available || pref.soundId === "none"}
+                                             onClick={() => playNotificationSound(pref.soundId)}
+                                             sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                          >
+                                             <Icon icon="solar:play-bold" size="small" />
+                                          </IconButton>
+                                       </span>
+                                    </Tooltip>
+                                    <FormControlLabel
+                                       control={
+                                          <CustomSwitch
+                                             checked={pref.browser}
+                                             disabled={browserDisabled}
+                                             onChange={(e) => setEventPref(def.key, { browser: e.target.checked })}
+                                          />
+                                       }
+                                       label={<Typography variant="body2">Browser</Typography>}
+                                    />
+                                 </Stack>
+                              </Stack>
+                           </CardContent>
+                        </Card>
+                     );
+                  })}
+               </Stack>
+            ))}
          </Stack>
-
          <Divider />
 
          {/* Cleanup Phase 3: toast display configuration — read

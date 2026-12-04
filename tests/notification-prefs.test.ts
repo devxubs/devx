@@ -15,9 +15,10 @@ describe("resolveNotificationPrefs", () => {
    it("returns the defaults for absent or malformed config", () => {
       const prefs = resolveNotificationPrefs(undefined);
       expect(prefs.toast).toEqual(DEFAULT_TOAST_CONFIG);
-      expect(prefs.events.Inventory).toEqual({ toast: true, sound: false, soundId: "chime" });
-      expect(prefs.events.Chat).toBeDefined();
-      expect(prefs.events.default).toBeDefined();
+      expect(prefs.events["inventory.low_stock"]).toEqual({ toast: true, sound: false, soundId: "alert", browser: false });
+      expect(prefs.events["chat.new_message"]).toBeDefined();
+      expect(prefs.events["system.alerts"]).toBeDefined();
+      expect(prefs.events["order.created"]).toBeDefined();
       expect(resolveNotificationPrefs({ notificationPrefs: "x" }).toast).toEqual(DEFAULT_TOAST_CONFIG);
    });
 
@@ -31,10 +32,11 @@ describe("resolveNotificationPrefs", () => {
             toast: { position: "top-left", durationMs: null, style: "filled", showClose: false },
          },
       });
-      expect(prefs.events.Inventory).toEqual({ toast: false, sound: true, soundId: "ding" });
-      // Unknown sound falls back; untouched fields keep defaults.
-      expect(prefs.events.Chat.soundId).toBe("chime");
-      expect(prefs.events.Chat.toast).toBe(true);
+      // Legacy keys migrate onto their registry events.
+      expect(prefs.events["inventory.low_stock"]).toEqual({ toast: false, sound: true, soundId: "ding", browser: false });
+      // Unknown sound falls back to the event's own default; untouched fields keep defaults.
+      expect(prefs.events["chat.new_message"].soundId).toBe("pop");
+      expect(prefs.events["chat.new_message"].toast).toBe(true);
       expect(prefs.toast.position).toBe("top-left");
       expect(prefs.toast.durationMs).toBeNull();
       expect(prefs.toast.style).toBe("filled");
@@ -206,5 +208,79 @@ describe("deriveBrowserPermissionState", () => {
          expect(BROWSER_PERMISSION_META[state].label.length).toBeGreaterThan(0);
          expect(BROWSER_PERMISSION_META[state].helper.length).toBeGreaterThan(0);
       }
+   });
+});
+
+describe("event registry (Global Preferences upgrade)", () => {
+   it("covers the 32 brief events across the 7 groups", async () => {
+      const { NOTIFICATION_EVENTS, NOTIFICATION_EVENT_GROUPS } = await import("../src/lib/notificationPrefs");
+      expect(NOTIFICATION_EVENTS.length).toBe(32);
+      for (const def of NOTIFICATION_EVENTS) {
+         expect(NOTIFICATION_EVENT_GROUPS).toContain(def.group);
+         expect(def.label.length).toBeGreaterThan(0);
+         if (!def.available) expect(def.unavailableReason?.length).toBeGreaterThan(0);
+      }
+   });
+
+   it("marks exactly the producer-backed events available", async () => {
+      const { NOTIFICATION_EVENTS } = await import("../src/lib/notificationPrefs");
+      const available = NOTIFICATION_EVENTS.filter((e) => e.available).map((e) => e.key).sort();
+      expect(available).toEqual([
+         "chat.new_message",
+         "customer.created",
+         "finance.expense_created",
+         "inventory.low_stock",
+         "inventory.out_of_stock",
+         "order.cancelled",
+         "order.confirmed",
+         "order.created",
+         "order.delivered",
+         "order.processing",
+         "order.shipped",
+         "product.added",
+         "purchase.created",
+         "system.alerts",
+      ]);
+   });
+
+   it("resolves per-event browser prefs and registry categories", () => {
+      const prefs = resolveNotificationPrefs({
+         notificationPrefs: {
+            events: { "order.created": { browser: true, soundId: "success" } },
+         },
+      });
+      expect(prefs.events["order.created"].browser).toBe(true);
+      expect(prefs.events["order.created"].soundId).toBe("success");
+      expect(eventPrefForCategory(prefs, "order.created").browser).toBe(true);
+      // Legacy categories resolve through their aliases.
+      expect(eventPrefForCategory(prefs, "Inventory")).toBe(prefs.events["inventory.low_stock"]);
+      expect(eventPrefForCategory(prefs, "Chat")).toBe(prefs.events["chat.new_message"]);
+      expect(eventPrefForCategory(prefs, "Whatever")).toBe(prefs.events["system.alerts"]);
+   });
+
+   it("validator rejects a non-boolean browser pref and accepts the new sounds", () => {
+      expect(
+         validateNotificationPrefsInConfig({
+            notificationPrefs: { events: { "order.created": { browser: "yes" } } },
+         }).ok,
+      ).toBe(false);
+      expect(
+         validateNotificationPrefsInConfig({
+            notificationPrefs: { events: { "inventory.low_stock": { soundId: "urgent", browser: true } } },
+         }),
+      ).toEqual({ ok: true });
+   });
+
+   it("globals include the toast gate, defaulting on", () => {
+      expect(resolveNotificationPrefs(undefined).globals.toastEnabled).toBe(true);
+      const prefs = resolveNotificationPrefs({
+         notificationPrefs: { globals: { toastEnabled: false } },
+      });
+      expect(prefs.globals.toastEnabled).toBe(false);
+      expect(
+         validateNotificationPrefsInConfig({
+            notificationPrefs: { globals: { toastEnabled: "no" } },
+         }).ok,
+      ).toBe(false);
    });
 });

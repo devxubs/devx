@@ -110,7 +110,13 @@ const Header = () => {
                const prefs = notifPrefsRef.current;
                const globals = prefs.globals;
                const quiet = isWithinQuietHours(globals.quietHours, new Date());
-               const toastable = globals.enabled
+               // Global Preferences upgrade (2026-12-05): the
+               // three channels resolve INDEPENDENTLY — each
+               // fresh notification is checked against its own
+               // event's toast / sound / browser preference, on
+               // top of the master switch and the per-channel
+               // global gates. Quiet hours mute sound + browser.
+               const toastable = globals.enabled && globals.toastEnabled
                   ? fresh.filter(
                        (n: any) => eventPrefForCategory(prefs, n.category).toast,
                     )
@@ -127,21 +133,29 @@ const Header = () => {
                         : "info",
                      more: toastable.length - 1,
                   });
-                  const newestPref = eventPrefForCategory(prefs, newest.category);
-                  if (newestPref.sound && globals.soundEnabled && !quiet) {
-                     playNotificationSound(newestPref.soundId);
+               }
+               if (globals.enabled) {
+                  const soundCandidate = fresh.find(
+                     (n: any) => eventPrefForCategory(prefs, n.category).sound,
+                  );
+                  if (soundCandidate && globals.soundEnabled && !quiet) {
+                     playNotificationSound(
+                        eventPrefForCategory(prefs, soundCandidate.category).soundId,
+                     );
                   }
+                  const browserCandidate = fresh.find(
+                     (n: any) => eventPrefForCategory(prefs, n.category).browser,
+                  );
                   if (
+                     browserCandidate &&
                      globals.browserEnabled &&
                      !quiet &&
                      typeof document !== "undefined" &&
                      document.hidden
                   ) {
                      fireBrowserNotification(
-                        newest.title || "New notification",
-                        toastable.length > 1
-                           ? `${newest.message || ""} (+${toastable.length - 1} more)`
-                           : newest.message || "",
+                        browserCandidate.title || "New notification",
+                        browserCandidate.message || "",
                      );
                   }
                }

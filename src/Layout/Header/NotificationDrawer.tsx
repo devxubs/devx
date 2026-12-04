@@ -16,6 +16,7 @@ import {
    CircularProgress,
 } from "@mui/material";
 import Scrollbar from "react-browser-scrollbar";
+import { eventDefForCategory } from "@src/lib/notificationPrefs";
 import CustomBox from "@src/components/CustomBox";
 import Icon from "@src/components/Icon";
 import { useRouter } from "next/navigation";
@@ -142,7 +143,18 @@ const NotificationDrawer = ({ open, onClose, onOpen, onUnreadChange }: Notificat
       if (category === "Inventory") return "solar:box-bold-duotone";
       if (category === "Order") return "solar:cart-large-minimalistic-bold-duotone";
       if (category === "Settlement") return "solar:card-recive-bold-duotone";
+      // Event-registry categories ("order.created", …) map by prefix.
+      if (category.startsWith("order.")) return "solar:cart-large-minimalistic-bold-duotone";
+      if (category.startsWith("inventory.") || category.startsWith("product.")) return "solar:box-bold-duotone";
+      if (category.startsWith("finance.") || category.startsWith("purchase.") || category.startsWith("supplier.")) return "solar:card-recive-bold-duotone";
       return "solar:bell-bing-bold-duotone";
+   };
+
+   // Registry event keys display as their group name; legacy
+   // category strings ("Inventory", "Chat", …) read fine as-is.
+   const getCategoryLabel = (category: string) => {
+      const def = eventDefForCategory(category);
+      return def ? def.group : category;
    };
 
    const getTypeColor = (type: string) => {
@@ -292,7 +304,7 @@ const NotificationDrawer = ({ open, onClose, onOpen, onUnreadChange }: Notificat
                                           {n.message}
                                        </Typography>
                                        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.8, display: "block" }}>
-                                          {new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} • {new Date(n.createdAt).toLocaleDateString()} • {n.category}
+                                          {new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} • {new Date(n.createdAt).toLocaleDateString()} • {getCategoryLabel(n.category)}
                                        </Typography>
                                     </Box>
                                  </Stack>

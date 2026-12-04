@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
+import { createBroadcastNotification } from "@src/lib/notify";
 import { generateNextEntityId } from "@src/lib/idGenerator";
 import {
    fetchCustomerListPage,
@@ -134,6 +135,15 @@ export async function POST(request: NextRequest) {
          });
 
          return created;
+      });
+
+      // Notification producer (customer.created).
+      await createBroadcastNotification({
+         title: "New customer added",
+         message: `Customer ${customer.customId || ""} — ${customer.name} was added.`,
+         category: "customer.created",
+         type: "info",
+         link: "/admin/customers",
       });
 
       return NextResponse.json(customer, { status: 201 });

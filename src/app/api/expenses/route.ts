@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
+import { createBroadcastNotification } from "@src/lib/notify";
 import { parsePagination } from "@src/lib/pagination";
 import { generateNextEntityId } from "@src/lib/idGenerator";
 import {
@@ -128,6 +129,15 @@ export async function POST(request: NextRequest) {
          });
 
          return created;
+      });
+
+      // Notification producer (finance.expense_created).
+      await createBroadcastNotification({
+         title: "Expense created",
+         message: `Expense ${expense.customId || ""} was recorded.`,
+         category: "finance.expense_created",
+         type: "info",
+         link: "/admin/expense",
       });
 
       return NextResponse.json(expense, { status: 201 });

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import {
+   createBroadcastNotification,
+   orderStatusNotification,
+} from "@src/lib/notify";
+import {
    loadStockSettings,
    applyStockDifference,
    deductStockForItems,
@@ -1413,6 +1417,20 @@ export async function PUT(
             return updatedOrder;
          });
 
+         // Notification producer (order status events): fired
+         // only after the update committed, only on a real
+         // transition to a mapped system status.
+         const statusEvent = orderStatusNotification(normalizedStatus, existingOrder.status);
+         if (statusEvent) {
+            await createBroadcastNotification({
+               title: statusEvent.title,
+               message: `Order ${existingOrder.orderId || existingOrder.customId} ${statusEvent.verb}.`,
+               category: statusEvent.category,
+               type: statusEvent.type,
+               link: "/admin/order",
+            });
+         }
+
          return NextResponse.json({
             ...updated,
             overpaidAmount: overpaidAmountOf(updated),
@@ -1622,6 +1640,20 @@ export async function PUT(
 
          return updatedOrder;
       });
+
+      // Notification producer (order status events): fired only
+      // after the update committed, only on a real transition to
+      // a mapped system status.
+      const statusEvent = orderStatusNotification(normalizedStatus, existingOrder.status);
+      if (statusEvent) {
+         await createBroadcastNotification({
+            title: statusEvent.title,
+            message: `Order ${existingOrder.orderId || existingOrder.customId} ${statusEvent.verb}.`,
+            category: statusEvent.category,
+            type: statusEvent.type,
+            link: "/admin/order",
+         });
+      }
 
       return NextResponse.json({
          ...updated,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
+import { createBroadcastNotification } from "@src/lib/notify";
 import { parsePagination } from "@src/lib/pagination";
 import { lowStockSqlCondition } from "@src/lib/lowStock";
 import { generateNextEntityId } from "@src/lib/idGenerator";
@@ -554,6 +555,15 @@ export async function POST(request: NextRequest) {
          });
 
          return p;
+      });
+
+      // Notification producer (product.added).
+      await createBroadcastNotification({
+         title: "Product added",
+         message: `Product ${product.customId || ""} — ${product.productName} was added.`,
+         category: "product.added",
+         type: "info",
+         link: "/admin/product",
       });
 
       return NextResponse.json(product, { status: 201 });

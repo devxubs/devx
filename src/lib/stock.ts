@@ -614,6 +614,25 @@ async function maybeNotifyLowStock(
          // Notifications must never break a stock operation.
       }
    }
+   // Out of stock (inventory.out_of_stock): its own crossing —
+   // stock reaching zero from above. Independent of the low-stock
+   // crossing above; a drop straight to zero fires both events.
+   if (beforeQty > 0 && afterQty <= 0) {
+      try {
+         await tx.notification.create({
+            data: {
+               userId: null, // broadcast to all staff
+               title: "Out of stock",
+               message: `"${product.productName}" is out of stock.`,
+               category: "inventory.out_of_stock",
+               type: "error",
+               link: "/admin/product",
+            },
+         });
+      } catch {
+         // Notifications must never break a stock operation.
+      }
+   }
 }
 
 /**
