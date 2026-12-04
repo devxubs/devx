@@ -26,6 +26,17 @@
  * until the user has interacted with the page, in which case a
  * poll-triggered sound silently does not play (the toast and
  * the drawer still deliver the notification).
+ *
+ * Notification Management extension (2026-12-04): `globals`
+ * adds the store-wide delivery controls — a master delivery
+ * switch, a global sound gate, the browser-notification
+ * channel flag, quiet hours (suppresses sound + browser
+ * alerts), and a read-notification retention period. All of
+ * them govern DELIVERY/presentation only, consistent with the
+ * per-event prefs: notification creation (stock engine, chat)
+ * and the centre's records are never gated by them. There is
+ * still no email/SMS/WhatsApp provider in this project, so no
+ * preference pretends those channels exist.
  */
 
 export const NOTIFICATION_PREFS_KEY = "notificationPrefs";
@@ -53,9 +64,95 @@ export interface ToastConfig {
    clickawayDismiss: boolean;
 }
 
+export interface NotificationGlobals {
+   /** Master delivery switch. When off, no toasts, sounds or
+    * browser alerts are delivered — notifications are still
+    * recorded and remain in the notification centre (the same
+    * presentation-only principle as the per-event toast prefs). */
+   enabled: boolean;
+   /** Global sound gate, applied on top of per-event sound prefs. */
+   soundEnabled: boolean;
+   /** Browser (desktop) notifications via the Notification API.
+    * Delivery additionally requires the browser's own permission
+    * grant; this flag alone never shows the channel as working. */
+   browserEnabled: boolean;
+   quietHours: {
+      enabled: boolean;
+      /** "HH:MM" 24-hour local time. May wrap past midnight. */
+      start: string;
+      end: string;
+   };
+   /** Read notifications older than this are deleted automatically
+    * (enforced opportunistically by the notifications API).
+    * null = keep forever. */
+   retentionDays: number | null;
+}
+
 export interface NotificationPrefs {
    events: Record<string, NotificationEventPref>;
    toast: ToastConfig;
+   globals: NotificationGlobals;
+}
+
+export const DEFAULT_GLOBALS: NotificationGlobals = {
+   enabled: true,
+   soundEnabled: true,
+   browserEnabled: false,
+   quietHours: { enabled: false, start: "22:00", end: "07:00" },
+   retentionDays: null,
+};
+
+export const RETENTION_OPTIONS: { value: number | null; name: string }[] = [
+   { value: null, name: "Keep forever" },
+   { value: 30, name: "30 days" },
+   { value: 60, name: "60 days" },
+   { value: 90, name: "90 days" },
+   { value: 180, name: "180 days" },
+];
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isValidTimeString(value: unknown): boolean {
+   return typeof value === "string" && TIME_PATTERN.test(value);
+}
+
+/** True when `now` falls inside the quiet-hours window. Windows
+ * may wrap past midnight (22:00 → 07:00). Equal start/end means
+ * the window is empty (never quiet). */
+export function isWithinQuietHours(
+   quietHours: NotificationGlobals["quietHours"],
+   now: Date,
+): boolean {
+   if (!quietHours.enabled) return false;
+   if (!isValidTimeString(quietHours.start) || !isValidTimeString(quietHours.end)) {
+      return false;
+   }
+   if (quietHours.start === quietHours.end) return false;
+   const minutes = now.getHours() * 60 + now.getMinutes();
+   const [sh, sm] = quietHours.start.split(":").map(Number);
+   const [eh, em] = quietHours.end.split(":").map(Number);
+   const start = sh * 60 + sm;
+   const end = eh * 60 + em;
+   if (start < end) return minutes >= start && minutes < end;
+   return minutes >= start || minutes < end;
+}
+
+/**
+ * Fire a browser/desktop notification through the Notification
+ * API. Best-effort and silent on any failure: no permission, no
+ * API (insecure context / unsupported browser) or a constructor
+ * throw simply results in no popup — the in-app toast and the
+ * drawer remain the reliable channels.
+ */
+export function fireBrowserNotification(title: string, body: string): void {
+   if (typeof window === "undefined") return;
+   try {
+      if (!("Notification" in window)) return;
+      if (window.Notification.permission !== "granted") return;
+      new window.Notification(title, { body });
+   } catch {
+      // Decorative channel — never break delivery.
+   }
 }
 
 export const NOTIFICATION_EVENT_ROWS: {
@@ -256,6 +353,48 @@ function resolveToastConfig(raw: unknown): ToastConfig {
    };
 }
 
+function resolveGlobals(raw: unknown): NotificationGlobals {
+   const g =
+      raw && typeof raw === "object" && !Array.isArray(raw)
+         ? (raw as Record<string, unknown>)
+         : {};
+   const qh =
+      g.quietHours && typeof g.quietHours === "object" && !Array.isArray(g.quietHours)
+         ? (g.quietHours as Record<string, unknown>)
+         : {};
+   return {
+      enabled:
+         typeof g.enabled === "boolean" ? g.enabled : DEFAULT_GLOBALS.enabled,
+      soundEnabled:
+         typeof g.soundEnabled === "boolean"
+            ? g.soundEnabled
+            : DEFAULT_GLOBALS.soundEnabled,
+      browserEnabled:
+         typeof g.browserEnabled === "boolean"
+            ? g.browserEnabled
+            : DEFAULT_GLOBALS.browserEnabled,
+      quietHours: {
+         enabled:
+            typeof qh.enabled === "boolean"
+               ? qh.enabled
+               : DEFAULT_GLOBALS.quietHours.enabled,
+         start: isValidTimeString(qh.start)
+            ? (qh.start as string)
+            : DEFAULT_GLOBALS.quietHours.start,
+         end: isValidTimeString(qh.end)
+            ? (qh.end as string)
+            : DEFAULT_GLOBALS.quietHours.end,
+      },
+      retentionDays:
+         g.retentionDays === null
+            ? null
+            : typeof g.retentionDays === "number" &&
+                RETENTION_OPTIONS.some((o) => o.value === g.retentionDays)
+              ? g.retentionDays
+              : DEFAULT_GLOBALS.retentionDays,
+   };
+}
+
 /** Complete preferences with defaults filled in. */
 export function resolveNotificationPrefs(
    customConfig: unknown,
@@ -279,7 +418,7 @@ export function resolveNotificationPrefs(
    for (const [key, value] of Object.entries(rawEvents)) {
       if (!(key in events)) events[key] = resolveEventPref(value);
    }
-   return { events, toast: resolveToastConfig(root.toast) };
+   return { events, toast: resolveToastConfig(root.toast), globals: resolveGlobals(root.globals) };
 }
 
 /** The effective preference for one notification category. */
@@ -370,6 +509,39 @@ export function validateNotificationPrefsInConfig(
       }
       if (t.clickawayDismiss !== undefined && typeof t.clickawayDismiss !== "boolean") {
          return { ok: false, message: "notificationPrefs.toast.clickawayDismiss must be true or false." };
+      }
+   }
+   if (root.globals !== undefined && root.globals !== null) {
+      if (typeof root.globals !== "object" || Array.isArray(root.globals)) {
+         return { ok: false, message: "notificationPrefs.globals must be an object." };
+      }
+      const g = root.globals as Record<string, unknown>;
+      for (const key of ["enabled", "soundEnabled", "browserEnabled"] as const) {
+         if (g[key] !== undefined && typeof g[key] !== "boolean") {
+            return { ok: false, message: `notificationPrefs.globals.${key} must be true or false.` };
+         }
+      }
+      if (g.quietHours !== undefined && g.quietHours !== null) {
+         if (typeof g.quietHours !== "object" || Array.isArray(g.quietHours)) {
+            return { ok: false, message: "notificationPrefs.globals.quietHours must be an object." };
+         }
+         const qh = g.quietHours as Record<string, unknown>;
+         if (qh.enabled !== undefined && typeof qh.enabled !== "boolean") {
+            return { ok: false, message: "notificationPrefs.globals.quietHours.enabled must be true or false." };
+         }
+         if (qh.start !== undefined && !isValidTimeString(qh.start)) {
+            return { ok: false, message: "notificationPrefs.globals.quietHours.start must be an HH:MM time." };
+         }
+         if (qh.end !== undefined && !isValidTimeString(qh.end)) {
+            return { ok: false, message: "notificationPrefs.globals.quietHours.end must be an HH:MM time." };
+         }
+      }
+      if (
+         g.retentionDays !== undefined &&
+         g.retentionDays !== null &&
+         !RETENTION_OPTIONS.some((o) => o.value === g.retentionDays)
+      ) {
+         return { ok: false, message: "notificationPrefs.globals.retentionDays is not a supported period." };
       }
    }
    return { ok: true };

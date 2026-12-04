@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireActiveSession } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
+import { resolveNotificationPrefs } from "@src/lib/notificationPrefs";
 
 export async function GET(request: NextRequest) {
    const sessionGate = await requireActiveSession(request);
@@ -15,6 +16,35 @@ export async function GET(request: NextRequest) {
       const visibilityScope = {
          OR: [{ userId: session.id }, { userId: null }],
       };
+
+      // Notification retention (2026-12-04): when the store set a
+      // retention period in the notification globals, read
+      // notifications older than it are deleted opportunistically
+      // on this poll. Best-effort — a cleanup failure never blocks
+      // the list itself. Unread notifications are never deleted.
+      try {
+         const setting = await prisma.storeSetting.findUnique({
+            where: { id: "default" },
+            select: { customConfig: true },
+         });
+         const retentionDays = resolveNotificationPrefs(
+            setting?.customConfig,
+         ).globals.retentionDays;
+         if (retentionDays !== null) {
+            const cutoff = new Date(
+               Date.now() - retentionDays * 24 * 60 * 60 * 1000,
+            );
+            await prisma.notification.deleteMany({
+               where: {
+                  ...visibilityScope,
+                  isRead: true,
+                  createdAt: { lt: cutoff },
+               },
+            });
+         }
+      } catch {
+         // Retention is housekeeping — ignore failures.
+      }
 
       const [notifications, unreadCount] = await Promise.all([
          prisma.notification.findMany({
@@ -57,6 +87,15 @@ export async function POST(request: NextRequest) {
             data: { isRead: true },
          });
          return NextResponse.json({ message: "All notifications marked as read" });
+      }
+
+      if (action === "clear_read") {
+         // Delete every READ notification in the caller's scope
+         // (their own + broadcasts). Unread ones are never touched.
+         const { count } = await prisma.notification.deleteMany({
+            where: { ...visibilityScope, isRead: true },
+         });
+         return NextResponse.json({ message: "Read notifications cleared", count });
       }
 
       if (action === "toggle_read" && id) {

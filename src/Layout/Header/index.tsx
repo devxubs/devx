@@ -22,6 +22,8 @@ import CustomBox from "@src/components/CustomBox";
 import { useSettings } from "@src/lib/settingsContext";
 import {
    eventPrefForCategory,
+   fireBrowserNotification,
+   isWithinQuietHours,
    playNotificationSound,
    resolveNotificationPrefs,
    toastAnchorOrigin,
@@ -99,10 +101,20 @@ const Header = () => {
                // Cleanup Phase 3: only categories whose toast
                // preference is on produce a toast (the badge and
                // drawer above still count everything).
+               // Notification Management (2026-12-04): the global
+               // prefs gate delivery on top — the master switch
+               // mutes every channel, quiet hours mute sound and
+               // browser alerts (the visual toast still shows),
+               // and the browser channel fires only when enabled,
+               // permitted, and the tab is in the background.
                const prefs = notifPrefsRef.current;
-               const toastable = fresh.filter(
-                  (n: any) => eventPrefForCategory(prefs, n.category).toast,
-               );
+               const globals = prefs.globals;
+               const quiet = isWithinQuietHours(globals.quietHours, new Date());
+               const toastable = globals.enabled
+                  ? fresh.filter(
+                       (n: any) => eventPrefForCategory(prefs, n.category).toast,
+                    )
+                  : [];
                if (toastable.length > 0) {
                   const newest = toastable[0];
                   setToast({
@@ -116,8 +128,21 @@ const Header = () => {
                      more: toastable.length - 1,
                   });
                   const newestPref = eventPrefForCategory(prefs, newest.category);
-                  if (newestPref.sound) {
+                  if (newestPref.sound && globals.soundEnabled && !quiet) {
                      playNotificationSound(newestPref.soundId);
+                  }
+                  if (
+                     globals.browserEnabled &&
+                     !quiet &&
+                     typeof document !== "undefined" &&
+                     document.hidden
+                  ) {
+                     fireBrowserNotification(
+                        newest.title || "New notification",
+                        toastable.length > 1
+                           ? `${newest.message || ""} (+${toastable.length - 1} more)`
+                           : newest.message || "",
+                     );
                   }
                }
             }

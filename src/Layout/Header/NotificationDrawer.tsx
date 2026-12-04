@@ -84,6 +84,17 @@ const NotificationDrawer = ({ open, onClose, onOpen, onUnreadChange }: Notificat
       } catch {}
    };
 
+   const handleClearRead = async () => {
+      try {
+         await fetch("/api/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "clear_read" }),
+         });
+         loadNotifications();
+      } catch {}
+   };
+
    const toggleRead = async (id: string) => {
       try {
          await fetch("/api/notifications", {
@@ -175,6 +186,11 @@ const NotificationDrawer = ({ open, onClose, onOpen, onUnreadChange }: Notificat
                   <Tooltip disableInteractive title="Mark all as read">
                      <IconButton onClick={handleMarkAllAsRead} size="small">
                         <Icon icon="solar:list-check-bold-duotone" />
+                     </IconButton>
+                  </Tooltip>
+                  <Tooltip disableInteractive title="Clear read notifications">
+                     <IconButton onClick={handleClearRead} size="small">
+                        <Icon icon="solar:trash-bin-trash-bold-duotone" />
                      </IconButton>
                   </Tooltip>
                   <IconButton onClick={onClose} size="small">

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
    Grid,
    Stack,
+   TextField,
    Typography,
    Box,
    FormControlLabel,
@@ -11,6 +12,7 @@ import {
    CardContent,
    Button,
    Alert,
+   Chip,
    CircularProgress,
    Divider,
    IconButton,
@@ -28,6 +30,7 @@ import {
    NOTIFICATION_PREFS_KEY,
    NOTIFICATION_SOUNDS,
    NotificationPrefs,
+   RETENTION_OPTIONS,
    TOAST_DURATION_OPTIONS,
    TOAST_POSITION_OPTIONS,
    playNotificationSound,
@@ -119,6 +122,56 @@ function SwitchRow({
    );
 }
 
+/** One delivery-channel status row (Delivery Channels section).
+ * Status is reported honestly: a channel is only "Active" when
+ * it genuinely works in this project. */
+function ChannelRow({
+   icon,
+   name,
+   description,
+   status,
+   statusColor,
+}: {
+   icon: string;
+   name: string;
+   description: string;
+   status: string;
+   statusColor: "success" | "default" | "warning";
+}) {
+   return (
+      <Box
+         sx={{
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 1,
+            px: 2,
+            py: 1.5,
+         }}
+      >
+         <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between">
+            <Stack direction="row" spacing={1.5} alignItems="center">
+               <Icon icon={icon} size="medium" />
+               <Box>
+                  <Typography variant="subtitle2" fontWeight={600}>
+                     {name}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                     {description}
+                  </Typography>
+               </Box>
+            </Stack>
+            <Chip
+               size="small"
+               color={statusColor}
+               variant={statusColor === "success" ? "filled" : "outlined"}
+               label={status}
+               sx={{ height: 22, fontSize: 11, fontWeight: 600, flexShrink: 0 }}
+            />
+         </Stack>
+      </Box>
+   );
+}
+
 const TOAST_STYLE_OPTIONS: { key: NotificationPrefs["toast"]["style"]; name: string }[] = [
    { key: "standard", name: "Standard" },
    { key: "filled", name: "Filled" },
@@ -155,6 +208,68 @@ export default function SystemTab({
       });
    const setToastCfg = (patch: Partial<NotificationPrefs["toast"]>) =>
       writePrefs({ ...notifPrefs, toast: { ...notifPrefs.toast, ...patch } });
+   // Notification Management (2026-12-04): store-wide delivery
+   // globals — master switch, sound gate, browser channel,
+   // quiet hours, retention. Same customConfig key, same form.
+   const globals = notifPrefs.globals;
+   const setGlobals = (patch: Partial<NotificationPrefs["globals"]>) =>
+      writePrefs({ ...notifPrefs, globals: { ...globals, ...patch } });
+   const setQuietHours = (
+      patch: Partial<NotificationPrefs["globals"]["quietHours"]>,
+   ) =>
+      setGlobals({
+         quietHours: { ...globals.quietHours, ...patch },
+      });
+   // Browser permission is a browser-side fact, not a setting:
+   // read it live so the channel status never claims "enabled"
+   // when the browser has not granted (or has blocked) it.
+   const [browserPermission, setBrowserPermission] = useState<
+      "granted" | "denied" | "default" | "unsupported"
+   >("default");
+   useEffect(() => {
+      if (typeof window === "undefined" || !("Notification" in window)) {
+         setBrowserPermission("unsupported");
+      } else {
+         setBrowserPermission(window.Notification.permission);
+      }
+   }, []);
+   const requestBrowserPermission = async () => {
+      try {
+         const result = await window.Notification.requestPermission();
+         setBrowserPermission(result);
+         if (result === "granted") setGlobals({ browserEnabled: true });
+      } catch {
+         // Permission prompt unavailable — status stays as-is.
+      }
+   };
+   const handleMarkAllRead = async () => {
+      try {
+         await fetch("/api/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "mark_all_read" }),
+         });
+         showSnackbar("All notifications marked as read.", "success");
+      } catch {
+         showSnackbar("Failed to mark notifications as read.", "error");
+      }
+   };
+   const handleClearRead = async () => {
+      try {
+         const res = await fetch("/api/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "clear_read" }),
+         });
+         const data = await res.json().catch(() => null);
+         showSnackbar(
+            `Cleared ${data?.count ?? 0} read notification(s).`,
+            "success",
+         );
+      } catch {
+         showSnackbar("Failed to clear read notifications.", "error");
+      }
+   };
    // Audit L-1: factory reset and data export are administrator
    // actions server-side (requireAdmin). The settings GET reports
    // that capability separately (canAdminSettings) so editors who
@@ -224,6 +339,127 @@ export default function SystemTab({
                description="Trigger notification badge when any product stock drops below threshold."
             />
          </Stack>
+
+         {/* Notification Management (2026-12-04): store-wide
+             delivery globals. These gate DELIVERY (pop-ups,
+             sounds, browser alerts) — notification creation and
+             the centre's records are never gated, so nothing is
+             lost while delivery is off. */}
+         <Stack spacing={2}>
+            <SectionHeader
+               title="Global Preferences"
+               description="Delivery controls for every notification category. Notifications are always recorded in the notification centre, even when delivery is off."
+            />
+            <SwitchRow
+               checked={globals.enabled}
+               onChange={(checked) => setGlobals({ enabled: checked })}
+               title="Enable All Notifications"
+               description="Master switch for pop-up, sound and browser delivery across every category."
+            />
+            <SwitchRow
+               checked={globals.soundEnabled}
+               onChange={(checked) => setGlobals({ soundEnabled: checked })}
+               title="Sound Notifications"
+               description="Allow sounds for new notifications. Per-category sound choices still apply."
+            />
+            <Box
+               sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 1,
+                  px: 2,
+                  py: 1.5,
+               }}
+            >
+               <Stack spacing={1.5}>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                     <CustomSwitch
+                        checked={globals.browserEnabled}
+                        onChange={(e) => setGlobals({ browserEnabled: e.target.checked })}
+                     />
+                     <Box>
+                        <Typography variant="subtitle2" fontWeight={600}>
+                           Browser Notifications
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                           Show desktop notifications when the app tab is in the background.
+                        </Typography>
+                     </Box>
+                  </Stack>
+                  <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+                     <Typography variant="caption" color="text.secondary">
+                        Browser permission:{" "}
+                        {browserPermission === "granted"
+                           ? "granted"
+                           : browserPermission === "denied"
+                             ? "blocked in this browser"
+                             : browserPermission === "unsupported"
+                               ? "not supported in this browser"
+                               : "not requested yet"}
+                        .
+                     </Typography>
+                     {browserPermission === "default" && (
+                        <Button
+                           variant="outlined"
+                           size="small"
+                           onClick={requestBrowserPermission}
+                        >
+                           Request Permission
+                        </Button>
+                     )}
+                  </Stack>
+               </Stack>
+            </Box>
+            <SwitchRow
+               checked={globals.quietHours.enabled}
+               onChange={(checked) => setQuietHours({ enabled: checked })}
+               title="Quiet Hours"
+               description="During quiet hours, sounds and browser alerts are muted. Pop-ups still appear silently and everything is recorded."
+            />
+            {globals.quietHours.enabled && (
+               <Stack spacing={2.5}>
+                  <SettingsField label="Quiet Hours Start" helper="Local time when quiet hours begin.">
+                     <TextField
+                        type="time"
+                        fullWidth
+                        size="small"
+                        value={globals.quietHours.start}
+                        onChange={(e) => setQuietHours({ start: e.target.value })}
+                     />
+                  </SettingsField>
+                  <SettingsField label="Quiet Hours End" helper="Local time when quiet hours end. May be earlier than the start (overnight).">
+                     <TextField
+                        type="time"
+                        fullWidth
+                        size="small"
+                        value={globals.quietHours.end}
+                        onChange={(e) => setQuietHours({ end: e.target.value })}
+                     />
+                  </SettingsField>
+               </Stack>
+            )}
+            <Stack direction="row" spacing={1.5} flexWrap="wrap">
+               <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<Icon icon="solar:list-check-bold-duotone" size="small" />}
+                  onClick={handleMarkAllRead}
+               >
+                  Mark All as Read
+               </Button>
+               <Button
+                  variant="outlined"
+                  size="small"
+                  color="error"
+                  startIcon={<Icon icon="solar:trash-bin-trash-bold-duotone" size="small" />}
+                  onClick={handleClearRead}
+               >
+                  Clear Read Notifications
+               </Button>
+            </Stack>
+         </Stack>
+
+         <Divider />
 
          {/* P2-20: the "Daily Sales & Revenue Digest" and "Order
              Void & Cancellation Alerts" toggles were removed —
@@ -439,6 +675,114 @@ export default function SystemTab({
                Preview — this is how toasts will look with the selected configuration.
             </Alert>
          </Snackbar>
+
+         {/* Delivery Channels (2026-12-04): status is reported
+             honestly. In-App is the working channel; Browser
+             works only with the toggle on AND the browser's own
+             permission; Email/SMS/WhatsApp have no provider in
+             this project, so they are shown as Not configured —
+             never as enabled. */}
+         <Stack spacing={2}>
+            <SectionHeader
+               title="Delivery Channels"
+               description="Where new notifications are delivered. Channels without a configured provider cannot be enabled."
+            />
+            <Stack spacing={1.5}>
+               <ChannelRow
+                  icon="solar:bell-bold-duotone"
+                  name="In-App Notifications"
+                  description="Pop-ups, the notification centre and the unread badge inside DevX POS."
+                  status="Active"
+                  statusColor="success"
+               />
+               <ChannelRow
+                  icon="solar:monitor-bold-duotone"
+                  name="Browser Notifications"
+                  description="Desktop notifications from this browser while the tab is in the background."
+                  status={
+                     !globals.browserEnabled
+                        ? "Off"
+                        : browserPermission === "granted"
+                          ? "Active"
+                          : browserPermission === "denied"
+                            ? "Blocked by browser"
+                            : browserPermission === "unsupported"
+                              ? "Not supported"
+                              : "Permission needed"
+                  }
+                  statusColor={
+                     globals.browserEnabled && browserPermission === "granted"
+                        ? "success"
+                        : "default"
+                  }
+               />
+               <ChannelRow
+                  icon="solar:letter-bold-duotone"
+                  name="Email Notifications"
+                  description="No email provider is connected in this project."
+                  status="Not configured"
+                  statusColor="default"
+               />
+               <ChannelRow
+                  icon="solar:chat-round-bold-duotone"
+                  name="SMS Notifications"
+                  description="No SMS provider is connected in this project."
+                  status="Not configured"
+                  statusColor="default"
+               />
+               <ChannelRow
+                  icon="solar:phone-bold-duotone"
+                  name="WhatsApp Notifications"
+                  description="No WhatsApp provider is connected in this project."
+                  status="Not configured"
+                  statusColor="default"
+               />
+            </Stack>
+         </Stack>
+
+         <Divider />
+
+         {/* Advanced Rules (2026-12-04): only rules that genuinely
+             exist are configurable or described here. */}
+         <Stack spacing={2}>
+            <SectionHeader
+               title="Advanced Rules"
+               description="Retention and the built-in safeguards against noisy or duplicate alerts."
+            />
+            <SettingsField
+               label="Notification Retention Period"
+               helper="Read notifications older than this are deleted automatically. Unread notifications are always kept."
+            >
+               <CustomAutocomplete
+                  arrow
+                  size="small"
+                  options={RETENTION_OPTIONS}
+                  getOptionLabel={(o: any) => o?.name || ""}
+                  isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+                  value={
+                     RETENTION_OPTIONS.find((o) => o.value === globals.retentionDays) ||
+                     RETENTION_OPTIONS[0]
+                  }
+                  onChange={(next: any) => {
+                     if (next) setGlobals({ retentionDays: next.value });
+                  }}
+               />
+            </SettingsField>
+            <Stack spacing={1}>
+               <Typography variant="body2" color="text.secondary">
+                  <strong>Duplicate prevention:</strong> low-stock alerts fire once, when stock crosses the threshold — restocking or further sales below it do not re-alert. The centre also de-duplicates incoming notifications by ID.
+               </Typography>
+               <Typography variant="body2" color="text.secondary">
+                  <strong>Priority:</strong> every notification carries a type (info, warning, success, error) shown as colour and icon in the centre; errors and warnings stand out from routine info.
+               </Typography>
+               <Typography variant="body2" color="text.secondary">
+                  <strong>Grouping:</strong> simultaneous pop-ups replace each other instead of stacking; the notification centre always keeps the full list.
+               </Typography>
+               <Typography variant="body2" color="text.secondary">
+                  <strong>Low-stock threshold:</strong> set per product, with the store default in Products &amp; Stock settings — it is not duplicated here.
+               </Typography>
+            </Stack>
+         </Stack>
 
          <Divider />
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+   DEFAULT_GLOBALS,
    DEFAULT_TOAST_CONFIG,
    eventPrefForCategory,
+   isWithinQuietHours,
    resolveNotificationPrefs,
    toastAnchorOrigin,
    validateNotificationPrefsInConfig,
@@ -91,5 +93,84 @@ describe("validateNotificationPrefsInConfig", () => {
       expect(validateNotificationPrefsInConfig({ notificationPrefs: { toast: { style: "neon" } } }).ok).toBe(false);
       expect(validateNotificationPrefsInConfig({ notificationPrefs: { toast: { durationMs: 10 } } }).ok).toBe(false);
       expect(validateNotificationPrefsInConfig({ notificationPrefs: { events: { Chat: { toast: "yes" } } } }).ok).toBe(false);
+   });
+});
+
+describe("notification globals", () => {
+   it("defaults are delivered with absent config", () => {
+      expect(resolveNotificationPrefs(undefined).globals).toEqual(DEFAULT_GLOBALS);
+   });
+
+   it("merges stored globals and sanitizes bad ones", () => {
+      const prefs = resolveNotificationPrefs({
+         notificationPrefs: {
+            globals: {
+               enabled: false,
+               browserEnabled: true,
+               quietHours: { enabled: true, start: "23:30", end: "06:15" },
+               retentionDays: 60,
+            },
+         },
+      });
+      expect(prefs.globals.enabled).toBe(false);
+      expect(prefs.globals.soundEnabled).toBe(true);
+      expect(prefs.globals.browserEnabled).toBe(true);
+      expect(prefs.globals.quietHours).toEqual({ enabled: true, start: "23:30", end: "06:15" });
+      expect(prefs.globals.retentionDays).toBe(60);
+
+      const bad = resolveNotificationPrefs({
+         notificationPrefs: {
+            globals: {
+               enabled: "no",
+               quietHours: { start: "25:00" },
+               retentionDays: 45,
+            },
+         },
+      });
+      expect(bad.globals.enabled).toBe(true);
+      expect(bad.globals.quietHours.start).toBe("22:00");
+      expect(bad.globals.retentionDays).toBeNull();
+   });
+
+   it("validator accepts well-formed globals and rejects bad ones", () => {
+      expect(
+         validateNotificationPrefsInConfig({
+            notificationPrefs: {
+               globals: {
+                  enabled: false,
+                  soundEnabled: true,
+                  browserEnabled: false,
+                  quietHours: { enabled: true, start: "22:00", end: "07:00" },
+                  retentionDays: 90,
+               },
+            },
+         }),
+      ).toEqual({ ok: true });
+      expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { enabled: "yes" } } }).ok).toBe(false);
+      expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { quietHours: { start: "9pm" } } } }).ok).toBe(false);
+      expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { retentionDays: 45 } } }).ok).toBe(false);
+      expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: "x" } }).ok).toBe(false);
+   });
+});
+
+describe("isWithinQuietHours", () => {
+   const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m);
+   it("is never quiet when disabled or the window is empty", () => {
+      expect(isWithinQuietHours({ enabled: false, start: "22:00", end: "07:00" }, at(23))).toBe(false);
+      expect(isWithinQuietHours({ enabled: true, start: "07:00", end: "07:00" }, at(7))).toBe(false);
+   });
+   it("handles a same-day window", () => {
+      const qh = { enabled: true, start: "13:00", end: "14:00" };
+      expect(isWithinQuietHours(qh, at(12, 59))).toBe(false);
+      expect(isWithinQuietHours(qh, at(13, 30))).toBe(true);
+      expect(isWithinQuietHours(qh, at(14, 0))).toBe(false);
+   });
+   it("handles an overnight window", () => {
+      const qh = { enabled: true, start: "22:00", end: "07:00" };
+      expect(isWithinQuietHours(qh, at(21, 59))).toBe(false);
+      expect(isWithinQuietHours(qh, at(23, 30))).toBe(true);
+      expect(isWithinQuietHours(qh, at(3, 0))).toBe(true);
+      expect(isWithinQuietHours(qh, at(7, 0))).toBe(false);
+      expect(isWithinQuietHours(qh, at(12, 0))).toBe(false);
    });
 });
