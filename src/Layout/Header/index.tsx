@@ -26,6 +26,7 @@ import {
    isWithinQuietHours,
    playNotificationSound,
    resolveNotificationPrefs,
+   soundIdForCategory,
    toastAnchorOrigin,
 } from "@src/lib/notificationPrefs";
 
@@ -140,7 +141,7 @@ const Header = () => {
                   );
                   if (soundCandidate && globals.soundEnabled && !quiet) {
                      playNotificationSound(
-                        eventPrefForCategory(prefs, soundCandidate.category).soundId,
+                        soundIdForCategory(prefs, soundCandidate.category),
                      );
                   }
                   const browserCandidate = fresh.find(

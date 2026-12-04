@@ -80,6 +80,15 @@ export interface NotificationGlobals {
    toastEnabled: boolean;
    /** Global sound gate, applied on top of per-event sound prefs. */
    soundEnabled: boolean;
+   /** The one sound played for every event except chat messages
+    * (sound simplification, 2026-12-05). Per-event soundId values
+    * from the earlier per-event selectors may still exist in
+    * stored prefs; they are preserved but no longer used for
+    * delivery. */
+   defaultSoundId: string;
+   /** The sound played exclusively for New Chat Message
+    * notifications. */
+   messageSoundId: string;
    /** Browser (desktop) notifications via the Notification API.
     * Delivery additionally requires the browser's own permission
     * grant; this flag alone never shows the channel as working. */
@@ -106,6 +115,8 @@ export const DEFAULT_GLOBALS: NotificationGlobals = {
    enabled: true,
    toastEnabled: true,
    soundEnabled: true,
+   defaultSoundId: "chime",
+   messageSoundId: "pop",
    browserEnabled: false,
    quietHours: { enabled: false, start: "22:00", end: "07:00" },
    retentionDays: null,
@@ -551,6 +562,12 @@ function resolveGlobals(raw: unknown): NotificationGlobals {
          typeof g.soundEnabled === "boolean"
             ? g.soundEnabled
             : DEFAULT_GLOBALS.soundEnabled,
+      defaultSoundId: isKnownSoundId(g.defaultSoundId)
+         ? (g.defaultSoundId as string)
+         : DEFAULT_GLOBALS.defaultSoundId,
+      messageSoundId: isKnownSoundId(g.messageSoundId)
+         ? (g.messageSoundId as string)
+         : DEFAULT_GLOBALS.messageSoundId,
       browserEnabled:
          typeof g.browserEnabled === "boolean"
             ? g.browserEnabled
@@ -633,6 +650,21 @@ export function eventPrefForCategory(
       if (alias && prefs.events[alias]) return prefs.events[alias];
    }
    return prefs.events["system.alerts"] ?? DEFAULT_EVENT_PREF;
+}
+
+/** The sound a notification in `category` plays (sound
+ * simplification, 2026-12-05): chat messages use the dedicated
+ * Message Notification Sound; every other event — including
+ * legacy categories and unknown ones — uses the Default
+ * Notification Sound. The per-event `sound` pref still decides
+ * WHETHER the event makes a sound at all. */
+export function soundIdForCategory(
+   prefs: NotificationPrefs,
+   category: unknown,
+): string {
+   return eventDefForCategory(category)?.key === "chat.new_message"
+      ? prefs.globals.messageSoundId
+      : prefs.globals.defaultSoundId;
 }
 
 /** MUI anchorOrigin for a toast position key. */
@@ -725,6 +757,11 @@ export function validateNotificationPrefsInConfig(
       for (const key of ["enabled", "toastEnabled", "soundEnabled", "browserEnabled"] as const) {
          if (g[key] !== undefined && typeof g[key] !== "boolean") {
             return { ok: false, message: `notificationPrefs.globals.${key} must be true or false.` };
+         }
+      }
+      for (const key of ["defaultSoundId", "messageSoundId"] as const) {
+         if (g[key] !== undefined && !isKnownSoundId(g[key])) {
+            return { ok: false, message: `notificationPrefs.globals.${key} is not a supported sound.` };
          }
       }
       if (g.quietHours !== undefined && g.quietHours !== null) {

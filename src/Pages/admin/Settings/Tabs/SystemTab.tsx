@@ -415,6 +415,86 @@ export default function SystemTab({
             />
             <Divider />
             <Box sx={{ py: 1.25 }}>
+               <SettingsField
+                  label="Default Notification Sound"
+                  helper="Played for every notification event except chat messages."
+               >
+                  <Stack direction="row" spacing={1} alignItems="center">
+                     <Box sx={{ flex: 1 }}>
+                        <CustomAutocomplete
+                           arrow
+                           size="small"
+                           placeholder="Choose a sound"
+                           options={NOTIFICATION_SOUNDS}
+                           getOptionLabel={(o: any) => o?.name || ""}
+                           isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
+                           value={
+                              NOTIFICATION_SOUNDS.find((s) => s.id === globals.defaultSoundId) ||
+                              NOTIFICATION_SOUNDS[1]
+                           }
+                           onChange={(next: any) => {
+                              // CustomAutocomplete is value-first.
+                              if (next) setGlobals({ defaultSoundId: next.id });
+                           }}
+                        />
+                     </Box>
+                     <Tooltip disableInteractive title="Preview sound">
+                        <span>
+                           <IconButton
+                              size="small"
+                              disabled={globals.defaultSoundId === "none"}
+                              onClick={() => playNotificationSound(globals.defaultSoundId)}
+                              sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                           >
+                              <Icon icon="solar:play-bold" size="small" />
+                           </IconButton>
+                        </span>
+                     </Tooltip>
+                  </Stack>
+               </SettingsField>
+            </Box>
+            <Divider />
+            <Box sx={{ py: 1.25 }}>
+               <SettingsField
+                  label="Message Notification Sound"
+                  helper="Played only for new chat messages."
+               >
+                  <Stack direction="row" spacing={1} alignItems="center">
+                     <Box sx={{ flex: 1 }}>
+                        <CustomAutocomplete
+                           arrow
+                           size="small"
+                           placeholder="Choose a sound"
+                           options={NOTIFICATION_SOUNDS}
+                           getOptionLabel={(o: any) => o?.name || ""}
+                           isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
+                           value={
+                              NOTIFICATION_SOUNDS.find((s) => s.id === globals.messageSoundId) ||
+                              NOTIFICATION_SOUNDS[1]
+                           }
+                           onChange={(next: any) => {
+                              // CustomAutocomplete is value-first.
+                              if (next) setGlobals({ messageSoundId: next.id });
+                           }}
+                        />
+                     </Box>
+                     <Tooltip disableInteractive title="Preview sound">
+                        <span>
+                           <IconButton
+                              size="small"
+                              disabled={globals.messageSoundId === "none"}
+                              onClick={() => playNotificationSound(globals.messageSoundId)}
+                              sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                           >
+                              <Icon icon="solar:play-bold" size="small" />
+                           </IconButton>
+                        </span>
+                     </Tooltip>
+                  </Stack>
+               </SettingsField>
+            </Box>
+            <Divider />
+            <Box sx={{ py: 1.25 }}>
                <Stack spacing={1.5}>
                   <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
                      <Box sx={{ minWidth: 0 }}>
@@ -617,9 +697,6 @@ export default function SystemTab({
                      <RowGroup>
                         {groupEvents.map((def, idx) => {
                            const pref = notifPrefs.events[def.key];
-                           const soundOption =
-                              NOTIFICATION_SOUNDS.find((s) => s.id === pref.soundId) ||
-                              NOTIFICATION_SOUNDS[1];
                            const browserDisabled = browserPermission !== "granted";
                            return (
                               <React.Fragment key={def.key}>
@@ -657,33 +734,6 @@ export default function SystemTab({
                                              }
                                              label={<Typography variant="body2">Sound</Typography>}
                                           />
-                                          <Box sx={{ width: 170 }}>
-                                             <CustomAutocomplete
-                                                arrow
-                                                size="small"
-                                                placeholder="Choose a sound"
-                                                options={NOTIFICATION_SOUNDS}
-                                                getOptionLabel={(o: any) => o?.name || ""}
-                                                isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
-                                                value={soundOption}
-                                                onChange={(next: any) => {
-                                                   // CustomAutocomplete is value-first.
-                                                   if (next) setEventPref(def.key, { soundId: next.id });
-                                                }}
-                                             />
-                                          </Box>
-                                          <Tooltip disableInteractive title="Preview sound">
-                                             <span>
-                                                <IconButton
-                                                   size="small"
-                                                   disabled={pref.soundId === "none"}
-                                                   onClick={() => playNotificationSound(pref.soundId)}
-                                                   sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                                >
-                                                   <Icon icon="solar:play-bold" size="small" />
-                                                </IconButton>
-                                             </span>
-                                          </Tooltip>
                                           <FormControlLabel
                                              control={
                                                 <CustomSwitch

@@ -7,6 +7,7 @@ import {
    eventPrefForCategory,
    isWithinQuietHours,
    resolveNotificationPrefs,
+   soundIdForCategory,
    toastAnchorOrigin,
    validateNotificationPrefsInConfig,
 } from "../src/lib/notificationPrefs";
@@ -154,6 +155,37 @@ describe("notification globals", () => {
       expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { quietHours: { start: "9pm" } } } }).ok).toBe(false);
       expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { retentionDays: 45 } } }).ok).toBe(false);
       expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: "x" } }).ok).toBe(false);
+   });
+
+   it("centralized sounds: defaults, stored values, and bad-value fallback", () => {
+      const fresh = resolveNotificationPrefs(undefined);
+      expect(fresh.globals.defaultSoundId).toBe("chime");
+      expect(fresh.globals.messageSoundId).toBe("pop");
+      const stored = resolveNotificationPrefs({
+         notificationPrefs: { globals: { defaultSoundId: "ding", messageSoundId: "success" } },
+      });
+      expect(stored.globals.defaultSoundId).toBe("ding");
+      expect(stored.globals.messageSoundId).toBe("success");
+      const bad = resolveNotificationPrefs({
+         notificationPrefs: { globals: { defaultSoundId: "siren", messageSoundId: 42 } },
+      });
+      expect(bad.globals.defaultSoundId).toBe("chime");
+      expect(bad.globals.messageSoundId).toBe("pop");
+      expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { defaultSoundId: "siren" } } }).ok).toBe(false);
+      expect(validateNotificationPrefsInConfig({ notificationPrefs: { globals: { messageSoundId: "urgent" } } }).ok).toBe(true);
+   });
+
+   it("soundIdForCategory routes chat to the message sound and everything else to the default", () => {
+      const prefs = resolveNotificationPrefs({
+         notificationPrefs: { globals: { defaultSoundId: "ding", messageSoundId: "success" } },
+      });
+      expect(soundIdForCategory(prefs, "chat.new_message")).toBe("success");
+      expect(soundIdForCategory(prefs, "Chat")).toBe("success");
+      expect(soundIdForCategory(prefs, "order.created")).toBe("ding");
+      expect(soundIdForCategory(prefs, "inventory.low_stock")).toBe("ding");
+      expect(soundIdForCategory(prefs, "Inventory")).toBe("ding");
+      expect(soundIdForCategory(prefs, "something.unknown")).toBe("ding");
+      expect(soundIdForCategory(prefs, undefined)).toBe("ding");
    });
 });
 
