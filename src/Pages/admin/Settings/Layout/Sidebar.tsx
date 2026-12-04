@@ -113,6 +113,12 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab }: SidebarProps) => {
          onItemClick: () => handleSelectTab("appearance"),
       },
       {
+         label: "Courier",
+         icon: "solar:delivery-bold-duotone",
+         selected: active === "courier",
+         onItemClick: () => handleSelectTab("courier"),
+      },
+      {
          label: "Notifications & System",
          icon: "solar:settings-bold-duotone",
          selected: active === "system",

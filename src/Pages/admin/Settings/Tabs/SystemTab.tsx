@@ -34,12 +34,7 @@ import {
    resolveNotificationPrefs,
    toastAnchorOrigin,
 } from "@src/lib/notificationPrefs";
-import CourierProvidersCard from "./CourierProvidersCard";
 import SettingsField from "./SettingsField";
-import {
-   COURIER_STATUSES,
-   resolveDefaultCourierStatus,
-} from "@src/lib/courierSubmission";
 
 interface SystemTabProps {
    values: any;
@@ -128,11 +123,6 @@ const TOAST_STYLE_OPTIONS: { key: NotificationPrefs["toast"]["style"]; name: str
    { key: "standard", name: "Standard" },
    { key: "filled", name: "Filled" },
    { key: "outlined", name: "Outlined" },
-];
-
-const COURIER_STATUS_OPTIONS: { value: string; name: string }[] = [
-   { value: "", name: "— No default —" },
-   ...COURIER_STATUSES.map((s) => ({ value: s, name: s })),
 ];
 
 export default function SystemTab({
@@ -496,39 +486,10 @@ export default function SystemTab({
 
          <Divider />
 
-         {/* Default Courier Status (O4) — persisted in customConfig
-             via the same mechanism as Default Expense Category;
-             applied by the bulk courier submission when no explicit
-             status is chosen. */}
-         <Stack spacing={2}>
-            <SectionHeader
-               title="Courier"
-               description="Choose the courier status new bulk courier submissions start with. Leave it unset to keep the current behaviour."
-            />
-            <SettingsField
-               label="Default Courier Status"
-               helper="Pre-selected in the bulk courier dialog and applied automatically on submission."
-            >
-               <CustomAutocomplete
-                  arrow
-                  size="small"
-                  options={COURIER_STATUS_OPTIONS}
-                  getOptionLabel={(o: any) => o?.name || ""}
-                  isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
-                  value={
-                     COURIER_STATUS_OPTIONS.find(
-                        (o) => o.value === (resolveDefaultCourierStatus(values.customConfig) || ""),
-                     ) || COURIER_STATUS_OPTIONS[0]
-                  }
-                  onChange={(next: any) => {
-                     if (next) onConfigChange("defaultCourierStatus", next.value);
-                  }}
-               />
-            </SettingsField>
-         </Stack>
-
-         {/* Courier Providers (Phase 4, D4) — env-credential status */}
-         <CourierProvidersCard />
+         {/* Courier settings moved to their own Settings section
+             (Tabs/CourierTab.tsx, 2026-12-04) — the Default Courier
+             Status field and the Courier Providers card now live
+             there. Same customConfig keys and handlers. */}
 
          <Divider />
 

@@ -33,6 +33,7 @@ import InvoicesTab from "../Tabs/InvoicesTab";
 import PermissionsTab from "../Tabs/PermissionsTab";
 import AppearanceTab from "../Tabs/AppearanceTab";
 import SystemTab from "../Tabs/SystemTab";
+import CourierTab from "../Tabs/CourierTab";
 import PrefixesTab from "../Tabs/PrefixesTab";
 
 const tabMeta: Record<string, { title: string; subtitle: string; icon: string }> = {
@@ -80,6 +81,11 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
       title: "Appearance & Theme",
       subtitle: "Display preferences are edited in the header appearance drawer.",
       icon: "solar:palette-bold",
+   },
+   courier: {
+      title: "Courier",
+      subtitle: "Default courier status and provider connection status.",
+      icon: "solar:delivery-bold",
    },
    system: {
       title: "Notifications & System Maintenance",
@@ -300,6 +306,8 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             return <PrefixesTab values={formValues} onChange={handleChange} />;
          case "appearance":
             return <AppearanceTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} />;
+         case "courier":
+            return <CourierTab values={formValues} onConfigChange={handleConfigChange} />;
          case "system":
             return (
                <SystemTab
