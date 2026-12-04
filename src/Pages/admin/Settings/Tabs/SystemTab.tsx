@@ -53,8 +53,9 @@ interface SystemTabProps {
 // Redesign (2026-12-02): this tab now follows the Appearance &
 // Theme design language — subtitle1 section titles with a
 // body2 description, Divider-separated sections, 1px borders
-// everywhere, compact bordered switch rows (switch first, then
-// title + description), and shared components throughout
+// everywhere, compact divider-separated switch rows inside one
+// outlined group per section (title + description left, switch
+// right), and shared components throughout
 // (CustomAutocomplete value-first, AntSwitch, SettingsField).
 // The Settings Layout already renders the page heading, so the
 // tab no longer repeats it. Presentation only — every setting
@@ -84,9 +85,10 @@ function SectionHeader({
    );
 }
 
-/** One compact bordered settings row: switch on the left,
- * title + description beside it (Automated Alerts, Toast
- * Display toggles). */
+/** One compact settings row: title + description on the left,
+ * switch aligned on the right. Rows carry no border of their
+ * own — they sit inside a RowGroup whose dividers separate
+ * them (UI Refinement, 2026-12-05). */
 function SwitchRow({
    checked,
    onChange,
@@ -99,21 +101,14 @@ function SwitchRow({
    description: string;
 }) {
    return (
-      <Box
-         sx={{
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: 1,
-            px: 2,
-            py: 1.5,
-         }}
-      >
-         <Stack direction="row" spacing={1.5} alignItems="center">
-            <CustomSwitch
-               checked={checked}
-               onChange={(e) => onChange(e.target.checked)}
-            />
-            <Box>
+      <Box sx={{ py: 1.25 }}>
+         <Stack
+            direction="row"
+            spacing={2}
+            alignItems="center"
+            justifyContent="space-between"
+         >
+            <Box sx={{ minWidth: 0 }}>
                <Typography variant="subtitle2" fontWeight={600}>
                   {title}
                </Typography>
@@ -121,7 +116,30 @@ function SwitchRow({
                   {description}
                </Typography>
             </Box>
+            <CustomSwitch
+               checked={checked}
+               onChange={(e) => onChange(e.target.checked)}
+            />
          </Stack>
+      </Box>
+   );
+}
+
+/** The single outlined container a section's rows live in —
+ * one subtle 1px border around the group, dividers between
+ * rows, instead of a bordered card per row. */
+function RowGroup({ children }: { children: React.ReactNode }) {
+   return (
+      <Box
+         sx={{
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 1,
+            px: 2,
+            py: 0.5,
+         }}
+      >
+         {children}
       </Box>
    );
 }
@@ -363,7 +381,7 @@ export default function SystemTab({
    };
 
    return (
-      <Stack spacing={3}>
+      <Stack spacing={2.5}>
          {/* No page heading inside the tab: the Settings layout
              already renders the "Notifications & System" heading
              above the tab content, so a second one here would
@@ -379,12 +397,14 @@ export default function SystemTab({
                title="Automated Alert Triggers"
                description="Choose which events trigger proactive alerts in the notification drawer."
             />
-            <SwitchRow
-               checked={Boolean(values.enableLowStockAlert)}
-               onChange={(checked) => onChange("enableLowStockAlert", checked)}
-               title="Low-Stock Level Warnings"
-               description="Trigger notification badge when any product stock drops below threshold."
-            />
+            <RowGroup>
+               <SwitchRow
+                  checked={Boolean(values.enableLowStockAlert)}
+                  onChange={(checked) => onChange("enableLowStockAlert", checked)}
+                  title="Low-Stock Level Warnings"
+                  description="Trigger notification badge when any product stock drops below threshold."
+               />
+            </RowGroup>
          </Stack>
 
          {/* Notification Management (2026-12-04): store-wide
@@ -397,40 +417,32 @@ export default function SystemTab({
                title="Global Preferences"
                description="Manage how notifications are delivered across your workspace. Notifications are always recorded in the notification centre, even when delivery is off."
             />
+            <RowGroup>
             <SwitchRow
                checked={globals.enabled}
                onChange={(checked) => setGlobals({ enabled: checked })}
                title="Enable All Notifications"
                description="Master switch for pop-up, sound and browser delivery across every category."
             />
+            <Divider />
             <SwitchRow
                checked={globals.toastEnabled}
                onChange={(checked) => setGlobals({ toastEnabled: checked })}
                title="In-App Toast Notifications"
                description="Show pop-up toasts for new notifications. Category toast choices still apply; the notification centre keeps every record either way."
             />
+            <Divider />
             <SwitchRow
                checked={globals.soundEnabled}
                onChange={(checked) => setGlobals({ soundEnabled: checked })}
                title="Sound Notifications"
                description="Allow sounds for new notifications. Per-category sound choices still apply."
             />
-            <Box
-               sx={{
-                  border: "1px solid",
-                  borderColor: "divider",
-                  borderRadius: 1,
-                  px: 2,
-                  py: 1.5,
-               }}
-            >
+            <Divider />
+            <Box sx={{ py: 1.25 }}>
                <Stack spacing={1.5}>
-                  <Stack direction="row" spacing={1.5} alignItems="center">
-                     <CustomSwitch
-                        checked={globals.browserEnabled}
-                        onChange={(e) => setGlobals({ browserEnabled: e.target.checked })}
-                     />
-                     <Box>
+                  <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
+                     <Box sx={{ minWidth: 0 }}>
                         <Typography variant="subtitle2" fontWeight={600}>
                            Browser Notifications
                         </Typography>
@@ -438,6 +450,10 @@ export default function SystemTab({
                            Show desktop notifications when the app tab is in the background.
                         </Typography>
                      </Box>
+                     <CustomSwitch
+                        checked={globals.browserEnabled}
+                        onChange={(e) => setGlobals({ browserEnabled: e.target.checked })}
+                     />
                   </Stack>
                   {/* Browser Notification Permission — a dedicated
                       panel with the live permission state, what it
@@ -541,6 +557,7 @@ export default function SystemTab({
                   </Box>
                </Stack>
             </Box>
+            <Divider />
             <SwitchRow
                checked={globals.quietHours.enabled}
                onChange={(checked) => setQuietHours({ enabled: checked })}
@@ -569,7 +586,8 @@ export default function SystemTab({
                   </SettingsField>
                </Stack>
             )}
-            <Stack direction="row" spacing={1.5} flexWrap="wrap">
+            <Divider />
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" sx={{ py: 1.25 }}>
                <Button
                   variant="outlined"
                   size="small"
@@ -588,6 +606,7 @@ export default function SystemTab({
                   Clear Read Notifications
                </Button>
             </Stack>
+            </RowGroup>
          </Stack>
 
          <Divider />
@@ -611,123 +630,125 @@ export default function SystemTab({
                title="Notification Categories"
                description="Choose how each event is delivered when it happens. Browser switches apply only where the browser permission above is granted and the global Browser Notifications switch is on."
             />
-            {NOTIFICATION_EVENT_GROUPS.map((group) => (
-               <Stack key={group} spacing={1.5}>
-                  <Typography variant="subtitle2" fontWeight={700}>
-                     {group}
-                  </Typography>
-                  {NOTIFICATION_EVENTS.filter((e) => e.group === group).map((def) => {
-                     const pref = notifPrefs.events[def.key];
-                     const soundOption =
-                        NOTIFICATION_SOUNDS.find((s) => s.id === pref.soundId) ||
-                        NOTIFICATION_SOUNDS[1];
-                     const browserDisabled =
-                        !def.available || browserPermission !== "granted";
-                     return (
-                        <Card
-                           key={def.key}
-                           variant="outlined"
-                           sx={{ borderRadius: 1, opacity: def.available ? 1 : 0.72 }}
-                        >
-                           <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                              <Stack spacing={1.25}>
-                                 <Stack
-                                    direction="row"
-                                    spacing={1}
-                                    alignItems="center"
-                                    justifyContent="space-between"
-                                 >
-                                    <Typography variant="subtitle2" fontWeight={600}>
-                                       {def.label}
-                                    </Typography>
-                                    {!def.available && (
-                                       <Chip
-                                          size="small"
-                                          variant="outlined"
-                                          label="Not available yet"
-                                          sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
-                                       />
-                                    )}
-                                 </Stack>
-                                 <Typography variant="caption" color="text.secondary">
-                                    {def.desc}
-                                    {!def.available && def.unavailableReason
-                                       ? ` ${def.unavailableReason}`
-                                       : ""}
-                                 </Typography>
-                                 <Stack
-                                    direction="row"
-                                    spacing={2}
-                                    alignItems="center"
-                                    flexWrap="wrap"
-                                    useFlexGap
-                                 >
-                                    <FormControlLabel
-                                       control={
-                                          <CustomSwitch
-                                             checked={pref.toast}
-                                             disabled={!def.available}
-                                             onChange={(e) => setEventPref(def.key, { toast: e.target.checked })}
+            {NOTIFICATION_EVENT_GROUPS.map((group) => {
+               const groupEvents = NOTIFICATION_EVENTS.filter((e) => e.group === group);
+               return (
+                  <Stack key={group} spacing={1}>
+                     <Typography variant="subtitle2" fontWeight={700}>
+                        {group}
+                     </Typography>
+                     <RowGroup>
+                        {groupEvents.map((def, idx) => {
+                           const pref = notifPrefs.events[def.key];
+                           const soundOption =
+                              NOTIFICATION_SOUNDS.find((s) => s.id === pref.soundId) ||
+                              NOTIFICATION_SOUNDS[1];
+                           const browserDisabled =
+                              !def.available || browserPermission !== "granted";
+                           return (
+                              <React.Fragment key={def.key}>
+                                 {idx > 0 && <Divider />}
+                                 <Box sx={{ py: 1.5, opacity: def.available ? 1 : 0.72 }}>
+                                    <Stack spacing={1}>
+                                       <Stack
+                                          direction="row"
+                                          spacing={1}
+                                          alignItems="center"
+                                          justifyContent="space-between"
+                                       >
+                                          <Typography variant="subtitle2" fontWeight={600}>
+                                             {def.label}
+                                          </Typography>
+                                          {!def.available && (
+                                             <Chip
+                                                size="small"
+                                                variant="outlined"
+                                                label="Not available yet"
+                                                sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                                             />
+                                          )}
+                                       </Stack>
+                                       <Typography variant="caption" color="text.secondary">
+                                          {def.desc}
+                                          {!def.available && def.unavailableReason
+                                             ? ` ${def.unavailableReason}`
+                                             : ""}
+                                       </Typography>
+                                       <Stack
+                                          direction="row"
+                                          spacing={2}
+                                          alignItems="center"
+                                          flexWrap="wrap"
+                                          useFlexGap
+                                       >
+                                          <FormControlLabel
+                                             control={
+                                                <CustomSwitch
+                                                   checked={pref.toast}
+                                                   disabled={!def.available}
+                                                   onChange={(e) => setEventPref(def.key, { toast: e.target.checked })}
+                                                />
+                                             }
+                                             label={<Typography variant="body2">Toast</Typography>}
                                           />
-                                       }
-                                       label={<Typography variant="body2">Toast</Typography>}
-                                    />
-                                    <FormControlLabel
-                                       control={
-                                          <CustomSwitch
-                                             checked={pref.sound}
-                                             disabled={!def.available}
-                                             onChange={(e) => setEventPref(def.key, { sound: e.target.checked })}
+                                          <FormControlLabel
+                                             control={
+                                                <CustomSwitch
+                                                   checked={pref.sound}
+                                                   disabled={!def.available}
+                                                   onChange={(e) => setEventPref(def.key, { sound: e.target.checked })}
+                                                />
+                                             }
+                                             label={<Typography variant="body2">Sound</Typography>}
                                           />
-                                       }
-                                       label={<Typography variant="body2">Sound</Typography>}
-                                    />
-                                    <Box sx={{ width: 170 }}>
-                                       <CustomAutocomplete
-                                          arrow
-                                          size="small"
-                                          placeholder="Choose a sound"
-                                          disabled={!def.available}
-                                          options={NOTIFICATION_SOUNDS}
-                                          getOptionLabel={(o: any) => o?.name || ""}
-                                          isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
-                                          value={soundOption}
-                                          onChange={(next: any) => {
-                                             // CustomAutocomplete is value-first.
-                                             if (next) setEventPref(def.key, { soundId: next.id });
-                                          }}
-                                       />
-                                    </Box>
-                                    <Tooltip disableInteractive title="Preview sound">
-                                       <span>
-                                          <IconButton
-                                             size="small"
-                                             disabled={!def.available || pref.soundId === "none"}
-                                             onClick={() => playNotificationSound(pref.soundId)}
-                                             sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                                          >
-                                             <Icon icon="solar:play-bold" size="small" />
-                                          </IconButton>
-                                       </span>
-                                    </Tooltip>
-                                    <FormControlLabel
-                                       control={
-                                          <CustomSwitch
-                                             checked={pref.browser}
-                                             disabled={browserDisabled}
-                                             onChange={(e) => setEventPref(def.key, { browser: e.target.checked })}
+                                          <Box sx={{ width: 170 }}>
+                                             <CustomAutocomplete
+                                                arrow
+                                                size="small"
+                                                placeholder="Choose a sound"
+                                                disabled={!def.available}
+                                                options={NOTIFICATION_SOUNDS}
+                                                getOptionLabel={(o: any) => o?.name || ""}
+                                                isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
+                                                value={soundOption}
+                                                onChange={(next: any) => {
+                                                   // CustomAutocomplete is value-first.
+                                                   if (next) setEventPref(def.key, { soundId: next.id });
+                                                }}
+                                             />
+                                          </Box>
+                                          <Tooltip disableInteractive title="Preview sound">
+                                             <span>
+                                                <IconButton
+                                                   size="small"
+                                                   disabled={!def.available || pref.soundId === "none"}
+                                                   onClick={() => playNotificationSound(pref.soundId)}
+                                                   sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                                >
+                                                   <Icon icon="solar:play-bold" size="small" />
+                                                </IconButton>
+                                             </span>
+                                          </Tooltip>
+                                          <FormControlLabel
+                                             control={
+                                                <CustomSwitch
+                                                   checked={pref.browser}
+                                                   disabled={browserDisabled}
+                                                   onChange={(e) => setEventPref(def.key, { browser: e.target.checked })}
+                                                />
+                                             }
+                                             label={<Typography variant="body2">Browser</Typography>}
                                           />
-                                       }
-                                       label={<Typography variant="body2">Browser</Typography>}
-                                    />
-                                 </Stack>
-                              </Stack>
-                           </CardContent>
-                        </Card>
-                     );
-                  })}
-               </Stack>
-            ))}
+                                       </Stack>
+                                    </Stack>
+                                 </Box>
+                              </React.Fragment>
+                           );
+                        })}
+                     </RowGroup>
+                  </Stack>
+               );
+            })}
          </Stack>
          <Divider />
 
@@ -801,18 +822,21 @@ export default function SystemTab({
                      }}
                   />
                </SettingsField>
-               <SwitchRow
-                  checked={notifPrefs.toast.showClose}
-                  onChange={(checked) => setToastCfg({ showClose: checked })}
-                  title="Close button"
-                  description="Show a close (×) button on pop-up messages."
-               />
-               <SwitchRow
-                  checked={notifPrefs.toast.clickawayDismiss}
-                  onChange={(checked) => setToastCfg({ clickawayDismiss: checked })}
-                  title="Click-away dismisses"
-                  description="Clicking anywhere else dismisses the pop-up immediately."
-               />
+               <RowGroup>
+                  <SwitchRow
+                     checked={notifPrefs.toast.showClose}
+                     onChange={(checked) => setToastCfg({ showClose: checked })}
+                     title="Close button"
+                     description="Show a close (×) button on pop-up messages."
+                  />
+                  <Divider />
+                  <SwitchRow
+                     checked={notifPrefs.toast.clickawayDismiss}
+                     onChange={(checked) => setToastCfg({ clickawayDismiss: checked })}
+                     title="Click-away dismisses"
+                     description="Clicking anywhere else dismisses the pop-up immediately."
+                  />
+               </RowGroup>
                <Box>
                   <Button
                      variant="outlined"
@@ -970,7 +994,7 @@ export default function SystemTab({
                title="Data Export"
                description="Download a partial JSON export of store data for snapshots, migration, or support evidence."
             />
-            <Card variant="outlined" sx={{ p: 2.5, borderRadius: 1 }}>
+            <Card variant="outlined" sx={{ p: 2, borderRadius: 1 }}>
                <Stack spacing={2}>
                   <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} spacing={2}>
                      <Stack spacing={0.5}>
@@ -1025,7 +1049,7 @@ export default function SystemTab({
             <Card
                variant="outlined"
                sx={{
-                  p: 2.5,
+                  p: 2,
                   borderRadius: 1,
                   borderColor: "error.main",
                   bgcolor: (theme) => alpha(theme.palette.error.main, 0.04),
