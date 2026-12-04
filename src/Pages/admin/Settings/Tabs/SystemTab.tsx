@@ -356,7 +356,7 @@ export default function SystemTab({
    };
 
    return (
-      <Stack spacing={2.5}>
+      <Stack spacing={2.5} sx={{ maxWidth: 720 }}>
          {/* No page heading inside the tab: the Settings layout
              already renders the "Notifications & System" heading
              above the tab content, so a second one here would
@@ -701,20 +701,28 @@ export default function SystemTab({
                            return (
                               <React.Fragment key={def.key}>
                                  {idx > 0 && <Divider />}
-                                 <Box sx={{ py: 1.5 }}>
-                                    <Stack spacing={1}>
-                                       <Typography variant="subtitle2" fontWeight={600}>
-                                          {def.label}
-                                       </Typography>
-                                       <Typography variant="caption" color="text.secondary">
-                                          {def.desc}
-                                       </Typography>
+                                 <Box sx={{ py: 1.25 }}>
+                                    <Stack
+                                       direction="row"
+                                       spacing={2}
+                                       alignItems="center"
+                                       justifyContent="space-between"
+                                       flexWrap="wrap"
+                                       useFlexGap
+                                    >
+                                       <Box sx={{ minWidth: 0, flex: "1 1 200px" }}>
+                                          <Typography variant="subtitle2" fontWeight={600}>
+                                             {def.label}
+                                          </Typography>
+                                          <Typography variant="caption" color="text.secondary" display="block">
+                                             {def.desc}
+                                          </Typography>
+                                       </Box>
                                        <Stack
                                           direction="row"
-                                          spacing={2}
+                                          spacing={2.5}
                                           alignItems="center"
-                                          flexWrap="wrap"
-                                          useFlexGap
+                                          sx={{ flexShrink: 0 }}
                                        >
                                           <FormControlLabel
                                              control={
