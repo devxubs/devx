@@ -9,11 +9,9 @@ import {
    Box,
    FormControlLabel,
    Card,
-   CardContent,
    Button,
    Alert,
    Chip,
-   CircularProgress,
    Divider,
    IconButton,
    Snackbar,
@@ -207,7 +205,6 @@ export default function SystemTab({
    onResetDefaults,
 }: SystemTabProps) {
    const [openResetDialog, setOpenResetDialog] = useState(false);
-   const [isExporting, setIsExporting] = useState(false);
    const [isResetting, setIsResetting] = useState(false);
    const [previewToastOpen, setPreviewToastOpen] = useState(false);
    const { showSnackbar } = useSnackbar();
@@ -335,33 +332,11 @@ export default function SystemTab({
          showSnackbar("Failed to clear read notifications.", "error");
       }
    };
-   // Audit L-1: factory reset and data export are administrator
-   // actions server-side (requireAdmin). The settings GET reports
-   // that capability separately (canAdminSettings) so editors who
-   // are not admins see them disabled instead of hitting a 403.
+   // Audit L-1: the factory reset is an administrator action
+   // server-side (requireAdmin). The settings GET reports that
+   // capability separately (canAdminSettings) so editors who
+   // are not admins see it disabled instead of hitting a 403.
    const canAdmin = values?.canAdminSettings === true;
-
-   const handleExportData = async () => {
-      setIsExporting(true);
-      try {
-         const res = await fetch("/api/system/export");
-         if (!res.ok) throw new Error("Export failed");
-         const blob = await res.blob();
-         const url = window.URL.createObjectURL(blob);
-         const a = document.createElement("a");
-         a.href = url;
-         a.download = `devx_pos_export_${new Date().toISOString().slice(0, 10)}.json`;
-         document.body.appendChild(a);
-         a.click();
-         a.remove();
-         window.URL.revokeObjectURL(url);
-         showSnackbar("Data export downloaded successfully!", "success");
-      } catch {
-         showSnackbar("Failed to generate data export.", "error");
-      } finally {
-         setIsExporting(false);
-      }
-   };
 
    const handleConfirmReset = async () => {
       setIsResetting(true);
@@ -620,18 +595,20 @@ export default function SystemTab({
          <Divider />
 
          {/* Global Preferences upgrade (2026-12-05): per-event
-             delivery preferences for the full event registry.
-             Events without a real producer render disabled with
-             their reason — their controls save nothing and no
-             code path generates them. Global preferences always
-             win over these per-event choices at delivery time. */}
+             delivery preferences for the event registry. Only
+             events with a real producer are listed (Final
+             Cleanup, 2026-12-05 — unavailable events and their
+             placeholder copy were removed from this page; the
+             registry in the lib is unchanged). Global preferences
+             always win over these per-event choices at delivery
+             time. */}
          <Stack spacing={2}>
             <SectionHeader
                title="Notification Categories"
                description="Choose how each event is delivered when it happens. Browser switches apply only where the browser permission above is granted and the global Browser Notifications switch is on."
             />
             {NOTIFICATION_EVENT_GROUPS.map((group) => {
-               const groupEvents = NOTIFICATION_EVENTS.filter((e) => e.group === group);
+               const groupEvents = NOTIFICATION_EVENTS.filter((e) => e.group === group && e.available);
                return (
                   <Stack key={group} spacing={1}>
                      <Typography variant="subtitle2" fontWeight={700}>
@@ -643,36 +620,17 @@ export default function SystemTab({
                            const soundOption =
                               NOTIFICATION_SOUNDS.find((s) => s.id === pref.soundId) ||
                               NOTIFICATION_SOUNDS[1];
-                           const browserDisabled =
-                              !def.available || browserPermission !== "granted";
+                           const browserDisabled = browserPermission !== "granted";
                            return (
                               <React.Fragment key={def.key}>
                                  {idx > 0 && <Divider />}
-                                 <Box sx={{ py: 1.5, opacity: def.available ? 1 : 0.72 }}>
+                                 <Box sx={{ py: 1.5 }}>
                                     <Stack spacing={1}>
-                                       <Stack
-                                          direction="row"
-                                          spacing={1}
-                                          alignItems="center"
-                                          justifyContent="space-between"
-                                       >
-                                          <Typography variant="subtitle2" fontWeight={600}>
-                                             {def.label}
-                                          </Typography>
-                                          {!def.available && (
-                                             <Chip
-                                                size="small"
-                                                variant="outlined"
-                                                label="Not available yet"
-                                                sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
-                                             />
-                                          )}
-                                       </Stack>
+                                       <Typography variant="subtitle2" fontWeight={600}>
+                                          {def.label}
+                                       </Typography>
                                        <Typography variant="caption" color="text.secondary">
                                           {def.desc}
-                                          {!def.available && def.unavailableReason
-                                             ? ` ${def.unavailableReason}`
-                                             : ""}
                                        </Typography>
                                        <Stack
                                           direction="row"
@@ -685,7 +643,6 @@ export default function SystemTab({
                                              control={
                                                 <CustomSwitch
                                                    checked={pref.toast}
-                                                   disabled={!def.available}
                                                    onChange={(e) => setEventPref(def.key, { toast: e.target.checked })}
                                                 />
                                              }
@@ -695,7 +652,6 @@ export default function SystemTab({
                                              control={
                                                 <CustomSwitch
                                                    checked={pref.sound}
-                                                   disabled={!def.available}
                                                    onChange={(e) => setEventPref(def.key, { sound: e.target.checked })}
                                                 />
                                              }
@@ -706,7 +662,6 @@ export default function SystemTab({
                                                 arrow
                                                 size="small"
                                                 placeholder="Choose a sound"
-                                                disabled={!def.available}
                                                 options={NOTIFICATION_SOUNDS}
                                                 getOptionLabel={(o: any) => o?.name || ""}
                                                 isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
@@ -721,7 +676,7 @@ export default function SystemTab({
                                              <span>
                                                 <IconButton
                                                    size="small"
-                                                   disabled={!def.available || pref.soundId === "none"}
+                                                   disabled={pref.soundId === "none"}
                                                    onClick={() => playNotificationSound(pref.soundId)}
                                                    sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
                                                 >
@@ -982,50 +937,6 @@ export default function SystemTab({
                   <strong>Low-stock threshold:</strong> set per product, with the store default in Products &amp; Stock settings — it is not duplicated here.
                </Typography>
             </Stack>
-         </Stack>
-
-         <Divider />
-
-         {/* Data Export (P2-5: this feature is a partial export, not
-             a backup — the copy below states its exact scope, in
-             line with the deployment guide §7.) */}
-         <Stack spacing={2}>
-            <SectionHeader
-               title="Data Export"
-               description="Download a partial JSON export of store data for snapshots, migration, or support evidence."
-            />
-            <Card variant="outlined" sx={{ p: 2, borderRadius: 1 }}>
-               <Stack spacing={2}>
-                  <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} spacing={2}>
-                     <Stack spacing={0.5}>
-                        <Typography variant="subtitle1" fontWeight={700}>
-                           Export Store Data (Partial)
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                           Generates a JSON export containing: settings, products, categories, units, orders (with items and customer), customers, suppliers, expenses, assets, and roles.
-                        </Typography>
-                        {!canAdmin && (
-                           <Typography variant="caption" color="text.secondary">
-                              Administrator only.
-                           </Typography>
-                        )}
-                     </Stack>
-                     <Button
-                        variant="contained"
-                        color="primary"
-                        startIcon={isExporting ? <CircularProgress size={18} color="inherit" /> : <Icon icon="solar:download-square-bold-duotone" size="small" />}
-                        onClick={handleExportData}
-                        disabled={isExporting || !canAdmin}
-                        sx={{ whiteSpace: "nowrap" }}
-                     >
-                        {isExporting ? "Exporting..." : "Download Data Export"}
-                     </Button>
-                  </Stack>
-                  <Alert severity="warning" sx={{ borderRadius: 1, border: "1px solid", borderColor: "warning.main" }}>
-                     This is NOT a complete backup. It does not include users/passwords, purchases, supplier payments, purchase returns, stock movements, product variants, warehouses, notifications, chat, or audit logs, and there is no restore option for this file. A full backup requires a database dump (mysqldump) run by the administrator — see the deployment guide, §7.
-                  </Alert>
-               </Stack>
-            </Card>
          </Stack>
 
          <Divider />

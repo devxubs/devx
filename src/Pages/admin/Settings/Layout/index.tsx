@@ -89,7 +89,7 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
    },
    system: {
       title: "Notifications & System Maintenance",
-      subtitle: "Alerts, delivery preferences, exports, and factory reset.",
+      subtitle: "Alerts, delivery preferences, and factory reset.",
       icon: "solar:settings-bold",
    },
 };
