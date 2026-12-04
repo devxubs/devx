@@ -3,7 +3,7 @@ import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
 import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
-import { validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
+import { validateDefaultCourierNameInConfig, validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
 import { validateDecreaseStockOnInConfig } from "@src/lib/productSettings";
 import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
 import { validatePrefixSettingValue } from "@src/lib/idGenerator";
@@ -363,6 +363,16 @@ export async function PUT(request: NextRequest) {
          if (!courierVerdict.ok) {
             return NextResponse.json(
                { error: "Validation error", message: courierVerdict.message },
+               { status: 400 },
+            );
+         }
+         // Courier Center (2026-12-04): the Default Courier name
+         // (customConfig.defaultCourierName) is validated the same
+         // way — free text, but it must be a string within the cap.
+         const courierNameVerdict = validateDefaultCourierNameInConfig(body.customConfig);
+         if (!courierNameVerdict.ok) {
+            return NextResponse.json(
+               { error: "Validation error", message: courierNameVerdict.message },
                { status: 400 },
             );
          }

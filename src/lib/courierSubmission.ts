@@ -31,6 +31,97 @@ export const COURIER_STATUSES = [
 
 export type CourierStatus = (typeof COURIER_STATUSES)[number];
 
+/**
+ * The courier NAMES offered by the bulk assignment dialog
+ * (Order/Table.tsx) — manual-workflow couriers the shop hands
+ * parcels to, whether or not a live API integration exists for
+ * them (only Steadfast and Pathao have provider modules). The
+ * dialog is free-text (freeSolo), so this list is a convenience,
+ * never a restriction. Relocated here so the Settings UI offers
+ * exactly the same names (Default Courier, below).
+ */
+export const COURIER_NAMES = [
+   "Pathao",
+   "Steadfast",
+   "RedX",
+   "Paperfly",
+   "Sundarban",
+   "SA Paribahan",
+   "E-Courier",
+   "Manual/Direct",
+] as const;
+
+/** customConfig key the Default Courier (name) setting lives under. */
+export const DEFAULT_COURIER_NAME_KEY = "defaultCourierName";
+
+/**
+ * The configured Default Courier name from a settings
+ * customConfig blob, or null when unset. The name is free text
+ * (the bulk dialog accepts any name); it is only trimmed and
+ * length-capped here — never validated against COURIER_NAMES.
+ */
+export function resolveDefaultCourierName(
+   customConfig: unknown,
+): string | null {
+   if (
+      !customConfig ||
+      typeof customConfig !== "object" ||
+      Array.isArray(customConfig)
+   ) {
+      return null;
+   }
+   const raw = (customConfig as Record<string, unknown>)[
+      DEFAULT_COURIER_NAME_KEY
+   ];
+   if (typeof raw !== "string") return null;
+   const trimmed = raw.trim();
+   return trimmed ? trimmed.slice(0, 60) : null;
+}
+
+export type DefaultCourierNameValidation =
+   | { ok: true; value: string | null }
+   | { ok: false; message: string };
+
+/**
+ * Validate a candidate Default Courier name VALUE. Empty / null /
+ * undefined mean "unset" and are valid. Any other value must be
+ * a string of at most 60 characters (after trimming).
+ */
+export function validateDefaultCourierNameValue(
+   value: unknown,
+): DefaultCourierNameValidation {
+   if (value === undefined || value === null) return { ok: true, value: null };
+   if (typeof value !== "string") {
+      return { ok: false, message: `${DEFAULT_COURIER_NAME_KEY} must be a string.` };
+   }
+   const trimmed = value.trim();
+   if (!trimmed) return { ok: true, value: null };
+   if (trimmed.length > 60) {
+      return {
+         ok: false,
+         message: `${DEFAULT_COURIER_NAME_KEY} must be at most 60 characters.`,
+      };
+   }
+   return { ok: true, value: trimmed };
+}
+
+/** Validate the defaultCourierName key inside a customConfig payload. */
+export function validateDefaultCourierNameInConfig(
+   customConfig: unknown,
+): DefaultCourierNameValidation {
+   if (
+      !customConfig ||
+      typeof customConfig !== "object" ||
+      Array.isArray(customConfig) ||
+      !(DEFAULT_COURIER_NAME_KEY in customConfig)
+   ) {
+      return { ok: true, value: null };
+   }
+   return validateDefaultCourierNameValue(
+      (customConfig as Record<string, unknown>)[DEFAULT_COURIER_NAME_KEY],
+   );
+}
+
 /** customConfig key the Default Courier Status setting lives under. */
 export const DEFAULT_COURIER_STATUS_KEY = "defaultCourierStatus";
 

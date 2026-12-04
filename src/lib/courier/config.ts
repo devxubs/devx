@@ -28,6 +28,10 @@ export interface CourierProviderStatus {
    configured: boolean;
    /** Env key NAMES still missing — names only, never values. */
    missing: string[];
+   /** All required env key NAMES for this provider (public —
+    * they are documented in .env.example). Lets the Settings
+    * surface show a per-key set/missing checklist. */
+   required: string[];
 }
 
 interface ProviderSpec {
@@ -105,6 +109,7 @@ export function getProviderStatus(
       label: PROVIDER_SPECS[provider].label,
       configured: missing.length === 0,
       missing,
+      required: [...PROVIDER_SPECS[provider].requiredEnv],
    };
 }
 

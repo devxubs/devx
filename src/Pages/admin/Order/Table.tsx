@@ -50,7 +50,9 @@ import { mapOrderToInvoiceData } from "./Details/helpers";
 import { useSettings } from "@src/lib/settingsContext";
 import { useSnackbar } from "@src/lib/snackbarContext";
 import {
+   COURIER_NAMES,
    COURIER_STATUSES,
+   resolveDefaultCourierName,
    resolveDefaultCourierStatus,
    partitionBulkResults,
    selectCourierPrintRows,
@@ -97,16 +99,10 @@ const statusLabelToApi: Record<string, string> = {
    Failed: "FAILED",
 };
 
-const BULK_COURIERS = [
-   "Pathao",
-   "Steadfast",
-   "RedX",
-   "Paperfly",
-   "Sundarban",
-   "SA Paribahan",
-   "E-Courier",
-   "Manual/Direct",
-];
+// The offered courier names live in lib/courierSubmission
+// (COURIER_NAMES) so Settings → Courier offers the same list
+// for the Default Courier setting.
+const BULK_COURIERS = COURIER_NAMES;
 // O4: the supported courier statuses live in lib/courierSubmission
 // (one shared list for this modal, Settings, and the APIs).
 const BULK_COURIER_STATUSES = COURIER_STATUSES;
@@ -921,6 +917,15 @@ const OrderTable = () => {
                            // "Keep current" before submitting.
                            setBulkCourierStatus(
                               resolveDefaultCourierStatus(
+                                 settings?.customConfig,
+                              ) || "",
+                           );
+                           // Courier Center (2026-12-04): pre-fill
+                           // the configured Default Courier name
+                           // (Settings → Courier) the same way; the
+                           // user can still pick or type another.
+                           setBulkCourier(
+                              resolveDefaultCourierName(
                                  settings?.customConfig,
                               ) || "",
                            );

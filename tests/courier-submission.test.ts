@@ -1,8 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+   COURIER_NAMES,
    COURIER_STATUSES,
    normalizeCourierStatus,
    isSupportedCourierStatus,
+   resolveDefaultCourierName,
+   validateDefaultCourierNameInConfig,
+   validateDefaultCourierNameValue,
    validateDefaultCourierStatusValue,
    validateDefaultCourierStatusInConfig,
    resolveDefaultCourierStatus,
@@ -229,5 +233,37 @@ describe("bulk result partitioning → print set (O3)", () => {
          formatFailedOrdersSummary([{ id: "7", ok: false }]),
       ).toBe("7 (Failed)");
       expect(formatFailedOrdersSummary([])).toBe("");
+   });
+});
+
+describe("default courier name (Courier Center)", () => {
+   it("offers the same names the bulk dialog offers", () => {
+      expect(COURIER_NAMES).toContain("Steadfast");
+      expect(COURIER_NAMES).toContain("Pathao");
+      expect(COURIER_NAMES.length).toBe(8);
+   });
+
+   it("resolves the stored name, trimmed, or null when unset/invalid", () => {
+      expect(resolveDefaultCourierName({ defaultCourierName: "  Steadfast " })).toBe("Steadfast");
+      expect(resolveDefaultCourierName({ defaultCourierName: "My Own Courier" })).toBe("My Own Courier");
+      expect(resolveDefaultCourierName({})).toBeNull();
+      expect(resolveDefaultCourierName({ defaultCourierName: "   " })).toBeNull();
+      expect(resolveDefaultCourierName({ defaultCourierName: 42 })).toBeNull();
+      expect(resolveDefaultCourierName(undefined)).toBeNull();
+   });
+
+   it("validates values: free text ok, non-strings and overlong rejected", () => {
+      expect(validateDefaultCourierNameValue("Pathao")).toEqual({ ok: true, value: "Pathao" });
+      expect(validateDefaultCourierNameValue("")).toEqual({ ok: true, value: null });
+      expect(validateDefaultCourierNameValue(undefined)).toEqual({ ok: true, value: null });
+      expect(validateDefaultCourierNameValue(42).ok).toBe(false);
+      expect(validateDefaultCourierNameValue("x".repeat(61)).ok).toBe(false);
+      expect(validateDefaultCourierNameValue("x".repeat(60)).ok).toBe(true);
+   });
+
+   it("validates inside a config payload and ignores absent keys", () => {
+      expect(validateDefaultCourierNameInConfig({})).toEqual({ ok: true, value: null });
+      expect(validateDefaultCourierNameInConfig({ defaultCourierName: "RedX" }).ok).toBe(true);
+      expect(validateDefaultCourierNameInConfig({ defaultCourierName: {} }).ok).toBe(false);
    });
 });

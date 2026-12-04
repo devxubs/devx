@@ -29,6 +29,7 @@ interface ProviderStatus {
    label: string;
    configured: boolean;
    missing: string[];
+   required?: string[];
 }
 
 export default function CourierProvidersCard() {
@@ -105,12 +106,32 @@ export default function CourierProvidersCard() {
                                     verification (D5) is complete.
                                  </Typography>
                               ) : (
-                                 <Typography variant="body2" color="text.secondary">
-                                    Not connected. Courier integrations are
-                                    configured on the server by your system
-                                    administrator — there is nothing to enter
-                                    here.
-                                 </Typography>
+                                 <>
+                                    <Typography variant="body2" color="text.secondary">
+                                       Not connected. Courier integrations are
+                                       configured on the server by your system
+                                       administrator — there is nothing to enter
+                                       here.
+                                    </Typography>
+                                    {p.missing.length > 0 && (
+                                       <Box>
+                                          <Typography variant="caption" color="text.secondary">
+                                             Missing on the server:
+                                          </Typography>
+                                          <Stack direction="row" spacing={0.75} flexWrap="wrap" mt={0.5} useFlexGap>
+                                             {p.missing.map((key) => (
+                                                <Chip
+                                                   key={key}
+                                                   size="small"
+                                                   variant="outlined"
+                                                   label={key}
+                                                   sx={{ height: 22, fontSize: 11, fontFamily: "monospace" }}
+                                                />
+                                             ))}
+                                          </Stack>
+                                       </Box>
+                                    )}
+                                 </>
                               )}
                            </Stack>
                         </CardContent>
