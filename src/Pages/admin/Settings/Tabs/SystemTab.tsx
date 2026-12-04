@@ -26,6 +26,9 @@ import CustomSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import AlertDialog from "@src/components/AlertDialog";
 import {
+   BROWSER_PERMISSION_META,
+   BrowserPermissionState,
+   deriveBrowserPermissionState,
    NOTIFICATION_EVENT_ROWS,
    NOTIFICATION_PREFS_KEY,
    NOTIFICATION_SOUNDS,
@@ -220,26 +223,69 @@ export default function SystemTab({
       setGlobals({
          quietHours: { ...globals.quietHours, ...patch },
       });
-   // Browser permission is a browser-side fact, not a setting:
-   // read it live so the channel status never claims "enabled"
-   // when the browser has not granted (or has blocked) it.
-   const [browserPermission, setBrowserPermission] = useState<
-      "granted" | "denied" | "default" | "unsupported"
-   >("default");
+   // Browser permission is a browser-side fact, not a setting.
+   // It is tracked LIVE — re-read on focus/visibility changes
+   // and via the Permissions API where available — so the UI
+   // never shows a stale state after the user changes it in
+   // the browser's own settings. Five states are distinguished
+   // (see deriveBrowserPermissionState): an insecure origin
+   // (plain-HTTP LAN address) has no Notification API at all
+   // and must not be reported as an unsupported browser.
+   const [browserPermission, setBrowserPermission] =
+      useState<BrowserPermissionState>("default");
+   const [showPermissionGuide, setShowPermissionGuide] = useState(false);
    useEffect(() => {
-      if (typeof window === "undefined" || !("Notification" in window)) {
-         setBrowserPermission("unsupported");
-      } else {
-         setBrowserPermission(window.Notification.permission);
+      const read = () =>
+         setBrowserPermission(
+            deriveBrowserPermissionState({
+               isSecureContext: window.isSecureContext,
+               hasNotificationApi: "Notification" in window,
+               permission:
+                  "Notification" in window
+                     ? window.Notification.permission
+                     : null,
+            }),
+         );
+      read();
+      window.addEventListener("focus", read);
+      document.addEventListener("visibilitychange", read);
+      let permStatus: PermissionStatus | null = null;
+      try {
+         void navigator.permissions
+            ?.query({ name: "notifications" as PermissionName })
+            .then((status) => {
+               permStatus = status;
+               status.addEventListener?.("change", read);
+            })
+            .catch(() => {});
+      } catch {
+         // Permissions API unavailable — focus/visibility re-reads still apply.
       }
+      return () => {
+         window.removeEventListener("focus", read);
+         document.removeEventListener("visibilitychange", read);
+         permStatus?.removeEventListener?.("change", read);
+      };
    }, []);
    const requestBrowserPermission = async () => {
+      // Only ever called from an explicit click, and only in the
+      // "default" state — a denied permission is never re-asked
+      // (the browser would refuse the prompt anyway).
       try {
          const result = await window.Notification.requestPermission();
-         setBrowserPermission(result);
+         setBrowserPermission(
+            deriveBrowserPermissionState({
+               isSecureContext: window.isSecureContext,
+               hasNotificationApi: true,
+               permission: result,
+            }),
+         );
          if (result === "granted") setGlobals({ browserEnabled: true });
       } catch {
-         // Permission prompt unavailable — status stays as-is.
+         showSnackbar(
+            "The browser blocked the permission request. Check the site settings in the address bar.",
+            "error",
+         );
       }
    };
    const handleMarkAllRead = async () => {
@@ -386,28 +432,106 @@ export default function SystemTab({
                         </Typography>
                      </Box>
                   </Stack>
-                  <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-                     <Typography variant="caption" color="text.secondary">
-                        Browser permission:{" "}
-                        {browserPermission === "granted"
-                           ? "granted"
-                           : browserPermission === "denied"
-                             ? "blocked in this browser"
-                             : browserPermission === "unsupported"
-                               ? "not supported in this browser"
-                               : "not requested yet"}
-                        .
-                     </Typography>
-                     {browserPermission === "default" && (
-                        <Button
-                           variant="outlined"
-                           size="small"
-                           onClick={requestBrowserPermission}
-                        >
-                           Request Permission
-                        </Button>
-                     )}
-                  </Stack>
+                  {/* Browser Notification Permission — a dedicated
+                      panel with the live permission state, what it
+                      means, and the one action that applies. Web
+                      pages cannot open the browser's settings, so
+                      the denied state's button reveals the manual
+                      steps instead of pretending to open them. */}
+                  <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 1.5 }}>
+                     <Stack spacing={1}>
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Browser Notification Permission
+                           </Typography>
+                           <Chip
+                              size="small"
+                              label={BROWSER_PERMISSION_META[browserPermission].label}
+                              color={
+                                 browserPermission === "granted"
+                                    ? "success"
+                                    : browserPermission === "denied"
+                                      ? "error"
+                                      : browserPermission === "default"
+                                        ? "warning"
+                                        : "default"
+                              }
+                              variant={browserPermission === "granted" ? "filled" : "outlined"}
+                              sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                           />
+                        </Stack>
+                        <Typography variant="body2" color="text.secondary">
+                           {BROWSER_PERMISSION_META[browserPermission].helper}
+                           {browserPermission === "granted" && !globals.browserEnabled
+                              ? " Turn on the Browser Notifications switch above to use them."
+                              : ""}
+                        </Typography>
+                        {browserPermission === "default" && (
+                           <Box>
+                              <Button
+                                 variant="contained"
+                                 size="small"
+                                 onClick={requestBrowserPermission}
+                              >
+                                 Enable Browser Notifications
+                              </Button>
+                           </Box>
+                        )}
+                        {browserPermission === "granted" && (
+                           <Box>
+                              <Button
+                                 variant="outlined"
+                                 size="small"
+                                 disabled
+                                 startIcon={<Icon icon="solar:check-circle-bold" size="small" />}
+                              >
+                                 Permission Granted
+                              </Button>
+                           </Box>
+                        )}
+                        {browserPermission === "denied" && (
+                           <Box>
+                              <Button
+                                 variant="outlined"
+                                 size="small"
+                                 onClick={() => setShowPermissionGuide((v) => !v)}
+                              >
+                                 Open Browser Settings
+                              </Button>
+                           </Box>
+                        )}
+                        {browserPermission === "denied" && showPermissionGuide && (
+                           <Box
+                              sx={{
+                                 border: "1px solid",
+                                 borderColor: "divider",
+                                 borderRadius: 1,
+                                 px: 2,
+                                 py: 1.5,
+                                 bgcolor: "background.default",
+                              }}
+                           >
+                              <Stack spacing={0.75}>
+                                 <Typography variant="body2">
+                                    A web page cannot open the browser&apos;s settings for you — allow notifications manually:
+                                 </Typography>
+                                 <Typography variant="body2" color="text.secondary">
+                                    1. Click the tune / lock icon at the left of the address bar.
+                                 </Typography>
+                                 <Typography variant="body2" color="text.secondary">
+                                    2. Open <strong>Site settings</strong> for this DevX POS address.
+                                 </Typography>
+                                 <Typography variant="body2" color="text.secondary">
+                                    3. Find <strong>Notifications</strong> and choose <strong>Allow</strong>.
+                                 </Typography>
+                                 <Typography variant="body2" color="text.secondary">
+                                    4. Come back to this tab — the status above updates on its own.
+                                 </Typography>
+                              </Stack>
+                           </Box>
+                        )}
+                     </Stack>
+                  </Box>
                </Stack>
             </Box>
             <SwitchRow
@@ -705,10 +829,12 @@ export default function SystemTab({
                         : browserPermission === "granted"
                           ? "Active"
                           : browserPermission === "denied"
-                            ? "Blocked by browser"
-                            : browserPermission === "unsupported"
-                              ? "Not supported"
-                              : "Permission needed"
+                            ? "Permission denied"
+                            : browserPermission === "insecure"
+                              ? "HTTPS required"
+                              : browserPermission === "unsupported"
+                                ? "Not supported"
+                                : "Not requested"
                   }
                   statusColor={
                      globals.browserEnabled && browserPermission === "granted"

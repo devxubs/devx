@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+   BROWSER_PERMISSION_META,
    DEFAULT_GLOBALS,
    DEFAULT_TOAST_CONFIG,
+   deriveBrowserPermissionState,
    eventPrefForCategory,
    isWithinQuietHours,
    resolveNotificationPrefs,
@@ -172,5 +174,37 @@ describe("isWithinQuietHours", () => {
       expect(isWithinQuietHours(qh, at(3, 0))).toBe(true);
       expect(isWithinQuietHours(qh, at(7, 0))).toBe(false);
       expect(isWithinQuietHours(qh, at(12, 0))).toBe(false);
+   });
+});
+
+describe("deriveBrowserPermissionState", () => {
+   it("insecure context wins over everything", () => {
+      expect(
+         deriveBrowserPermissionState({ isSecureContext: false, hasNotificationApi: false, permission: null }),
+      ).toBe("insecure");
+      expect(
+         deriveBrowserPermissionState({ isSecureContext: false, hasNotificationApi: true, permission: "granted" }),
+      ).toBe("insecure");
+   });
+   it("missing API (or unknown permission) is unsupported", () => {
+      expect(
+         deriveBrowserPermissionState({ isSecureContext: true, hasNotificationApi: false, permission: null }),
+      ).toBe("unsupported");
+      expect(
+         deriveBrowserPermissionState({ isSecureContext: true, hasNotificationApi: true, permission: null }),
+      ).toBe("unsupported");
+   });
+   it("passes the API permission through", () => {
+      for (const p of ["granted", "denied", "default"] as const) {
+         expect(
+            deriveBrowserPermissionState({ isSecureContext: true, hasNotificationApi: true, permission: p }),
+         ).toBe(p);
+      }
+   });
+   it("every state has a label and helper", () => {
+      for (const state of ["granted", "denied", "default", "unsupported", "insecure"] as const) {
+         expect(BROWSER_PERMISSION_META[state].label.length).toBeGreaterThan(0);
+         expect(BROWSER_PERMISSION_META[state].helper.length).toBeGreaterThan(0);
+      }
    });
 });

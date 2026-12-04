@@ -155,6 +155,66 @@ export function fireBrowserNotification(title: string, body: string): void {
    }
 }
 
+// ── Browser permission state (settings UX) ──────────────────
+//
+// The permission UX distinguishes five states because each one
+// needs different guidance. The Notification API only exists in
+// secure contexts (HTTPS, or localhost which browsers treat as
+// secure): on a plain-HTTP LAN address — common for a POS on
+// shop Wi-Fi — the API is absent entirely, which must not be
+// reported as a generic "unsupported browser".
+
+export type BrowserPermissionState =
+   | "granted"
+   | "denied"
+   | "default"
+   | "unsupported"
+   | "insecure";
+
+/** Pure derivation from the three environment facts, so the
+ * precedence (insecure → unsupported → the API's own value) is
+ * testable without a browser. */
+export function deriveBrowserPermissionState(env: {
+   isSecureContext: boolean;
+   hasNotificationApi: boolean;
+   permission: NotificationPermission | null;
+}): BrowserPermissionState {
+   if (!env.isSecureContext) return "insecure";
+   if (!env.hasNotificationApi || env.permission === null) return "unsupported";
+   return env.permission;
+}
+
+export const BROWSER_PERMISSION_META: Record<
+   BrowserPermissionState,
+   { label: string; helper: string }
+> = {
+   default: {
+      label: "Not Requested",
+      helper:
+         "The browser has not been asked yet. Use the button below and choose Allow in the browser prompt.",
+   },
+   granted: {
+      label: "Permission Granted",
+      helper:
+         "This browser allows DevX POS to show desktop notifications when the tab is in the background.",
+   },
+   denied: {
+      label: "Permission Denied",
+      helper:
+         "Notifications are blocked for this site. The browser will not show the prompt again, so they must be allowed manually in the browser's site settings.",
+   },
+   unsupported: {
+      label: "Browser Not Supported",
+      helper:
+         "This browser does not support desktop notifications. In-app pop-ups and the notification centre still work.",
+   },
+   insecure: {
+      label: "Insecure Context (HTTPS Required)",
+      helper:
+         "Desktop notifications only work on secure pages. Open DevX POS through https:// or localhost to enable them — a plain http:// address on the local network cannot use them.",
+   },
+};
+
 export const NOTIFICATION_EVENT_ROWS: {
    key: string;
    label: string;
