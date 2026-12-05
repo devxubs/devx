@@ -45,9 +45,11 @@ export interface NotificationEventPref {
    toast: boolean;
    sound: boolean;
    soundId: string;
-   /** Per-event browser (desktop) channel opt-in. Delivery
-    * additionally requires globals.browserEnabled AND the
-    * browser's own permission grant. */
+   /** Retained for storage compatibility. Per-event browser
+    * switches were removed from the Categories UI (2026-12-05);
+    * browser delivery is controlled solely by
+    * globals.browserEnabled, so this stored value is preserved
+    * but no longer consulted at delivery time. */
    browser: boolean;
 }
 

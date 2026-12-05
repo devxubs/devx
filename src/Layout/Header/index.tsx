@@ -144,9 +144,15 @@ const Header = () => {
                         soundIdForCategory(prefs, soundCandidate.category),
                      );
                   }
-                  const browserCandidate = fresh.find(
-                     (n: any) => eventPrefForCategory(prefs, n.category).browser,
-                  );
+                  // Browser delivery is governed by the single
+                  // global Browser Notifications switch (per-event
+                  // browser switches were removed from the
+                  // Categories UI, 2026-12-05): any fresh
+                  // notification may raise the desktop alert when
+                  // the global channel is on, permission is
+                  // granted (checked inside fireBrowserNotification),
+                  // quiet hours are off, and the tab is hidden.
+                  const browserCandidate = fresh[0];
                   if (
                      browserCandidate &&
                      globals.browserEnabled &&

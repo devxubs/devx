@@ -685,7 +685,7 @@ export default function SystemTab({
          <Stack spacing={2}>
             <SectionHeader
                title="Notification Categories"
-               description="Choose how each event is delivered when it happens. Browser switches apply only where the browser permission above is granted and the global Browser Notifications switch is on."
+               description="Choose how each event is delivered when it happens. Browser notifications are controlled once, globally, in Global Preferences above."
             />
             {NOTIFICATION_EVENT_GROUPS.map((group) => {
                const groupEvents = NOTIFICATION_EVENTS.filter((e) => e.group === group && e.available);
@@ -697,7 +697,6 @@ export default function SystemTab({
                      <RowGroup>
                         {groupEvents.map((def, idx) => {
                            const pref = notifPrefs.events[def.key];
-                           const browserDisabled = browserPermission !== "granted";
                            return (
                               <React.Fragment key={def.key}>
                                  {idx > 0 && <Divider />}
@@ -743,17 +742,6 @@ export default function SystemTab({
                                                 />
                                              }
                                              label={<Typography variant="body2">Sound</Typography>}
-                                          />
-                                          <FormControlLabel
-                                             sx={{ gap: 1, ml: 0, mr: 0 }}
-                                             control={
-                                                <CustomSwitch
-                                                   checked={pref.browser}
-                                                   disabled={browserDisabled}
-                                                   onChange={(e) => setEventPref(def.key, { browser: e.target.checked })}
-                                                />
-                                             }
-                                             label={<Typography variant="body2">Browser</Typography>}
                                           />
                                        </Stack>
                                     </Stack>
