@@ -428,17 +428,13 @@ const Sidebar = () => {
          {/* Account section — pinned below the scrolling nav
              (the nav Stack above is flex:1 with overflow auto,
              so this stays at the bottom of the sidebar). The
-             Settings entry inside its popup follows the same
-             permission rule the old Settings nav item used
-             (admin, or the settings/setting key). */}
+             Settings entry inside its popup is shown to every
+             signed-in user — the Settings experience scopes
+             itself by the settings permission (full vs the
+             five-section limited experience). */}
          <SidebarAccount
             user={user}
             layout={layout}
-            canSeeSettings={
-               isAdmin ||
-               permissions?.["settings"] === true ||
-               permissions?.["setting"] === true
-            }
             onNavigate={() => {
                if (isSmDown) {
                   globalState.set("layoutFull", false);

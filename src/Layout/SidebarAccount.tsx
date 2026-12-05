@@ -59,14 +59,12 @@ const CLOSE_MS = 150;
 interface SidebarAccountProps {
    user: any;
    layout: boolean; // true = expanded sidebar
-   canSeeSettings: boolean;
    onNavigate?: () => void; // closes the mobile drawer after an action
 }
 
 export default function SidebarAccount({
    user,
    layout,
-   canSeeSettings,
    onNavigate,
 }: SidebarAccountProps) {
    const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -200,19 +198,27 @@ export default function SidebarAccount({
                         <Icon icon="solar:palette-bold-duotone" size="small" />
                         <Typography variant="body2">Personalization</Typography>
                      </ButtonBase>
-                     {canSeeSettings && (
-                        <ButtonBase
-                           sx={itemSx}
-                           onClick={() => {
-                              requestClose();
-                              window.dispatchEvent(new Event("devx:open-settings"));
-                              onNavigate?.();
-                           }}
-                        >
-                           <Icon icon="solar:settings-bold-duotone" size="small" />
-                           <Typography variant="body2">Settings</Typography>
-                        </ButtonBase>
-                     )}
+                     {/* Settings is available to EVERY signed-in
+                         user (Limited Settings): the Settings
+                         experience scopes itself — full access
+                         with the settings permission, the
+                         five-section limited experience without
+                         it — and every write stays enforced
+                         server-side. This entry is therefore not
+                         permission-gated; it renders with the
+                         account popup, before and after the
+                         permissions load, so it never flickers. */}
+                     <ButtonBase
+                        sx={itemSx}
+                        onClick={() => {
+                           requestClose();
+                           window.dispatchEvent(new Event("devx:open-settings"));
+                           onNavigate?.();
+                        }}
+                     >
+                        <Icon icon="solar:settings-bold-duotone" size="small" />
+                        <Typography variant="body2">Settings</Typography>
+                     </ButtonBase>
                   </Stack>
 
                   <Divider sx={{ my: 1 }} />
