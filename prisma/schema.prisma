@@ -35,17 +35,63 @@ model User {
   // so nobody is logged out by the rollout itself.
   tokenVersion  Int        @default(0)
 
+  // Two-factor authentication (Phase E5): the TOTP secret is
+  // stored ONLY as AES-256-GCM ciphertext (never plaintext);
+  // twoFactorEnabled stays false until enrollment verification
+  // succeeds, so a pending secret can never authenticate;
+  // totpLastUsedStep is the highest TOTP time step ever accepted
+  // for this account — the monotonic replay guard.
+  totpSecret        String?
+  twoFactorEnabled  Boolean @default(false)
+  totpLastUsedStep  BigInt?
+
   ordersHandled Order[]    @relation("OrderEmployee")
   purchases     Purchase[]
   expenses      Expense[]
   supplierPayments SupplierPayment[]
   auditLogs       AuditLog[]       @relation("AuditActor")
   purchaseReturns PurchaseReturn[]
+  twoFactorRecoveryCodes TwoFactorRecoveryCode[]
+  twoFactorChallenges    TwoFactorChallenge[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([email])
+}
+
+// Phase E5: one row per recovery code. Codes are stored ONLY as
+// bcrypt hashes; a code is consumed by atomically setting usedAt
+// (guarded on usedAt being null), so it can never be spent twice.
+model TwoFactorRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Phase E5: one row per issued login challenge. tokenHash is the
+// SHA-256 of the challenge JWT's jti (the raw jti is never
+// stored); the challenge endpoint binds the JWT subject, this
+// record, and the live user state before any code is checked.
+// Consumption and the failed-attempt budget are enforced with
+// guarded atomic updates on consumedAt / failedAttempts.
+model TwoFactorChallenge {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  failedAttempts Int       @default(0)
+  createdAt      DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 enum UserStatus {

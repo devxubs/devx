@@ -22,15 +22,27 @@
  * themselves live in Audit Logs, where successful (LOGIN) and
  * failed (LOGIN_FAILED) sign-ins are written by the auth API.
  *
- * Deliberately NOT here: an active-sessions list and
- * two-factor authentication. DevX does not track individual
- * sessions (revocation is version-based), so a session list
- * would be fabricated; 2FA still needs TOTP secret storage,
- * which has not been approved.
+ * Deliberately NOT here: an active-sessions list. DevX does
+ * not track individual sessions (revocation is version-based),
+ * so a session list would be fabricated.
+ *
+ * Two-Factor Authentication (Phase E5): the section below is
+ * backed by /api/auth/2fa/* — enrollment with password
+ * re-authentication, a QR + manual setup key, recovery codes
+ * shown exactly once, and disable/regenerate behind password +
+ * a current second factor.
  */
 
-import React, { useState } from "react";
-import { Box, Button, Stack, TextField, Typography } from "@mui/material";
+import React, { useEffect, useState } from "react";
+import {
+   Box,
+   Button,
+   Checkbox,
+   FormControlLabel,
+   Stack,
+   TextField,
+   Typography,
+} from "@mui/material";
 import AlertDialog from "@src/components/AlertDialog";
 import SettingsField from "./SettingsField";
 import { resolveSecurityAlertConfig } from "@src/lib/securityAlerts";
@@ -102,6 +114,132 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
    const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
    const [loggingOutAll, setLoggingOutAll] = useState(false);
    const [logoutAllError, setLogoutAllError] = useState<string | null>(null);
+
+   // Two-Factor Authentication (Phase E5). The enabled flag
+   // comes from /api/auth/me (the owner's own account state);
+   // every mutation goes to /api/auth/2fa/* and reports through
+   // tfError / tfSuccess.
+   const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean | null>(null);
+   const [tfStep, setTfStep] = useState<"idle" | "enroll-password" | "enroll-verify" | "codes">("idle");
+   const [tfPassword, setTfPassword] = useState("");
+   const [tfCode, setTfCode] = useState("");
+   const [tfUseRecovery, setTfUseRecovery] = useState(false);
+   const [tfEnrollData, setTfEnrollData] = useState<{ qrDataUrl: string; manualSetupKey: string } | null>(null);
+   const [tfRecoveryCodes, setTfRecoveryCodes] = useState<string[]>([]);
+   const [tfCodesSaved, setTfCodesSaved] = useState(false);
+   const [tfBusy, setTfBusy] = useState(false);
+   const [tfError, setTfError] = useState<string | null>(null);
+   const [tfSuccess, setTfSuccess] = useState<string | null>(null);
+
+   useEffect(() => {
+      let cancelled = false;
+      fetch("/api/auth/me")
+         .then((res) => (res.ok ? res.json() : null))
+         .then((data) => {
+            if (!cancelled && data?.user) {
+               setTwoFactorEnabled(Boolean(data.user.twoFactorEnabled));
+            }
+         })
+         .catch(() => {});
+      return () => {
+         cancelled = true;
+      };
+   }, []);
+
+   const post2fa = async (path: string, payload: Record<string, unknown>) => {
+      const res = await fetch(path, {
+         method: "POST",
+         headers: { "Content-Type": "application/json" },
+         body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+         throw new Error(data?.error || "Something went wrong");
+      }
+      return data;
+   };
+
+   const resetTfFlow = () => {
+      setTfStep("idle");
+      setTfPassword("");
+      setTfCode("");
+      setTfUseRecovery(false);
+      setTfEnrollData(null);
+      setTfRecoveryCodes([]);
+      setTfCodesSaved(false);
+   };
+
+   const handleTfSetup = async () => {
+      setTfError(null);
+      setTfSuccess(null);
+      setTfBusy(true);
+      try {
+         const data = await post2fa("/api/auth/2fa/setup", { currentPassword: tfPassword });
+         setTfEnrollData({ qrDataUrl: data.qrDataUrl, manualSetupKey: data.manualSetupKey });
+         setTfPassword("");
+         setTfStep("enroll-verify");
+      } catch (e) {
+         setTfError(e instanceof Error ? e.message : "Something went wrong");
+      } finally {
+         setTfBusy(false);
+      }
+   };
+
+   const handleTfVerifySetup = async () => {
+      setTfError(null);
+      setTfBusy(true);
+      try {
+         const data = await post2fa("/api/auth/2fa/verify-setup", { code: tfCode });
+         setTfRecoveryCodes(Array.isArray(data.recoveryCodes) ? data.recoveryCodes : []);
+         setTfCode("");
+         setTwoFactorEnabled(true);
+         setTfStep("codes");
+      } catch (e) {
+         setTfError(e instanceof Error ? e.message : "Something went wrong");
+      } finally {
+         setTfBusy(false);
+      }
+   };
+
+   const handleTfDisable = async () => {
+      setTfError(null);
+      setTfSuccess(null);
+      setTfBusy(true);
+      try {
+         await post2fa("/api/auth/2fa/disable", {
+            currentPassword: tfPassword,
+            ...(tfUseRecovery ? { recoveryCode: tfCode } : { code: tfCode }),
+         });
+         setTwoFactorEnabled(false);
+         resetTfFlow();
+         setTfSuccess("Two-factor authentication is now off.");
+      } catch (e) {
+         setTfError(e instanceof Error ? e.message : "Something went wrong");
+      } finally {
+         setTfBusy(false);
+      }
+   };
+
+   const handleTfRegenerate = async () => {
+      setTfError(null);
+      setTfSuccess(null);
+      setTfBusy(true);
+      try {
+         const data = await post2fa("/api/auth/2fa/regenerate-recovery-codes", {
+            currentPassword: tfPassword,
+            ...(tfUseRecovery ? { recoveryCode: tfCode } : { code: tfCode }),
+         });
+         setTfRecoveryCodes(Array.isArray(data.recoveryCodes) ? data.recoveryCodes : []);
+         setTfPassword("");
+         setTfCode("");
+         setTfUseRecovery(false);
+         setTfStep("codes");
+      } catch (e) {
+         setTfError(e instanceof Error ? e.message : "Something went wrong");
+      } finally {
+         setTfBusy(false);
+      }
+   };
 
    const handleLogoutAll = async () => {
       setLogoutAllError(null);
@@ -323,6 +461,250 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                {logoutAllError ? (
                   <Typography variant="body2" color="error" sx={{ mt: 1 }}>
                      {logoutAllError}
+                  </Typography>
+               ) : null}
+            </Box>
+         </Box>
+
+         <Box>
+            <SectionHeader
+               title="Two-Factor Authentication"
+               description="Require a six-digit code from an authenticator app, in addition to your password, when signing in."
+            />
+            <Box sx={{ mt: 1.5 }}>
+               {tfStep === "codes" ? (
+                  <Stack spacing={1.5}>
+                     <Typography variant="body2" fontWeight={600}>
+                        Save your recovery codes
+                     </Typography>
+                     <Typography variant="body2" color="text.secondary">
+                        Each code signs you in once if you lose your authenticator
+                        app. These codes are shown only once — they cannot be
+                        displayed again.
+                     </Typography>
+                     <Box
+                        sx={{
+                           border: 1,
+                           borderColor: "divider",
+                           borderRadius: 1,
+                           px: 2,
+                           py: 1.5,
+                           display: "grid",
+                           gridTemplateColumns: "1fr 1fr",
+                           gap: 0.75,
+                        }}
+                     >
+                        {tfRecoveryCodes.map((code) => (
+                           <Typography key={code} variant="body2" sx={{ fontFamily: "monospace" }}>
+                              {code}
+                           </Typography>
+                        ))}
+                     </Box>
+                     <FormControlLabel
+                        control={
+                           <Checkbox
+                              checked={tfCodesSaved}
+                              onChange={(e) => setTfCodesSaved(e.target.checked)}
+                           />
+                        }
+                        label="I have saved these recovery codes"
+                     />
+                     <Box>
+                        <Button
+                           variant="contained"
+                           disabled={!tfCodesSaved}
+                           onClick={() => {
+                              resetTfFlow();
+                              setTfSuccess("Two-factor authentication is on.");
+                           }}
+                        >
+                           Done
+                        </Button>
+                     </Box>
+                  </Stack>
+               ) : twoFactorEnabled === null ? (
+                  <Typography variant="body2" color="text.secondary">
+                     Loading…
+                  </Typography>
+               ) : twoFactorEnabled === false ? (
+                  tfStep === "enroll-password" ? (
+                     <Stack spacing={1.5}>
+                        <SettingsField
+                           label="Current Password"
+                           helper="Re-enter your password to start enrollment."
+                        >
+                           <TextField
+                              fullWidth
+                              type="password"
+                              autoComplete="current-password"
+                              value={tfPassword}
+                              onChange={(e) => setTfPassword(e.target.value)}
+                           />
+                        </SettingsField>
+                        <Stack direction="row" spacing={1}>
+                           <Button
+                              variant="contained"
+                              disabled={tfBusy || !tfPassword}
+                              onClick={handleTfSetup}
+                           >
+                              Continue
+                           </Button>
+                           <Button disabled={tfBusy} onClick={resetTfFlow}>
+                              Cancel
+                           </Button>
+                        </Stack>
+                     </Stack>
+                  ) : tfStep === "enroll-verify" && tfEnrollData ? (
+                     <Stack spacing={1.5}>
+                        <Typography variant="body2" color="text.secondary">
+                           Scan this QR code with your authenticator app, or enter
+                           the setup key manually.
+                        </Typography>
+                        <Box
+                           component="img"
+                           src={tfEnrollData.qrDataUrl}
+                           alt="Two-factor enrollment QR code"
+                           sx={{ width: 200, height: 200, borderRadius: 1, bgcolor: "#fff", p: 1 }}
+                        />
+                        <SettingsField label="Setup Key" helper="Use this key if you cannot scan the QR code.">
+                           <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
+                              {tfEnrollData.manualSetupKey}
+                           </Typography>
+                        </SettingsField>
+                        <SettingsField
+                           label="Authentication Code"
+                           helper="Enter the six-digit code the app shows for DevX POS."
+                        >
+                           <TextField
+                              fullWidth
+                              value={tfCode}
+                              onChange={(e) => setTfCode(e.target.value)}
+                              autoComplete="one-time-code"
+                              inputProps={{ inputMode: "numeric" }}
+                           />
+                        </SettingsField>
+                        <Stack direction="row" spacing={1}>
+                           <Button
+                              variant="contained"
+                              disabled={tfBusy || tfCode.trim().length !== 6}
+                              onClick={handleTfVerifySetup}
+                           >
+                              Verify and Enable
+                           </Button>
+                           <Button disabled={tfBusy} onClick={resetTfFlow}>
+                              Cancel
+                           </Button>
+                        </Stack>
+                     </Stack>
+                  ) : (
+                     <Box
+                        sx={{
+                           border: 1,
+                           borderColor: "divider",
+                           borderRadius: 1,
+                           px: 2,
+                           py: 1.25,
+                        }}
+                     >
+                        <Stack
+                           direction="row"
+                           alignItems="center"
+                           justifyContent="space-between"
+                           spacing={2}
+                        >
+                           <Box sx={{ minWidth: 0 }}>
+                              <Typography variant="body2" fontWeight={600}>
+                                 Two-factor authentication is off
+                              </Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                 Add a second step to your sign-in with an
+                                 authenticator app.
+                              </Typography>
+                           </Box>
+                           <Button
+                              variant="outlined"
+                              sx={{ flexShrink: 0 }}
+                              onClick={() => {
+                                 setTfError(null);
+                                 setTfSuccess(null);
+                                 setTfStep("enroll-password");
+                              }}
+                           >
+                              Enable 2FA
+                           </Button>
+                        </Stack>
+                     </Box>
+                  )
+               ) : (
+                  <Stack spacing={1.5}>
+                     <Typography variant="body2" fontWeight={600}>
+                        Two-factor authentication is on
+                     </Typography>
+                     <SettingsField
+                        label="Current Password"
+                        helper="Required to disable 2FA or regenerate recovery codes."
+                     >
+                        <TextField
+                           fullWidth
+                           type="password"
+                           autoComplete="current-password"
+                           value={tfPassword}
+                           onChange={(e) => setTfPassword(e.target.value)}
+                        />
+                     </SettingsField>
+                     <SettingsField
+                        label={tfUseRecovery ? "Recovery Code" : "Authentication Code"}
+                        helper={
+                           tfUseRecovery
+                              ? "Enter one of your unused recovery codes."
+                              : "Enter the current six-digit code from your authenticator app."
+                        }
+                     >
+                        <TextField
+                           fullWidth
+                           value={tfCode}
+                           onChange={(e) => setTfCode(e.target.value)}
+                           autoComplete="one-time-code"
+                           inputProps={{ inputMode: tfUseRecovery ? "text" : "numeric" }}
+                        />
+                     </SettingsField>
+                     <Button
+                        variant="text"
+                        sx={{ alignSelf: "flex-start", px: 0 }}
+                        onClick={() => {
+                           setTfUseRecovery(!tfUseRecovery);
+                           setTfCode("");
+                        }}
+                     >
+                        {tfUseRecovery ? "Use an authenticator code instead" : "Use a recovery code instead"}
+                     </Button>
+                     <Stack direction="row" spacing={1}>
+                        <Button
+                           variant="outlined"
+                           disabled={tfBusy || !tfPassword || !tfCode.trim()}
+                           onClick={handleTfRegenerate}
+                        >
+                           Regenerate Recovery Codes
+                        </Button>
+                        <Button
+                           variant="outlined"
+                           color="error"
+                           disabled={tfBusy || !tfPassword || !tfCode.trim()}
+                           onClick={handleTfDisable}
+                        >
+                           Disable 2FA
+                        </Button>
+                     </Stack>
+                  </Stack>
+               )}
+               {tfError ? (
+                  <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+                     {tfError}
+                  </Typography>
+               ) : null}
+               {tfSuccess ? (
+                  <Typography variant="body2" color="success.main" sx={{ mt: 1 }}>
+                     {tfSuccess}
                   </Typography>
                ) : null}
             </Box>

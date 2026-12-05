@@ -47,6 +47,13 @@ const LoginPage = () => {
    const [snackbarOpen, setSnackbarOpen] = useState(false);
    const [snackbarMessage, setSnackbarMessage] = useState("");
    const [loading, setLoading] = useState(false);
+   // Phase E5: when the login response asks for a second factor,
+   // the challenge token (kept in memory only, never stored) and
+   // the challenge form replace the password form.
+   const [challengeToken, setChallengeToken] = useState<string | null>(null);
+   const [challengeCode, setChallengeCode] = useState("");
+   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+   const [challengeLoading, setChallengeLoading] = useState(false);
 
    const theme = useTheme();
    const isMobile = useMediaQuery(theme.breakpoints.down("md"));
@@ -110,6 +117,17 @@ const LoginPage = () => {
             body: JSON.stringify(data),
          });
          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data.twoFactorRequired && data.challengeToken) {
+               // Phase E5: password accepted — the session is
+               // issued only after the challenge succeeds.
+               setChallengeToken(data.challengeToken);
+               setChallengeCode("");
+               setUseRecoveryCode(false);
+               setSnackbarMessage("Enter the code from your authenticator app.");
+               setSnackbarOpen(true);
+               return;
+            }
             setSnackbarMessage("Login successful!");
             setSnackbarOpen(true);
             window.location.href = "/admin/dashboard";
@@ -123,6 +141,37 @@ const LoginPage = () => {
          setSnackbarOpen(true);
       } finally {
          setLoading(false);
+      }
+   };
+
+   const onSubmitChallenge = async (event: React.FormEvent) => {
+      event.preventDefault();
+      if (!challengeToken) return;
+      setChallengeLoading(true);
+      try {
+         const res = await fetch("/api/auth/2fa/challenge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+               useRecoveryCode
+                  ? { challengeToken, recoveryCode: challengeCode }
+                  : { challengeToken, code: challengeCode },
+            ),
+         });
+         if (res.ok) {
+            setSnackbarMessage("Login successful!");
+            setSnackbarOpen(true);
+            window.location.href = "/admin/dashboard";
+         } else {
+            const errData = await res.json().catch(() => ({}));
+            setSnackbarMessage(errData.error || "Invalid code");
+            setSnackbarOpen(true);
+         }
+      } catch {
+         setSnackbarMessage("Network error. Please try again.");
+         setSnackbarOpen(true);
+      } finally {
+         setChallengeLoading(false);
       }
    };
 
@@ -204,6 +253,64 @@ const LoginPage = () => {
                      height: "100%",
                   }}
                >
+                  {challengeToken ? (
+                     <>
+                        <Typography variant="h5" fontWeight={600} mb={1}>
+                           Two-factor authentication
+                        </Typography>
+                        <Typography variant="body2" mb={3}>
+                           {useRecoveryCode
+                              ? "Enter one of your recovery codes. Each code works once."
+                              : "Enter the six-digit code from your authenticator app."}
+                        </Typography>
+                        <Box component="form" onSubmit={onSubmitChallenge} noValidate>
+                           <Stack spacing={2} py={1}>
+                              <TextField
+                                 fullWidth
+                                 label={useRecoveryCode ? "Recovery code" : "Authentication code"}
+                                 value={challengeCode}
+                                 onChange={(e) => setChallengeCode(e.target.value)}
+                                 autoComplete="one-time-code"
+                                 inputProps={{ inputMode: useRecoveryCode ? "text" : "numeric" }}
+                                 autoFocus
+                              />
+                              <Button
+                                 variant="contained"
+                                 size="large"
+                                 fullWidth
+                                 type="submit"
+                                 disabled={challengeLoading || !challengeCode.trim()}
+                                 color="primary"
+                                 startIcon={challengeLoading && <CircularProgress size={20} />}
+                              >
+                                 Verify
+                              </Button>
+                              <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+                                 <Link
+                                    component="button"
+                                    type="button"
+                                    variant="body2"
+                                    onClick={() => {
+                                       setUseRecoveryCode(!useRecoveryCode);
+                                       setChallengeCode("");
+                                    }}
+                                 >
+                                    {useRecoveryCode ? "Use authenticator code" : "Use a recovery code"}
+                                 </Link>
+                                 <Link
+                                    component="button"
+                                    type="button"
+                                    variant="body2"
+                                    onClick={() => setChallengeToken(null)}
+                                 >
+                                    Back to sign in
+                                 </Link>
+                              </Box>
+                           </Stack>
+                        </Box>
+                     </>
+                  ) : (
+                     <>
                   <Typography variant="h5" fontWeight={600} mb={1}>
                      Sign in to your account
                   </Typography>
@@ -305,6 +412,8 @@ const LoginPage = () => {
                         </Stack>
                      </Box>
                   </Fade>
+                     </>
+                  )}
 
                </Box>
             </Scrollbar>

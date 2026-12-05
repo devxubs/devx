@@ -246,7 +246,7 @@ describe("deriveBrowserPermissionState", () => {
 describe("event registry (Global Preferences upgrade)", () => {
    it("covers the brief events plus the Phase C4 security events, across the groups", async () => {
       const { NOTIFICATION_EVENTS, NOTIFICATION_EVENT_GROUPS } = await import("../src/lib/notificationPrefs");
-      expect(NOTIFICATION_EVENTS.length).toBe(34);
+      expect(NOTIFICATION_EVENTS.length).toBe(35);
       expect(NOTIFICATION_EVENT_GROUPS).toContain("Security");
       for (const def of NOTIFICATION_EVENTS) {
          expect(NOTIFICATION_EVENT_GROUPS).toContain(def.group);
@@ -274,6 +274,7 @@ describe("event registry (Global Preferences upgrade)", () => {
          "purchase.created",
          "security.failed_logins",
          "security.password_changed",
+         "security.two_factor_reset",
          "system.alerts",
       ]);
    });

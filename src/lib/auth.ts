@@ -48,6 +48,11 @@ export interface SessionUser {
     * Absent on tokens issued before D1; every reader treats a
     * missing claim as version 0 (see tokenVersionMatches). */
    tv?: number;
+   /** Token purpose (Phase E5): "session" on tokens issued from
+    * E5 onward. ABSENT on pre-E5 tokens, which remain valid
+    * session tokens (see verifyToken). Challenge tokens carry
+    * "2fa-challenge" and are never valid here. */
+   purpose?: string;
 }
 
 /**
@@ -114,6 +119,10 @@ export function signToken(user: SessionUser): string {
          // has no version), so tokens issued from now on carry
          // their revocation version explicitly.
          tv: user.tv ?? 0,
+         // Phase E5: session tokens declare their purpose.
+         // Pre-E5 tokens have no purpose claim and stay valid
+         // (verifyToken accepts an absent purpose).
+         purpose: "session",
       },
       getJwtSecret(),
       // P4-13: pin the algorithm explicitly (the edge verifier in
@@ -131,7 +140,53 @@ export function verifyToken(token: string): SessionUser | null {
       const decoded = jwt.verify(token, getJwtSecret(), {
          algorithms: ["HS256"],
       }) as SessionUser;
+      // Phase E5: a token carrying any purpose other than
+      // "session" (e.g. a 2FA challenge token) is NOT a session
+      // token. An ABSENT purpose is a pre-E5 legacy token and
+      // remains valid until its natural expiry or a
+      // tokenVersion bump — the rollout logs nobody out.
+      if (decoded.purpose !== undefined && decoded.purpose !== "session") {
+         return null;
+      }
       return decoded;
+   } catch {
+      return null;
+   }
+}
+
+/**
+ * Phase E5: issue a 2FA challenge token after the password step.
+ * Deliberately minimal claims (subject + purpose + jti), a
+ * 5-minute life, and NEVER set as the session cookie — the
+ * client holds it in memory for the single challenge call. Its
+ * database counterpart (TwoFactorChallenge, keyed by the
+ * SHA-256 of the jti) is what makes it single-use.
+ */
+export function signChallengeToken(userId: string, jti: string): string {
+   return jwt.sign(
+      { sub: userId, purpose: "2fa-challenge", jti },
+      getJwtSecret(),
+      { expiresIn: "5m", algorithm: "HS256" },
+   );
+}
+
+/**
+ * Verify a challenge token. Requires the challenge purpose, a
+ * string subject, and a string jti — a session token (legacy or
+ * new) presented here is rejected, and vice versa (verifyToken).
+ */
+export function verifyChallengeToken(
+   token: unknown,
+): { userId: string; jti: string } | null {
+   if (typeof token !== "string" || !token) return null;
+   try {
+      const decoded = jwt.verify(token, getJwtSecret(), {
+         algorithms: ["HS256"],
+      }) as { sub?: unknown; purpose?: unknown; jti?: unknown };
+      if (decoded.purpose !== "2fa-challenge") return null;
+      if (typeof decoded.sub !== "string" || !decoded.sub) return null;
+      if (typeof decoded.jti !== "string" || !decoded.jti) return null;
+      return { userId: decoded.sub, jti: decoded.jti };
    } catch {
       return null;
    }

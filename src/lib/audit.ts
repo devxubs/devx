@@ -43,6 +43,15 @@ export const AUDIT_ACTIONS = [
    // Phase D2: every session for an account was revoked — by the
    // owner (logout-all) or by an administrator (revoke-sessions).
    "SESSIONS_REVOKED",
+   // Phase E5: two-factor authentication lifecycle. Summaries
+   // never carry secrets, codes, or tokens — actor/target/outcome
+   // only.
+   "TWO_FACTOR_ENABLED",
+   "TWO_FACTOR_DISABLED",
+   "TWO_FACTOR_RESET",
+   "TWO_FACTOR_RECOVERY_USED",
+   "TWO_FACTOR_RECOVERY_REGENERATED",
+   "TWO_FACTOR_CHALLENGE_FAILED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

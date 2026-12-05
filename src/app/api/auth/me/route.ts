@@ -18,6 +18,10 @@ export async function GET(request: NextRequest) {
          address: true,
          image: true,
          status: true,
+         // Phase E5: the owner's own 2FA state, shown in
+         // Settings → Security. Not sensitive — it is a boolean
+         // about the caller's own account.
+         twoFactorEnabled: true,
          // Phase D1: read for the revocation check below; stripped
          // from the response before it is returned.
          tokenVersion: true,

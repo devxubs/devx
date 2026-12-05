@@ -322,6 +322,7 @@ export const NOTIFICATION_EVENTS: NotificationEventDef[] = [
    // (the account owner / the administrators), never broadcast.
    { key: "security.password_changed", label: "Password Changed", desc: "Notify the account owner when their password is changed.", group: "Security", available: true, defaultSoundId: "chime" },
    { key: "security.failed_logins", label: "Repeated Failed Sign-ins", desc: "Notify administrators when one account hits the failed sign-in threshold.", group: "Security", available: true, defaultSoundId: "alert" },
+   { key: "security.two_factor_reset", label: "Two-Factor Authentication Reset", desc: "Notify the account owner when an administrator resets their two-factor authentication.", group: "Security", available: true, defaultSoundId: "alert" },
 ];
 
 export const NOTIFICATION_EVENT_KEYS = NOTIFICATION_EVENTS.map((e) => e.key);

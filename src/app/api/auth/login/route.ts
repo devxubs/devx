@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@src/lib/prisma";
-import { DUMMY_PASSWORD_HASH, verifyPassword, signToken } from "@src/lib/auth";
+import { DUMMY_PASSWORD_HASH, verifyPassword, signToken, signChallengeToken } from "@src/lib/auth";
+import { createChallenge } from "@src/lib/totp";
 import {
    checkRateLimit,
    getClientIp,
@@ -206,6 +207,24 @@ export async function POST(request: NextRequest) {
       // proves the holder is present; leaving their counter
       // near the limit would punish them for an attacker's run.
       resetRateLimit(loginAccountRateLimitKey(email));
+
+      // Phase E5: a 2FA-enabled account does NOT get a session
+      // yet. Create the DB-backed challenge and return its token
+      // in the response body — never as a cookie. The LOGIN
+      // audit row below is written by the challenge endpoint
+      // when the second factor completes; for these accounts a
+      // password-only success is not a completed sign-in.
+      if (user.twoFactorEnabled && user.totpSecret) {
+         const { jti } = await createChallenge(user.id);
+         return NextResponse.json(
+            {
+               twoFactorRequired: true,
+               challengeToken: signChallengeToken(user.id, jti),
+               expiresInSeconds: 300,
+            },
+            { status: 200 },
+         );
+      }
 
       // Phase 4 (D1): LOGIN audit row — standalone insert AFTER
       // successful authentication; logAuditStandalone swallows its
