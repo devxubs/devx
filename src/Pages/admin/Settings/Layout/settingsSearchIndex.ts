@@ -1,0 +1,126 @@
+/**
+ * Settings search index (Phase A, 2026-12-05).
+ *
+ * A static index of the REAL settings that exist across the
+ * Settings tabs — every entry points at a tab and at the exact
+ * text its label renders with, so selecting a result can switch
+ * to the tab and highlight the field. Only settings with a real
+ * control in the UI are listed; nothing speculative.
+ *
+ * `target` is the exact rendered text used for the highlight
+ * lookup when it differs from the display `label`.
+ */
+export interface SettingsSearchEntry {
+   tab: string;
+   tabLabel: string;
+   label: string;
+   hint?: string;
+   target?: string;
+}
+
+const E = (
+   tab: string,
+   tabLabel: string,
+   label: string,
+   hint?: string,
+   target?: string,
+): SettingsSearchEntry => ({ tab, tabLabel, label, hint, target });
+
+export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
+   // General Store
+   E("general", "General Store", "Store Name", "Business name shown across the app and documents"),
+   E("general", "General Store", "Store Tagline / Slogan"),
+   E("general", "General Store", "Store Email", "Contact email address"),
+   E("general", "General Store", "Store Phone / Hotline"),
+   E("general", "General Store", "Business Address"),
+   E("general", "General Store", "Store Logo", "Upload or replace the store logo"),
+   E("general", "General Store", "Default Currency", "Default BDT"),
+   E("general", "General Store", "Currency Symbol"),
+   E("general", "General Store", "System Timezone"),
+   E("general", "General Store", "Language"),
+
+   // Sales & POS
+   E("pos", "Sales & POS", "Default Tax / VAT Rate (%)"),
+   E("pos", "Sales & POS", "Default Discount Rate (%)"),
+   E("pos", "Sales & POS", "Invoice Number Prefix"),
+   E("pos", "Sales & POS", "Default Order Status", "Status new orders start with"),
+   E("pos", "Sales & POS", "Payment Methods", "Enable, reorder and configure payment methods"),
+   E("pos", "Sales & POS", "Order Display & Sorting"),
+   E("pos", "Sales & POS", "Status Order", "Order status sequence and visibility"),
+   E("pos", "Sales & POS", "Order List — Columns", "Choose which columns the orders table shows", "Order List — Columns"),
+
+   // Products & Stock
+   E("products", "Products & Stock", "Default Warehouse"),
+   E("products", "Products & Stock", "Decrease Stock On", "Order status that deducts stock"),
+   E("products", "Products & Stock", "Default Low Stock Threshold", "Low stock alert level"),
+   E("products", "Products & Stock", "Allow ordering out-of-stock products"),
+   E("products", "Products & Stock", "Out Of Stock can Submit Courier"),
+   E("products", "Products & Stock", "Variation Select on Order"),
+
+   // Purchases & Expenses
+   E("expenses", "Purchases & Expenses", "Default Expense Category"),
+
+   // Invoice & Printing
+   E("invoices", "Invoice & Printing", "Invoice Accent Color", "Custom invoice color"),
+   E("invoices", "Invoice & Printing", "Invoice Header Subtitle"),
+   E("invoices", "Invoice & Printing", "Closing Thank-You Note", "Invoice footer note"),
+   E("invoices", "Invoice & Printing", "Warranty Terms & Conditions", "Terms printed on invoices"),
+
+   // Users & Permissions
+   E("permissions", "Users & Permissions", "Roles & Permissions", "Role overview — full management lives on the Roles page", "Users & Security Permissions"),
+
+   // Entity ID Formats
+   E("prefixes", "Entity ID Formats", "Sales Orders", "Order ID prefix", "Sales Orders"),
+   E("prefixes", "Entity ID Formats", "Customers", "Customer ID prefix", "Customers"),
+   E("prefixes", "Entity ID Formats", "Employees / Users", "Employee ID prefix", "Employees / Users"),
+   E("prefixes", "Entity ID Formats", "Products & Catalog", "Product ID prefix", "Products & Catalog"),
+   E("prefixes", "Entity ID Formats", "Purchase Orders", "Purchase ID prefix", "Purchase Orders"),
+   E("prefixes", "Entity ID Formats", "Suppliers & Vendors", "Supplier ID prefix", "Suppliers & Vendors"),
+   E("prefixes", "Entity ID Formats", "Warehouses", "Warehouse ID prefix", "Warehouses"),
+
+   // Appearance & Theme
+   E("appearance", "Appearance & Theme", "Theme Preferences", "Light, dark or system theme"),
+   E("appearance", "Appearance & Theme", "Font", "Application font family"),
+   E("appearance", "Appearance & Theme", "Layout", "Full width or boxed layout"),
+
+   // Courier
+   E("courier", "Courier", "Default Courier", "Courier name pre-filled when assigning orders"),
+   E("courier", "Courier", "Default Courier Status"),
+   E("courier", "Courier", "API Configuration", "Steadfast and Pathao connection status"),
+   E("courier", "Courier", "Tracking & Status"),
+   E("courier", "Courier", "Advanced Configuration"),
+
+   // Notifications & System
+   E("system", "Notifications & System", "Default Notification Sound", "Sound for non-chat notifications"),
+   E("system", "Notifications & System", "Message Notification Sound", "Sound for chat messages"),
+   E("system", "Notifications & System", "Quiet Hours", "Mute sounds and browser alerts on a schedule"),
+   E("system", "Notifications & System", "Notification Categories", "Per-event toast and sound preferences"),
+   E("system", "Notifications & System", "Notification Retention Period", "How long read notifications are kept"),
+   E("system", "Notifications & System", "Notification Behavior", "Duplicate prevention, priority and grouping"),
+   E("system", "Notifications & System", "Factory Reset", "Restore factory default configuration", "Factory Reset Settings"),
+];
+
+/**
+ * Case-insensitive substring search over label, hint and tab
+ * label. Label matches rank above hint/tab matches, and
+ * prefix matches above mid-word matches. Returns at most
+ * `limit` entries; an empty query returns none.
+ */
+export function searchSettings(query: string, limit = 8): SettingsSearchEntry[] {
+   const q = query.trim().toLowerCase();
+   if (!q) return [];
+   const scored: { entry: SettingsSearchEntry; score: number }[] = [];
+   for (const entry of SETTINGS_SEARCH_INDEX) {
+      const label = entry.label.toLowerCase();
+      const hint = (entry.hint || "").toLowerCase();
+      const tab = entry.tabLabel.toLowerCase();
+      let score = -1;
+      if (label.startsWith(q)) score = 0;
+      else if (label.includes(q)) score = 1;
+      else if (hint.includes(q)) score = 2;
+      else if (tab.includes(q)) score = 3;
+      if (score >= 0) scored.push({ entry, score });
+   }
+   scored.sort((a, b) => a.score - b.score);
+   return scored.slice(0, limit).map((s) => s.entry);
+}

@@ -11,8 +11,9 @@ import {
    Alert,
    alpha,
 } from "@mui/material";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Sidebar from "./Sidebar";
+import type { SettingsSearchEntry } from "./settingsSearchIndex";
 import Icon from "@src/components/Icon";
 import useQueryParams from "@src/handler/useQueryParams";
 import { usePathname, useRouter } from "next/navigation";
@@ -148,6 +149,95 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    const [formValues, setFormValues] = useState<any>({});
    const [isSaving, setIsSaving] = useState(false);
    const [searchQuery, setSearchQuery] = useState("");
+   // Phase A (2026-12-05): settings search — selecting a
+   // result switches to its tab and briefly highlights the
+   // field whose rendered label matches the entry target.
+   const contentRef = useRef<HTMLDivElement>(null);
+   const highlightedElRef = useRef<HTMLElement | null>(null);
+   const highlightTimerRef = useRef<number | null>(null);
+   const [highlightRequest, setHighlightRequest] = useState<{
+      tab: string;
+      target: string;
+      nonce: number;
+   } | null>(null);
+
+   const clearHighlight = () => {
+      if (highlightTimerRef.current) {
+         window.clearTimeout(highlightTimerRef.current);
+         highlightTimerRef.current = null;
+      }
+      const el = highlightedElRef.current;
+      if (el) {
+         el.style.boxShadow = "";
+         el.style.backgroundColor = "";
+         el.style.borderRadius = "";
+         highlightedElRef.current = null;
+      }
+   };
+
+   const handleSearchSelect = (entry: SettingsSearchEntry) => {
+      if (embedded) {
+         setEmbeddedTab(entry.tab);
+      } else if (entry.tab !== pageTab) {
+         const params = new URLSearchParams(query.toString());
+         params.set("tab", entry.tab);
+         router.replace(`${pathname}?${params.toString()}`, {
+            scroll: false,
+         });
+      }
+      setHighlightRequest({
+         tab: entry.tab,
+         target: entry.target || entry.label,
+         nonce: Date.now(),
+      });
+      setSearchQuery("");
+   };
+
+   useEffect(() => {
+      if (!highlightRequest || selectedTab !== highlightRequest.tab) return;
+      const findLabel = (root: HTMLElement, text: string): HTMLElement | null => {
+         const nodes = root.querySelectorAll("*");
+         for (const node of Array.from(nodes)) {
+            const el = node as HTMLElement;
+            if (el.children.length === 0 && el.textContent?.trim() === text) {
+               return el;
+            }
+         }
+         return null;
+      };
+      const timer = window.setTimeout(() => {
+         const root = contentRef.current;
+         if (!root) return;
+         const labelEl = findLabel(root, highlightRequest.target);
+         if (!labelEl) return;
+         let container: HTMLElement = labelEl;
+         let node: HTMLElement | null = labelEl;
+         for (let i = 0; i < 5 && node?.parentElement; i++) {
+            node = node.parentElement;
+            container = node;
+            if (
+               node.tagName === "LABEL" ||
+               node.querySelector("input, .MuiSwitch-root, .MuiAutocomplete-root")
+            ) {
+               break;
+            }
+         }
+         clearHighlight();
+         container.scrollIntoView({ behavior: "smooth", block: "center" });
+         container.style.transition =
+            "box-shadow 300ms ease, background-color 300ms ease";
+         container.style.borderRadius = "8px";
+         container.style.boxShadow = `0 0 0 2px ${theme.palette.primary.main}`;
+         container.style.backgroundColor = alpha(
+            theme.palette.primary.main,
+            0.08,
+         );
+         highlightedElRef.current = container;
+         highlightTimerRef.current = window.setTimeout(clearHighlight, 2600);
+      }, 300);
+      return () => window.clearTimeout(timer);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [highlightRequest, selectedTab]);
    // P3-2: feedback goes through the central snackbar (useSnackbar).
 
    const [showSidebar, setShowSidebar] = useState(false);
@@ -412,7 +502,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          {/* Content Area — RP-5: minWidth 0 lets the flex column
              actually shrink to the space left by the two navs
              instead of being forced wide by its content. */}
-         <Stack flex={1} minWidth={0} bgcolor={"background.default"} borderRadius={2} overflow="hidden">
+         <Stack ref={contentRef} flex={1} minWidth={0} bgcolor={"background.default"} borderRadius={2} overflow="hidden">
             {/* Header — Cleanup Phase 1: the single save
                 location; in modal mode it also carries the
                 close (X) action, wired to requestClose. */}
@@ -425,6 +515,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                isDirty={isDirty}
                searchQuery={searchQuery}
                onSearchChange={setSearchQuery}
+               onSearchSelect={handleSearchSelect}
             />
 
             {/* Scrollable Tab Body — content is capped at a

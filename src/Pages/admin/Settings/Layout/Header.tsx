@@ -11,10 +11,21 @@ import {
    Slide,
    alpha,
    CircularProgress,
+   Popper,
+   Paper,
+   List,
+   ListItemButton,
+   ListItemText,
+   ClickAwayListener,
+   Box,
 } from "@mui/material";
 import CustomBox from "@src/components/CustomBox";
 import Icon from "@src/components/Icon";
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+   searchSettings,
+   type SettingsSearchEntry,
+} from "./settingsSearchIndex";
 
 interface HeaderProps {
    onShowSidebar: () => void;
@@ -34,7 +45,147 @@ interface HeaderProps {
    isDirty?: boolean;
    searchQuery?: string;
    onSearchChange?: (val: string) => void;
+   // Phase A (2026-12-05): a search result was chosen — the
+   // layout switches to its tab and highlights the field.
+   onSearchSelect?: (entry: SettingsSearchEntry) => void;
 }
+
+/**
+ * Search input with a results dropdown (Phase A). Shared by
+ * the desktop header field and the mobile search slide.
+ * Keyboard: ArrowUp/ArrowDown move, Enter selects, Escape
+ * closes. Selecting reports the entry up via onSelect.
+ */
+const SearchField = ({
+   value,
+   onChange,
+   onSelect,
+   autoFocus = false,
+   fullWidth = false,
+}: {
+   value: string;
+   onChange?: (val: string) => void;
+   onSelect?: (entry: SettingsSearchEntry) => void;
+   autoFocus?: boolean;
+   fullWidth?: boolean;
+}) => {
+   const anchorRef = useRef<HTMLDivElement>(null);
+   const [open, setOpen] = useState(false);
+   const [activeIndex, setActiveIndex] = useState(0);
+   const results = useMemo(() => searchSettings(value), [value]);
+   const showDropdown = open && value.trim().length > 0;
+
+   useEffect(() => {
+      setActiveIndex(0);
+   }, [value]);
+
+   const choose = (entry: SettingsSearchEntry) => {
+      setOpen(false);
+      onSelect?.(entry);
+   };
+
+   const handleKeyDown = (e: React.KeyboardEvent) => {
+      if (e.key === "ArrowDown") {
+         e.preventDefault();
+         setOpen(true);
+         setActiveIndex((i) => Math.min(i + 1, results.length - 1));
+      } else if (e.key === "ArrowUp") {
+         e.preventDefault();
+         setActiveIndex((i) => Math.max(i - 1, 0));
+      } else if (e.key === "Enter") {
+         if (showDropdown && results[activeIndex]) {
+            e.preventDefault();
+            choose(results[activeIndex]);
+         }
+      } else if (e.key === "Escape") {
+         // Stop the Settings modal itself from closing —
+         // Escape here only dismisses the results dropdown.
+         e.stopPropagation();
+         setOpen(false);
+      }
+   };
+
+   return (
+      <Box ref={anchorRef} sx={fullWidth ? { flex: 1 } : undefined}>
+         <TextField
+            variant="outlined"
+            size="small"
+            placeholder="Search settings..."
+            value={value}
+            autoFocus={autoFocus}
+            onChange={(e) => {
+               onChange?.(e.target.value);
+               setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onKeyDown={handleKeyDown}
+            slotProps={{
+               htmlInput: {
+                  role: "combobox",
+                  "aria-expanded": showDropdown,
+                  "aria-label": "Search settings",
+               },
+            }}
+            sx={
+               fullWidth
+                  ? { width: "100%" }
+                  : { width: { sm: 220, md: 320 } }
+            }
+         />
+         <Popper
+            open={showDropdown}
+            anchorEl={anchorRef.current}
+            placement="bottom-start"
+            sx={{ zIndex: 1500 }}
+         >
+            <ClickAwayListener onClickAway={() => setOpen(false)}>
+               <Paper
+                  elevation={8}
+                  sx={{
+                     mt: 1,
+                     width: { xs: "calc(100vw - 32px)", sm: 340 },
+                     maxHeight: 360,
+                     overflowY: "auto",
+                     borderRadius: 1,
+                  }}
+               >
+                  {results.length === 0 ? (
+                     <Box sx={{ px: 2, py: 1.5 }}>
+                        <ListItemText
+                           primary={`No settings match "${value.trim()}"`}
+                           secondary="Try a setting name, like “currency” or “stock”."
+                        />
+                     </Box>
+                  ) : (
+                     <List dense disablePadding>
+                        {results.map((entry, i) => (
+                           <ListItemButton
+                              key={`${entry.tab}:${entry.label}`}
+                              selected={i === activeIndex}
+                              onMouseEnter={() => setActiveIndex(i)}
+                              onMouseDown={(e) => {
+                                 e.preventDefault();
+                                 choose(entry);
+                              }}
+                           >
+                              <ListItemText
+                                 primary={entry.label}
+                                 secondary={entry.hint || entry.tabLabel}
+                                 slotProps={{
+                                    primary: { variant: "body2", fontWeight: 500 },
+                                    secondary: { variant: "caption" },
+                                 }}
+                              />
+                           </ListItemButton>
+                        ))}
+                     </List>
+                  )}
+               </Paper>
+            </ClickAwayListener>
+         </Popper>
+      </Box>
+   );
+};
 
 const Header = ({
    onShowSidebar,
@@ -45,6 +196,7 @@ const Header = ({
    isDirty = false,
    searchQuery = "",
    onSearchChange,
+   onSearchSelect,
 }: HeaderProps) => {
    const theme = useTheme();
    const isSmDown = useMediaQuery((theme: any) => theme.breakpoints.down("sm"));
@@ -72,18 +224,10 @@ const Header = ({
                </IconButton>
             </Stack>
          ) : (
-            <TextField
-               variant="outlined"
-               size="small"
-               placeholder="Search settings..."
+            <SearchField
                value={searchQuery}
-               onChange={(e) => onSearchChange?.(e.target.value)}
-               sx={{
-                  width: {
-                     sm: 220,
-                     md: 320,
-                  },
-               }}
+               onChange={onSearchChange}
+               onSelect={onSearchSelect}
             />
          )}
 
@@ -164,14 +308,15 @@ const Header = ({
                   borderTopLeftRadius: 16,
                }}
             >
-               <TextField
-                  variant="outlined"
-                  size="small"
-                  placeholder="Search settings..."
-                  value={searchQuery}
-                  onChange={(e) => onSearchChange?.(e.target.value)}
-                  sx={{ width: "100%" }}
+               <SearchField
+                  fullWidth
                   autoFocus
+                  value={searchQuery}
+                  onChange={onSearchChange}
+                  onSelect={(entry) => {
+                     setOpenSearch(false);
+                     onSearchSelect?.(entry);
+                  }}
                />
                <IconButton onClick={() => setOpenSearch(false)}>
                   <Icon icon="carbon:close" />
