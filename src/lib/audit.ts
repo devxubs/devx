@@ -40,6 +40,9 @@ export const AUDIT_ACTIONS = [
    // schema change.
    "LOGIN_FAILED",
    "PASSWORD_CHANGE",
+   // Phase D2: every session for an account was revoked — by the
+   // owner (logout-all) or by an administrator (revoke-sessions).
+   "SESSIONS_REVOKED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
