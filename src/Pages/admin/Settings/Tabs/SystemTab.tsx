@@ -719,8 +719,9 @@ export default function SystemTab({
                                        </Box>
                                        <Stack
                                           direction="row"
-                                          spacing={2.5}
+                                          spacing={4}
                                           alignItems="center"
+                                          useFlexGap
                                           sx={{ flexShrink: 0 }}
                                        >
                                           <FormControlLabel
