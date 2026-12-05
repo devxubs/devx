@@ -47,7 +47,7 @@ import AlertDialog from "@src/components/AlertDialog";
 import SettingsField from "./SettingsField";
 import { resolveSecurityAlertConfig } from "@src/lib/securityAlerts";
 
-/** Section heading — same hierarchy as the System tab. */
+/** Section heading — compact variant for this tab only. */
 function SectionHeader({
    title,
    description,
@@ -57,17 +57,56 @@ function SectionHeader({
 }) {
    return (
       <Box>
-         <Typography variant="subtitle1" fontWeight={700}>
+         <Typography variant="subtitle2" fontWeight={700}>
             {title}
          </Typography>
          {description ? (
-            <Typography variant="body2" color="text.secondary">
+            <Typography
+               variant="body2"
+               color="text.secondary"
+               sx={{ fontSize: 12.5, lineHeight: 1.45, mt: 0.25 }}
+            >
                {description}
             </Typography>
          ) : null}
       </Box>
    );
 }
+
+/**
+ * Compact density for THIS tab only (GitHub / VS Code-style
+ * settings density), layered over the shared Settings design
+ * layer without touching it or any other tab. Scoped by the
+ * "security-compact" class on the tab root; the doubled class
+ * selectors outrank the design layer's rules for descendants
+ * of this tab only. MUI popups render in portals outside the
+ * tab, so they are unaffected — same boundary as the design
+ * layer itself.
+ */
+const securityCompactSx = {
+   "&.security-compact .MuiOutlinedInput-root": {
+      // Design layer pads Settings inputs 8px vertically
+      // (~49px tall measured); 2px lands them at ~37px.
+      paddingTop: "2px !important",
+      paddingBottom: "2px !important",
+      fontSize: "0.8125rem",
+   },
+   // SettingsField labels (13px in the shared component) —
+   // the label is the first Typography child of its field
+   // stack; shrink it here only.
+   "&.security-compact .MuiStack-root > .MuiTypography-body2:first-child": {
+      fontSize: 12,
+   },
+   // SettingsField helper text (caption in the shared
+   // component) — the only captions rendered on this tab.
+   "&.security-compact .MuiTypography-caption": {
+      fontSize: 11,
+      lineHeight: 1.4,
+   },
+   "&.security-compact .MuiFormControlLabel-label": {
+      fontSize: 12.5,
+   },
+};
 
 interface SecurityTabProps {
    values: any;
@@ -310,13 +349,17 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
    };
 
    return (
-      <Stack spacing={2.5} sx={{ maxWidth: 720 }}>
+      <Stack
+         spacing={2}
+         className="security-compact"
+         sx={{ maxWidth: 720, ...securityCompactSx }}
+      >
          <Box>
             <SectionHeader
                title="Change Password"
                description="Change the password for your own account. Your current password is required — an administrator can reset another account's password from Users, but nobody can change yours without it."
             />
-            <Stack spacing={2} sx={{ mt: 2 }}>
+            <Stack spacing={1.5} sx={{ mt: 1.25 }}>
                <SettingsField label="Current Password">
                   <TextField
                      fullWidth
@@ -351,18 +394,19 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                   />
                </SettingsField>
                {error ? (
-                  <Typography variant="body2" color="error">
+                  <Typography variant="body2" color="error" sx={{ fontSize: 12.5 }}>
                      {error}
                   </Typography>
                ) : null}
                {success ? (
-                  <Typography variant="body2" color="success.main">
+                  <Typography variant="body2" color="success.main" sx={{ fontSize: 12.5 }}>
                      {success}
                   </Typography>
                ) : null}
                <Box>
                   <Button
                      variant="contained"
+                     size="small"
                      disabled={!canSubmit}
                      onClick={handleSubmit}
                   >
@@ -377,7 +421,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                title="Failed Sign-in Alerts"
                description="Administrators are notified when one account fails sign-in repeatedly — one alert per account per window, never one per attempt. These two fields are saved with the settings form above."
             />
-            <Stack spacing={2} sx={{ mt: 2 }}>
+            <Stack spacing={1.5} sx={{ mt: 1.25 }}>
                <SettingsField
                   label="Failed Sign-in Threshold"
                   helper="Failed attempts for one account that trigger the alert (2–50)."
@@ -424,12 +468,12 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
             />
             <Box
                sx={{
-                  mt: 1.5,
+                  mt: 1.25,
                   border: 1,
                   borderColor: "divider",
                   borderRadius: 1,
-                  px: 2,
-                  py: 1.25,
+                  px: 1.5,
+                  py: 1,
                }}
             >
                <Stack
@@ -439,10 +483,10 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                   spacing={2}
                >
                   <Box sx={{ minWidth: 0 }}>
-                     <Typography variant="body2" fontWeight={600}>
+                     <Typography variant="body2" fontWeight={600} sx={{ fontSize: 13 }}>
                         Log Out All Devices
                      </Typography>
-                     <Typography variant="body2" color="text.secondary">
+                     <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>
                         Ends every session for your account — every
                         browser and device, including this one.
                         You&apos;ll need to sign in again.
@@ -451,6 +495,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                   <Button
                      variant="outlined"
                      color="error"
+                     size="small"
                      sx={{ flexShrink: 0 }}
                      disabled={loggingOutAll}
                      onClick={() => setConfirmLogoutAll(true)}
@@ -459,7 +504,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                   </Button>
                </Stack>
                {logoutAllError ? (
-                  <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+                  <Typography variant="body2" color="error" sx={{ mt: 0.75, fontSize: 12.5 }}>
                      {logoutAllError}
                   </Typography>
                ) : null}
@@ -471,13 +516,13 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                title="Two-Factor Authentication"
                description="Require a six-digit code from an authenticator app, in addition to your password, when signing in."
             />
-            <Box sx={{ mt: 1.5 }}>
+            <Box sx={{ mt: 1.25 }}>
                {tfStep === "codes" ? (
-                  <Stack spacing={1.5}>
-                     <Typography variant="body2" fontWeight={600}>
+                  <Stack spacing={1.25}>
+                     <Typography variant="subtitle2" fontWeight={600}>
                         Save your recovery codes
                      </Typography>
-                     <Typography variant="body2" color="text.secondary">
+                     <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>
                         Each code signs you in once if you lose your authenticator
                         app. These codes are shown only once — they cannot be
                         displayed again.
@@ -487,15 +532,15 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                            border: 1,
                            borderColor: "divider",
                            borderRadius: 1,
-                           px: 2,
-                           py: 1.5,
+                           px: 1.5,
+                           py: 1,
                            display: "grid",
                            gridTemplateColumns: "1fr 1fr",
-                           gap: 0.75,
+                           gap: 0.5,
                         }}
                      >
                         {tfRecoveryCodes.map((code) => (
-                           <Typography key={code} variant="body2" sx={{ fontFamily: "monospace" }}>
+                           <Typography key={code} variant="body2" sx={{ fontFamily: "monospace", fontSize: 12.5 }}>
                               {code}
                            </Typography>
                         ))}
@@ -503,6 +548,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                      <FormControlLabel
                         control={
                            <Checkbox
+                              size="small"
                               checked={tfCodesSaved}
                               onChange={(e) => setTfCodesSaved(e.target.checked)}
                            />
@@ -512,6 +558,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                      <Box>
                         <Button
                            variant="contained"
+                           size="small"
                            disabled={!tfCodesSaved}
                            onClick={() => {
                               resetTfFlow();
@@ -523,12 +570,12 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                      </Box>
                   </Stack>
                ) : twoFactorEnabled === null ? (
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>
                      Loading…
                   </Typography>
                ) : twoFactorEnabled === false ? (
                   tfStep === "enroll-password" ? (
-                     <Stack spacing={1.5}>
+                     <Stack spacing={1.25}>
                         <SettingsField
                            label="Current Password"
                            helper="Re-enter your password to start enrollment."
@@ -544,19 +591,20 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                         <Stack direction="row" spacing={1}>
                            <Button
                               variant="contained"
+                              size="small"
                               disabled={tfBusy || !tfPassword}
                               onClick={handleTfSetup}
                            >
                               Continue
                            </Button>
-                           <Button disabled={tfBusy} onClick={resetTfFlow}>
+                           <Button size="small" disabled={tfBusy} onClick={resetTfFlow}>
                               Cancel
                            </Button>
                         </Stack>
                      </Stack>
                   ) : tfStep === "enroll-verify" && tfEnrollData ? (
-                     <Stack spacing={1.5}>
-                        <Typography variant="body2" color="text.secondary">
+                     <Stack spacing={1.25}>
+                        <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>
                            Scan this QR code with your authenticator app, or enter
                            the setup key manually.
                         </Typography>
@@ -564,10 +612,10 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                            component="img"
                            src={tfEnrollData.qrDataUrl}
                            alt="Two-factor enrollment QR code"
-                           sx={{ width: 200, height: 200, borderRadius: 1, bgcolor: "#fff", p: 1 }}
+                           sx={{ width: 156, height: 156, borderRadius: 1, bgcolor: "#fff", p: 0.75 }}
                         />
                         <SettingsField label="Setup Key" helper="Use this key if you cannot scan the QR code.">
-                           <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>
+                           <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all", fontSize: 12.5 }}>
                               {tfEnrollData.manualSetupKey}
                            </Typography>
                         </SettingsField>
@@ -586,12 +634,13 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                         <Stack direction="row" spacing={1}>
                            <Button
                               variant="contained"
+                              size="small"
                               disabled={tfBusy || tfCode.trim().length !== 6}
                               onClick={handleTfVerifySetup}
                            >
                               Verify and Enable
                            </Button>
-                           <Button disabled={tfBusy} onClick={resetTfFlow}>
+                           <Button size="small" disabled={tfBusy} onClick={resetTfFlow}>
                               Cancel
                            </Button>
                         </Stack>
@@ -602,8 +651,8 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                            border: 1,
                            borderColor: "divider",
                            borderRadius: 1,
-                           px: 2,
-                           py: 1.25,
+                           px: 1.5,
+                           py: 1,
                         }}
                      >
                         <Stack
@@ -613,16 +662,17 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                            spacing={2}
                         >
                            <Box sx={{ minWidth: 0 }}>
-                              <Typography variant="body2" fontWeight={600}>
+                              <Typography variant="body2" fontWeight={600} sx={{ fontSize: 13 }}>
                                  Two-factor authentication is off
                               </Typography>
-                              <Typography variant="body2" color="text.secondary">
+                              <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>
                                  Add a second step to your sign-in with an
                                  authenticator app.
                               </Typography>
                            </Box>
                            <Button
                               variant="outlined"
+                              size="small"
                               sx={{ flexShrink: 0 }}
                               onClick={() => {
                                  setTfError(null);
@@ -636,8 +686,8 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                      </Box>
                   )
                ) : (
-                  <Stack spacing={1.5}>
-                     <Typography variant="body2" fontWeight={600}>
+                  <Stack spacing={1.25}>
+                     <Typography variant="subtitle2" fontWeight={600}>
                         Two-factor authentication is on
                      </Typography>
                      <SettingsField
@@ -670,7 +720,8 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                      </SettingsField>
                      <Button
                         variant="text"
-                        sx={{ alignSelf: "flex-start", px: 0 }}
+                        size="small"
+                        sx={{ alignSelf: "flex-start", px: 0, fontSize: 12.5, minHeight: 26 }}
                         onClick={() => {
                            setTfUseRecovery(!tfUseRecovery);
                            setTfCode("");
@@ -681,6 +732,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                      <Stack direction="row" spacing={1}>
                         <Button
                            variant="outlined"
+                           size="small"
                            disabled={tfBusy || !tfPassword || !tfCode.trim()}
                            onClick={handleTfRegenerate}
                         >
@@ -689,6 +741,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                         <Button
                            variant="outlined"
                            color="error"
+                           size="small"
                            disabled={tfBusy || !tfPassword || !tfCode.trim()}
                            onClick={handleTfDisable}
                         >
@@ -698,12 +751,12 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                   </Stack>
                )}
                {tfError ? (
-                  <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+                  <Typography variant="body2" color="error" sx={{ mt: 0.75, fontSize: 12.5 }}>
                      {tfError}
                   </Typography>
                ) : null}
                {tfSuccess ? (
-                  <Typography variant="body2" color="success.main" sx={{ mt: 1 }}>
+                  <Typography variant="body2" color="success.main" sx={{ mt: 0.75, fontSize: 12.5 }}>
                      {tfSuccess}
                   </Typography>
                ) : null}
@@ -714,18 +767,18 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
             <SectionHeader title="Sign-in Activity" />
             <Box
                sx={{
-                  mt: 1.5,
+                  mt: 1.25,
                   border: 1,
                   borderColor: "divider",
                   borderRadius: 1,
-                  px: 2,
-                  py: 1.25,
+                  px: 1.5,
+                  py: 1,
                }}
             >
-               <Typography variant="body2" fontWeight={600}>
+               <Typography variant="body2" fontWeight={600} sx={{ fontSize: 13 }}>
                   Audit Logs
                </Typography>
-               <Typography variant="body2" color="text.secondary">
+               <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>
                   Successful and failed sign-in attempts — with the IP
                   address and device — are recorded in Audit Logs.
                   Password changes are recorded there too.
