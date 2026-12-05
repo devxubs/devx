@@ -13,7 +13,10 @@ import {
 } from "@mui/material";
 import React, { useState, useEffect, useRef } from "react";
 import Sidebar from "./Sidebar";
-import type { SettingsSearchEntry } from "./settingsSearchIndex";
+import {
+   BASIC_SETTINGS_SEARCH_INDEX,
+   type SettingsSearchEntry,
+} from "./settingsSearchIndex";
 import Icon from "@src/components/Icon";
 import useQueryParams from "@src/handler/useQueryParams";
 import { usePathname, useRouter } from "next/navigation";
@@ -37,6 +40,7 @@ import SystemTab from "../Tabs/SystemTab";
 import CourierTab from "../Tabs/CourierTab";
 import ChatTab from "../Tabs/ChatTab";
 import SecurityTab from "../Tabs/SecurityTab";
+import BasicSettingsTab from "../Tabs/BasicSettingsTab";
 import PrefixesTab from "../Tabs/PrefixesTab";
 
 const tabMeta: Record<string, { title: string; subtitle: string; icon: string }> = {
@@ -105,6 +109,18 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
       subtitle: "Change your password and review sign-in activity.",
       icon: "solar:shield-keyhole-bold",
    },
+   // Role-Based Settings Access: the two tabs of the Basic
+   // experience (users without the settings permission).
+   basic: {
+      title: "Basic Business Settings",
+      subtitle: "Business identity, currency, invoice basics and appearance for this device.",
+      icon: "solar:shop-bold",
+   },
+   account: {
+      title: "Account Security",
+      subtitle: "Change your password and manage your sessions.",
+      icon: "solar:shield-keyhole-bold",
+   },
 };
 
 interface LayoutProps {
@@ -157,6 +173,34 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    // are hidden, and a notice explains why. The server still
    // enforces the permission on PUT/reset regardless.
    const canUpdate = settings?.canUpdateSettings === true;
+   // Role-Based Settings Access: once settings have loaded, a
+   // user without the update permission gets the Basic
+   // experience — only the Basic Business Settings and Account
+   // Security tabs exist for them, and any other selected tab
+   // (including a direct ?tab= URL for a restricted tab) resolves
+   // to Basic. Users WITH the permission keep the full experience
+   // unchanged; the basic tab ids resolve to General for them.
+   const basicMode = !loading && !canUpdate;
+   const effectiveTab = basicMode
+      ? selectedTab === "account"
+         ? "account"
+         : "basic"
+      : selectedTab === "basic" || selectedTab === "account"
+        ? "general"
+        : selectedTab;
+   // Page mode: keep the URL honest in basic mode — a restricted
+   // ?tab= is replaced with the tab actually shown.
+   useEffect(() => {
+      if (embedded || !basicMode) return;
+      if (pageTab !== "basic" && pageTab !== "account") {
+         const params = new URLSearchParams(query.toString());
+         params.set("tab", "basic");
+         router.replace(`${pathname}?${params.toString()}`, {
+            scroll: false,
+         });
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [basicMode, pageTab]);
    const { showSnackbar } = useSnackbar();
    const [formValues, setFormValues] = useState<any>({});
    const [isSaving, setIsSaving] = useState(false);
@@ -206,7 +250,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    };
 
    useEffect(() => {
-      if (!highlightRequest || selectedTab !== highlightRequest.tab) return;
+      if (!highlightRequest || effectiveTab !== highlightRequest.tab) return;
       const findLabel = (root: HTMLElement, text: string): HTMLElement | null => {
          const nodes = root.querySelectorAll("*");
          for (const node of Array.from(nodes)) {
@@ -378,7 +422,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       return ok;
    };
 
-   const currentMeta = tabMeta[selectedTab] || tabMeta.general;
+   const currentMeta = tabMeta[effectiveTab] || tabMeta.general;
 
    const renderTabContent = () => {
       if (loading) {
@@ -389,7 +433,17 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          );
       }
 
-      switch (selectedTab) {
+      switch (effectiveTab) {
+         case "basic":
+            return <BasicSettingsTab />;
+         case "account":
+            return (
+               <SecurityTab
+                  values={formValues}
+                  onConfigChange={handleConfigChange}
+                  selfServiceOnly
+               />
+            );
          case "general":
             return <GeneralTab values={formValues} onChange={handleChange} />;
          case "pos":
@@ -476,8 +530,9 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                   >
                      <Sidebar
                         onItemClick={() => setShowSidebar(false)}
-                        activeTab={embedded ? embeddedTab : undefined}
+                        activeTab={embedded ? effectiveTab : undefined}
                         onSelectTab={embedded ? setEmbeddedTab : undefined}
+                        basicMode={basicMode}
                      />
                   </Stack>
                </CustomBox>
@@ -509,8 +564,9 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                }}
             >
                <Sidebar
-                  activeTab={embedded ? embeddedTab : undefined}
+                  activeTab={embedded ? effectiveTab : undefined}
                   onSelectTab={embedded ? setEmbeddedTab : undefined}
+                  basicMode={basicMode}
                />
             </Stack>
          )}
@@ -532,6 +588,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                searchQuery={searchQuery}
                onSearchChange={setSearchQuery}
                onSearchSelect={handleSearchSelect}
+               searchEntries={basicMode ? BASIC_SETTINGS_SEARCH_INDEX : undefined}
             />
 
             {/* Scrollable Tab Body — content is capped at a
@@ -605,7 +662,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
 
                {/* RP-3 (U3): read-only notice for roles that may
                    view but not save settings. */}
-               {!canUpdate && !loading && (
+               {!canUpdate && !loading && !basicMode && (
                   <Alert severity="info" variant="outlined" sx={{ width: "100%", maxWidth: 1120, borderRadius: "8px" }}>
                      You can view these settings, but your role does not
                      have permission to change them. Saving requires the
@@ -624,7 +681,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                    and the dirty indicator on every tab. */}
                <Box
                   component="fieldset"
-                  disabled={!canUpdate}
+                  disabled={!canUpdate && !basicMode}
                   sx={{
                      pb: 2,
                      border: 0,

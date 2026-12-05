@@ -111,9 +111,17 @@ const securityCompactSx = {
 interface SecurityTabProps {
    values: any;
    onConfigChange: (key: string, value: any) => void;
+   // Role-Based Settings Access: in the Basic experience (users
+   // without the settings permission) only the self-service
+   // sections render — Change Password and Sessions. The
+   // administrative sections (Failed Sign-in Alerts configuration,
+   // the 2FA administration surface and the Sign-in Activity
+   // pointer) stay in the full Settings experience. Every action
+   // shown here is self-scoped and enforced by its own endpoint.
+   selfServiceOnly?: boolean;
 }
 
-export default function SecurityTab({ values, onConfigChange }: SecurityTabProps) {
+export default function SecurityTab({ values, onConfigChange, selfServiceOnly = false }: SecurityTabProps) {
    const alertConfig = resolveSecurityAlertConfig(values?.customConfig);
    // Local text state for the two numeric fields: the text is
    // free while typing, and a parsed value is written to the
@@ -171,6 +179,9 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
    const [tfSuccess, setTfSuccess] = useState<string | null>(null);
 
    useEffect(() => {
+      // The 2FA section is hidden in the self-service-only view —
+      // its enabled flag is not needed there.
+      if (selfServiceOnly) return;
       let cancelled = false;
       fetch("/api/auth/me")
          .then((res) => (res.ok ? res.json() : null))
@@ -183,7 +194,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
       return () => {
          cancelled = true;
       };
-   }, []);
+   }, [selfServiceOnly]);
 
    const post2fa = async (path: string, payload: Record<string, unknown>) => {
       const res = await fetch(path, {
@@ -416,6 +427,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
             </Stack>
          </Box>
 
+         {!selfServiceOnly && (
          <Box>
             <SectionHeader
                title="Failed Sign-in Alerts"
@@ -460,6 +472,7 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                </SettingsField>
             </Stack>
          </Box>
+         )}
 
          <Box>
             <SectionHeader
@@ -511,6 +524,8 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
             </Box>
          </Box>
 
+         {!selfServiceOnly && (
+         <>
          <Box>
             <SectionHeader
                title="Two-Factor Authentication"
@@ -785,6 +800,8 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
                </Typography>
             </Box>
          </Box>
+         </>
+         )}
 
          <AlertDialog
             open={confirmLogoutAll}

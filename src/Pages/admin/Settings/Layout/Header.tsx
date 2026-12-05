@@ -48,6 +48,10 @@ interface HeaderProps {
    // Phase A (2026-12-05): a search result was chosen — the
    // layout switches to its tab and highlights the field.
    onSearchSelect?: (entry: SettingsSearchEntry) => void;
+   // Role-Based Settings Access: in basic mode the layout passes
+   // the basic search index so restricted settings never appear
+   // in a basic user's results. Undefined = the full index.
+   searchEntries?: SettingsSearchEntry[];
 }
 
 /**
@@ -62,17 +66,22 @@ const SearchField = ({
    onSelect,
    autoFocus = false,
    fullWidth = false,
+   searchEntries,
 }: {
    value: string;
    onChange?: (val: string) => void;
    onSelect?: (entry: SettingsSearchEntry) => void;
    autoFocus?: boolean;
    fullWidth?: boolean;
+   searchEntries?: SettingsSearchEntry[];
 }) => {
    const anchorRef = useRef<HTMLDivElement>(null);
    const [open, setOpen] = useState(false);
    const [activeIndex, setActiveIndex] = useState(0);
-   const results = useMemo(() => searchSettings(value), [value]);
+   const results = useMemo(
+      () => searchSettings(value, 8, searchEntries),
+      [value, searchEntries],
+   );
    const showDropdown = open && value.trim().length > 0;
 
    useEffect(() => {
@@ -197,6 +206,7 @@ const Header = ({
    searchQuery = "",
    onSearchChange,
    onSearchSelect,
+   searchEntries,
 }: HeaderProps) => {
    const theme = useTheme();
    const isSmDown = useMediaQuery((theme: any) => theme.breakpoints.down("sm"));
@@ -228,6 +238,7 @@ const Header = ({
                value={searchQuery}
                onChange={onSearchChange}
                onSelect={onSearchSelect}
+               searchEntries={searchEntries}
             />
          )}
 
@@ -317,6 +328,7 @@ const Header = ({
                      setOpenSearch(false);
                      onSearchSelect?.(entry);
                   }}
+                  searchEntries={searchEntries}
                />
                <IconButton onClick={() => setOpenSearch(false)}>
                   <Icon icon="carbon:close" />

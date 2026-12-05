@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission } from "@src/lib/auth";
+import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { sniffImageType } from "@src/lib/imageSignature";
 import { saveFile } from "@src/lib/storage";
 
@@ -50,16 +50,26 @@ export async function POST(request: NextRequest) {
    // product_update may upload. Previously only product_create was
    // accepted, so staff who can edit products (but not create them)
    // got a 403 when attaching an image during an edit.
-   const gate = await requirePermission(request, [
-      "products",
-      "product",
-      "product_create",
-      "product_update",
-      // Phase 4 (General Store cleanup): the Settings store-logo
-      // uploader uses this same route — a settings editor without
-      // product permissions must be able to upload a logo.
-      "settings",
-   ]);
+   // Role-Based Settings Access: the Basic Business Settings logo
+   // uploader passes ?purpose=store-logo — basic settings are
+   // available to every ACTIVE account by design, so that purpose
+   // requires an active session instead of a product/settings
+   // permission. The image validation below (raster types,
+   // magic-byte sniffing, size cap, generated filename) is
+   // unchanged for every caller.
+   const gate =
+      request.nextUrl.searchParams.get("purpose") === "store-logo"
+         ? await requireActiveSession(request)
+         : await requirePermission(request, [
+              "products",
+              "product",
+              "product_create",
+              "product_update",
+              // Phase 4 (General Store cleanup): the Settings store-logo
+              // uploader uses this same route — a settings editor without
+              // product permissions must be able to upload a logo.
+              "settings",
+           ]);
    if (gate instanceof NextResponse) return gate;
 
    let formData: FormData;

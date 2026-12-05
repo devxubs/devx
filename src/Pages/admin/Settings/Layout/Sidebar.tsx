@@ -14,13 +14,26 @@ interface SidebarProps {
    // is not used at all.
    activeTab?: string;
    onSelectTab?: (tab: string) => void;
+   // Role-Based Settings Access: basic mode (the user has no
+   // settings permission) lists only Basic Business Settings and
+   // Account Security — restricted tabs are not rendered at all.
+   basicMode?: boolean;
 }
 
-const Sidebar = ({ onItemClick, activeTab, onSelectTab }: SidebarProps) => {
+const Sidebar = ({ onItemClick, activeTab, onSelectTab, basicMode = false }: SidebarProps) => {
    const theme = useTheme();
    const query = useQueryParams();
    const [internalActive, setInternalActive] = useState<string>("general");
-   const active = onSelectTab ? activeTab ?? "general" : internalActive;
+   const rawActive = onSelectTab ? activeTab ?? "general" : internalActive;
+   // In basic mode any non-basic selection resolves to the Basic
+   // tab (the Layout applies the same mapping to the content), so
+   // the highlight is correct even before the mode resolves or
+   // when the URL names a restricted tab.
+   const active = basicMode
+      ? rawActive === "account"
+         ? "account"
+         : "basic"
+      : rawActive;
    const setActive = onSelectTab ? onSelectTab : setInternalActive;
    // RP-5: icon-rail mode for the whole sm–lg band (600–1199px),
    // matching the Layout's sidebar width. Below sm the sidebar
@@ -57,7 +70,22 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab }: SidebarProps) => {
       }
    };
 
-   const items: SidebarItem[] = [
+   const items: SidebarItem[] = basicMode
+      ? [
+           {
+              label: "Basic Business Settings",
+              icon: "solar:shop-bold-duotone",
+              selected: active === "basic",
+              onItemClick: () => handleSelectTab("basic"),
+           },
+           {
+              label: "Account Security",
+              icon: "solar:shield-keyhole-bold-duotone",
+              selected: active === "account",
+              onItemClick: () => handleSelectTab("account"),
+           },
+        ]
+      : [
       {
          label: "General Store",
          icon: "solar:shop-bold-duotone",
@@ -136,7 +164,7 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab }: SidebarProps) => {
          selected: active === "security",
          onItemClick: () => handleSelectTab("security"),
       },
-   ];
+        ];
 
    return (
       <Stack flex={1}>
