@@ -121,31 +121,39 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
 ];
 
 /**
- * Role-Based Settings Access: the search index for the Basic
- * experience (users without the settings permission). It lists
- * only the Basic Business Settings fields and the self-service
- * Account Security actions — restricted settings never appear in
- * a basic user's search results. Used by the Layout only in
- * basic mode; the full index above is unchanged.
+ * Limited Settings: the search index for users WITHOUT the
+ * settings permission. It is the full index filtered to the five
+ * limited sections (Sales & POS, Appearance & Theme,
+ * Notifications & System, Chat, Profile), minus the entries for
+ * controls that are restricted or absent in limited mode (the
+ * Pricing & Fees fields, Payment Methods, Factory Reset), plus
+ * the limited-only entries below. Restricted settings never
+ * appear in a limited user's search results. Used by the Layout
+ * only in limited mode; the full index above is unchanged.
  */
-export const BASIC_SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
-   E("basic", "Basic Business Settings", "Store Name", "Business name shown across the app and documents"),
-   E("basic", "Basic Business Settings", "Store Tagline / Slogan"),
-   E("basic", "Basic Business Settings", "Store Logo", "Upload or replace the store logo"),
-   E("basic", "Basic Business Settings", "Store Email", "Contact email address"),
-   E("basic", "Basic Business Settings", "Store Phone / Hotline"),
-   E("basic", "Basic Business Settings", "Business Address"),
-   E("basic", "Basic Business Settings", "Default Currency"),
-   E("basic", "Basic Business Settings", "Currency Symbol"),
-   E("basic", "Basic Business Settings", "Invoice Template", "Layout used for printed invoices and receipts"),
-   E("basic", "Basic Business Settings", "Invoice Accent Color"),
-   E("basic", "Basic Business Settings", "Invoice Header"),
-   E("basic", "Basic Business Settings", "Invoice Footer"),
-   E("basic", "Basic Business Settings", "Terms & Conditions", "Warranty and return terms printed on invoices"),
-   E("basic", "Basic Business Settings", "Print Store Logo", "Show the logo on printed invoices", "Print Store Logo"),
-   E("basic", "Basic Business Settings", "Print Customer Details", "Show customer details on receipts", "Print Customer Details"),
-   E("account", "Account Security", "Change Password", "Update the password for your account", "Change Password"),
-   E("account", "Account Security", "Log Out All Devices", "End every session for your account", "Log Out All Devices"),
+const LIMITED_SEARCH_TABS: ReadonlySet<string> = new Set([
+   "pos",
+   "appearance",
+   "system",
+   "chat",
+]);
+const LIMITED_SEARCH_EXCLUDED_LABELS: ReadonlySet<string> = new Set([
+   "Default Tax / VAT Rate (%)",
+   "Default Discount Rate (%)",
+   "Invoice Number Prefix",
+   "Payment Methods",
+   "Factory Reset",
+]);
+
+export const LIMITED_SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
+   ...SETTINGS_SEARCH_INDEX.filter(
+      (entry) =>
+         LIMITED_SEARCH_TABS.has(entry.tab) &&
+         !LIMITED_SEARCH_EXCLUDED_LABELS.has(entry.label),
+   ),
+   E("pos", "Sales & POS", "Strict Stock Validation", "Prevent checkout when inventory is insufficient", "Strict Stock Validation"),
+   E("profile", "Profile", "Profile Picture", "Update your profile photo", "Profile Picture"),
+   E("profile", "Profile", "Change Password", "Update the password for your account", "Change Password"),
 ];
 
 /**

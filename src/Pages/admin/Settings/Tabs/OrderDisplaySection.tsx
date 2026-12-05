@@ -55,6 +55,12 @@ import {
 interface OrderDisplaySectionProps {
    values: any;
    onConfigChange: (key: string, value: any) => void;
+   // Limited Settings: display configuration (order,
+   // visibility, columns) stays editable, but status
+   // MANAGEMENT (create, rename, delete, recolor, activate)
+   // is hidden — its API enforces the settings permission
+   // server-side regardless.
+   limited?: boolean;
 }
 
 const ALL_COLUMN_FIELDS = ORDER_TABLE_CONFIGURABLE_FIELDS.map((f) => f.field);
@@ -87,6 +93,7 @@ const COLOR_OPTIONS: Array<{ value: StatusColor; label: string }> =
 export default function OrderDisplaySection({
    values,
    onConfigChange,
+   limited = false,
 }: OrderDisplaySectionProps) {
    const theme = useTheme();
    const config = values?.customConfig;
@@ -587,15 +594,20 @@ export default function OrderDisplaySection({
                   One global order for statuses, applied to every status
                   selector. Hiding affects only the named picker —
                   status-change menus always offer every status.
-                  Custom statuses are managed here and apply
-                  immediately; system statuses are protected.
+                  {limited
+                     ? " Custom statuses are managed by users with the settings permission; system statuses are protected."
+                     : " Custom statuses are managed here and apply immediately; system statuses are protected."}
                </Typography>
 
                {/* Create a custom status — an autocomplete
                    whose options are the existing statuses (so a
                    duplicate name is visible before submitting);
                    Enter or Add creates via the management API,
-                   which rejects duplicates with a message. */}
+                   which rejects duplicates with a message.
+                   Hidden in limited mode (status management is
+                   restricted; ordering and visibility below are
+                   the limited-writable display config). */}
+               {!limited && (
                <Stack spacing={0.75}>
                   <Stack direction="row" spacing={1} alignItems="flex-start">
                      <Box
@@ -634,6 +646,7 @@ export default function OrderDisplaySection({
                      message.
                   </Typography>
                </Stack>
+               )}
 
                {/* Column captions, aligned with the rows below. */}
                <Stack
@@ -738,7 +751,7 @@ export default function OrderDisplaySection({
                                              {!isActive ? " · Inactive" : ""}
                                           </Typography>
                                        </Typography>
-                                       {isCustom && def && (
+                                       {!limited && isCustom && def && (
                                           <Tooltip title="Rename status">
                                              <span>
                                                 <IconButton
@@ -760,7 +773,7 @@ export default function OrderDisplaySection({
                                     </>
                                  )}
                                  <Box sx={{ width: 28, textAlign: "center" }}>
-                                    {isCustom && def && (
+                                    {!limited && isCustom && def && (
                                        <Tooltip title="Delete status">
                                           <span>
                                              <IconButton
@@ -825,7 +838,7 @@ export default function OrderDisplaySection({
                                   control line. System statuses
                                   are protected and get no
                                   management controls. */}
-                              {isCustom && def && (
+                              {!limited && isCustom && def && (
                                  <Stack spacing={1} sx={{ pl: 5 }}>
                                     <SettingsField label="Color">
                                        <Box sx={{ width: 130, maxWidth: 130 }}>

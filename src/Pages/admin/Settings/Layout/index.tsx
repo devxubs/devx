@@ -14,9 +14,10 @@ import {
 import React, { useState, useEffect, useRef } from "react";
 import Sidebar from "./Sidebar";
 import {
-   BASIC_SETTINGS_SEARCH_INDEX,
+   LIMITED_SETTINGS_SEARCH_INDEX,
    type SettingsSearchEntry,
 } from "./settingsSearchIndex";
+import { pickLimitedSettings } from "@src/lib/limitedSettings";
 import Icon from "@src/components/Icon";
 import useQueryParams from "@src/handler/useQueryParams";
 import { usePathname, useRouter } from "next/navigation";
@@ -40,7 +41,7 @@ import SystemTab from "../Tabs/SystemTab";
 import CourierTab from "../Tabs/CourierTab";
 import ChatTab from "../Tabs/ChatTab";
 import SecurityTab from "../Tabs/SecurityTab";
-import BasicSettingsTab from "../Tabs/BasicSettingsTab";
+import ProfileTab from "../Tabs/ProfileTab";
 import PrefixesTab from "../Tabs/PrefixesTab";
 
 const tabMeta: Record<string, { title: string; subtitle: string; icon: string }> = {
@@ -109,19 +110,18 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
       subtitle: "Change your password and review sign-in activity.",
       icon: "solar:shield-keyhole-bold",
    },
-   // Role-Based Settings Access: the two tabs of the Basic
-   // experience (users without the settings permission).
-   basic: {
-      title: "Basic Business Settings",
-      subtitle: "Business identity, currency, invoice basics and appearance for this device.",
-      icon: "solar:shop-bold",
-   },
-   account: {
-      title: "Account Security",
-      subtitle: "Change your password and manage your sessions.",
-      icon: "solar:shield-keyhole-bold",
+   // Limited Settings: the Profile tab exists only in the
+   // limited experience (users without the settings permission)
+   // — their own profile picture and password.
+   profile: {
+      title: "Profile",
+      subtitle: "Your profile picture and password.",
+      icon: "solar:shield-user-bold",
    },
 };
+
+// The five sections available in the limited experience.
+const LIMITED_TABS = ["pos", "appearance", "system", "chat", "profile"];
 
 interface LayoutProps {
    // Embedded mode: the layout renders inside the full-screen
@@ -167,40 +167,42 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    }, [requestedTab, pageTab]);
    const isSmDown = useMediaQuery((theme: any) => theme.breakpoints.down("sm"));
 
-   const { settings, loading, updateSettings, getLastSaveError, resetSettings } = useSettings();
-   // RP-3 (U3): roles without the settings update permission get
-   // a read-only page — the form is disabled, the save actions
-   // are hidden, and a notice explains why. The server still
-   // enforces the permission on PUT/reset regardless.
+   const { settings, loading, updateSettings, getLastSaveError, resetSettings, refreshSettings } = useSettings();
+   // The settings update permission (from the settings GET)
+   // decides the experience: WITH it, the full Settings; WITHOUT
+   // it, the limited five-section experience below. The server
+   // enforces every write regardless of what the UI shows.
    const canUpdate = settings?.canUpdateSettings === true;
-   // Role-Based Settings Access: once settings have loaded, a
-   // user without the update permission gets the Basic
-   // experience — only the Basic Business Settings and Account
-   // Security tabs exist for them, and any other selected tab
-   // (including a direct ?tab= URL for a restricted tab) resolves
-   // to Basic. Users WITH the permission keep the full experience
-   // unchanged; the basic tab ids resolve to General for them.
-   const basicMode = !loading && !canUpdate;
-   const effectiveTab = basicMode
-      ? selectedTab === "account"
-         ? "account"
-         : "basic"
-      : selectedTab === "basic" || selectedTab === "account"
+   // Limited Settings (corrected model): once settings have
+   // loaded, a user without the update permission gets the
+   // limited experience — exactly five sections (Sales & POS,
+   // Appearance & Theme, Notifications & System, Chat, Profile)
+   // — and any other selected tab (including a direct ?tab= URL
+   // for a restricted tab) resolves to Sales & POS, the first
+   // limited section. Users WITH the permission keep the full
+   // experience unchanged; the profile tab id resolves to
+   // General for them.
+   const limitedMode = !loading && !canUpdate;
+   const effectiveTab = limitedMode
+      ? LIMITED_TABS.includes(selectedTab)
+         ? selectedTab
+         : "pos"
+      : selectedTab === "profile"
         ? "general"
         : selectedTab;
-   // Page mode: keep the URL honest in basic mode — a restricted
-   // ?tab= is replaced with the tab actually shown.
+   // Page mode: keep the URL honest in limited mode — a
+   // restricted ?tab= is replaced with the tab actually shown.
    useEffect(() => {
-      if (embedded || !basicMode) return;
-      if (pageTab !== "basic" && pageTab !== "account") {
+      if (embedded || !limitedMode) return;
+      if (!LIMITED_TABS.includes(pageTab)) {
          const params = new URLSearchParams(query.toString());
-         params.set("tab", "basic");
+         params.set("tab", "pos");
          router.replace(`${pathname}?${params.toString()}`, {
             scroll: false,
          });
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
-   }, [basicMode, pageTab]);
+   }, [limitedMode, pageTab]);
    const { showSnackbar } = useSnackbar();
    const [formValues, setFormValues] = useState<any>({});
    const [isSaving, setIsSaving] = useState(false);
@@ -316,7 +318,9 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    }, [settings]);
 
    const isDirty =
-      canUpdate && !loading && isSettingsFormDirty(formValues, baseline);
+      (canUpdate || limitedMode) &&
+      !loading &&
+      isSettingsFormDirty(formValues, baseline);
 
    // RP-4: warn on refresh / tab close / hard navigation while
    // dirty (the browser's native beforeunload prompt). The
@@ -355,6 +359,37 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       if (isSaving) return;
       setIsSaving(true);
       try {
+         if (limitedMode) {
+            // Limited save: only the whitelisted POS operational
+            // subset leaves the browser (pickLimitedSettings),
+            // and PUT /api/settings/limited enforces the same
+            // whitelist server-side — any restricted key would
+            // reject the whole write. On success the context
+            // refresh re-populates the form and the baseline via
+            // the sync effect, clearing the dirty state exactly
+            // like the full save.
+            const { data, config } = pickLimitedSettings(formValues);
+            const payload: Record<string, unknown> = { ...data };
+            if (Object.keys(config).length > 0) payload.customConfig = config;
+            const res = await fetch("/api/settings/limited", {
+               method: "PUT",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify(payload),
+            });
+            const resData = await res.json().catch(() => null);
+            if (!res.ok) {
+               showSnackbar(
+                  resData?.message
+                     ? `Failed to save settings: ${resData.message}`
+                     : "Failed to save settings. Please try again.",
+                  "error",
+               );
+               return;
+            }
+            showSnackbar("Settings saved successfully!", "success");
+            await refreshSettings();
+            return;
+         }
          const success = await updateSettings(formValues);
          if (success) {
             showSnackbar("Store settings saved and updated successfully!", "success");
@@ -434,20 +469,12 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       }
 
       switch (effectiveTab) {
-         case "basic":
-            return <BasicSettingsTab />;
-         case "account":
-            return (
-               <SecurityTab
-                  values={formValues}
-                  onConfigChange={handleConfigChange}
-                  selfServiceOnly
-               />
-            );
+         case "profile":
+            return <ProfileTab />;
          case "general":
             return <GeneralTab values={formValues} onChange={handleChange} />;
          case "pos":
-            return <PosTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} />;
+            return <PosTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} limited={limitedMode} />;
          case "products":
             return <ProductsTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} />;
          case "customers":
@@ -469,7 +496,26 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          case "security":
             return <SecurityTab values={formValues} onConfigChange={handleConfigChange} />;
          case "system":
-            return (
+            return limitedMode ? (
+               // Limited mode: Notifications & System is
+               // VIEW-ONLY — a disabled fieldset makes every
+               // control inert (notificationPrefs and
+               // enableLowStockAlert are not in the limited
+               // whitelist, and the full PUT stays permission-
+               // gated). The tab itself is not modified.
+               <Box
+                  component="fieldset"
+                  disabled
+                  sx={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+               >
+                  <SystemTab
+                     values={formValues}
+                     onChange={handleChange}
+                     onConfigChange={handleConfigChange}
+                     onResetDefaults={handleResetDefaults}
+                  />
+               </Box>
+            ) : (
                <SystemTab
                   values={formValues}
                   onChange={handleChange}
@@ -532,7 +578,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                         onItemClick={() => setShowSidebar(false)}
                         activeTab={embedded ? effectiveTab : undefined}
                         onSelectTab={embedded ? setEmbeddedTab : undefined}
-                        basicMode={basicMode}
+                        limitedMode={limitedMode}
                      />
                   </Stack>
                </CustomBox>
@@ -566,7 +612,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                <Sidebar
                   activeTab={embedded ? effectiveTab : undefined}
                   onSelectTab={embedded ? setEmbeddedTab : undefined}
-                  basicMode={basicMode}
+                  limitedMode={limitedMode}
                />
             </Stack>
          )}
@@ -583,12 +629,12 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                onSave={handleSave}
                onClose={onClose ? requestClose : undefined}
                isSaving={isSaving}
-               canUpdate={canUpdate}
+               canUpdate={canUpdate || limitedMode}
                isDirty={isDirty}
                searchQuery={searchQuery}
                onSearchChange={setSearchQuery}
                onSearchSelect={handleSearchSelect}
-               searchEntries={basicMode ? BASIC_SETTINGS_SEARCH_INDEX : undefined}
+               searchEntries={limitedMode ? LIMITED_SETTINGS_SEARCH_INDEX : undefined}
             />
 
             {/* Scrollable Tab Body — content is capped at a
@@ -660,28 +706,34 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                   </Stack>
                </Stack>
 
-               {/* RP-3 (U3): read-only notice for roles that may
-                   view but not save settings. */}
-               {!canUpdate && !loading && !basicMode && (
+               {/* Limited mode: Notifications & System is
+                   view-only — say so where the user lands. (The
+                   other limited sections are editable or
+                   device-local and need no notice.) */}
+               {limitedMode && effectiveTab === "system" && (
                   <Alert severity="info" variant="outlined" sx={{ width: "100%", maxWidth: 1120, borderRadius: "8px" }}>
-                     You can view these settings, but your role does not
-                     have permission to change them. Saving requires the
-                     settings permission — ask an administrator if
-                     something needs to change.
+                     You can view these preferences, but changing them
+                     requires the settings permission — ask an
+                     administrator if something needs to change.
                   </Alert>
                )}
 
-               {/* Render Tab Component — RP-3 (U3): the fieldset
-                   disables every form control in the tab for
-                   read-only roles (native fieldset semantics;
-                   style reset so it adds no chrome of its own).
-                   Cleanup Phase 1: the RP-1 bottom padding that
-                   cleared the old fixed action bar is gone with
-                   the bar — the header now carries Save, Discard
-                   and the dirty indicator on every tab. */}
+               {/* Render Tab Component — the fieldset disables
+                   every form control in the tab for roles with
+                   no settings access at all (native fieldset
+                   semantics; style reset so it adds no chrome of
+                   its own). In limited mode the fieldset stays
+                   enabled — the limited sections carry their own
+                   restrictions (POS hides its restricted blocks,
+                   Notifications & System renders inside its own
+                   disabled fieldset). Cleanup Phase 1: the RP-1
+                   bottom padding that cleared the old fixed
+                   action bar is gone with the bar — the header
+                   now carries Save, Discard and the dirty
+                   indicator on every tab. */}
                <Box
                   component="fieldset"
-                  disabled={!canUpdate && !basicMode}
+                  disabled={!canUpdate && !limitedMode}
                   sx={{
                      pb: 2,
                      border: 0,

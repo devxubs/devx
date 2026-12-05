@@ -3,13 +3,11 @@ import { requireActiveSession } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
 import {
-   BASIC_CONFIG_TOGGLES,
-   CURRENCY_SYMBOL_MAP,
-   findRestrictedBasicKeys,
-   mergeBasicConfig,
-   pickBasicSettings,
-} from "@src/lib/basicSettings";
-import { validateCustomInvoiceTemplatesInConfig } from "@src/lib/customInvoiceTemplates";
+   findRestrictedLimitedKeys,
+   mergeLimitedConfig,
+   pickLimitedSettings,
+} from "@src/lib/limitedSettings";
+import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
 import {
    logAudit,
    auditActorFromContext,
@@ -19,17 +17,19 @@ import {
 
 /** Raised inside the write transaction for a 400-mapped validation
  *  failure (keeps the transaction rolled back). */
-class BasicValidationError extends Error {}
+class LimitedValidationError extends Error {}
 
 /**
- * PUT /api/settings/basic — Basic Business Settings writes for
- * roles WITHOUT the general settings permission.
+ * PUT /api/settings/limited — the ONLY store-settings write
+ * available to users WITHOUT the general settings permission.
  *
- * Authorization model: any ACTIVE session may call this route, but
- * the body may contain ONLY the basic whitelist (see
- * src/lib/basicSettings.ts). Any restricted key — a top-level
- * column outside the whitelist or a customConfig key outside the
- * presentation subset — rejects the whole request with 403 and
+ * Authorization model: any ACTIVE session may call this route,
+ * but the body may contain ONLY the limited whitelist (see
+ * src/lib/limitedSettings.ts) — the POS operational subset
+ * (Strict Stock Validation, Order Display & Sorting, Order
+ * Creation Defaults). Any restricted key — including
+ * notificationPrefs and enableLowStockAlert, which are view-only
+ * in limited mode — rejects the whole request with 403 and
  * writes nothing. The config subset is MERGED into the stored
  * customConfig server-side, so restricted configuration is
  * preserved byte-for-byte. Full settings writes stay on
@@ -50,7 +50,7 @@ export async function PUT(request: NextRequest) {
    }
 
    // Fail closed: a single restricted key rejects the whole write.
-   const restricted = findRestrictedBasicKeys(body);
+   const restricted = findRestrictedLimitedKeys(body);
    if (restricted.length > 0) {
       return NextResponse.json(
          {
@@ -61,52 +61,10 @@ export async function PUT(request: NextRequest) {
       );
    }
 
-   const { data, config } = pickBasicSettings(body);
+   const { data, config } = pickLimitedSettings(body);
    const dataToUpdate: Record<string, unknown> = {};
-
-   // Column writes — same handling as PUT /api/settings for these
-   // fields (storeName trimmed; currency change auto-maps the
-   // symbol unless one is provided explicitly).
-   for (const [field, value] of Object.entries(data)) {
-      if (typeof value !== "string") {
-         return NextResponse.json(
-            { error: "Validation error", message: `${field} must be a string.` },
-            { status: 400 },
-         );
-      }
-   }
-   if (data.storeName !== undefined) dataToUpdate.storeName = (data.storeName as string).trim();
-   if (data.tagline !== undefined) dataToUpdate.tagline = data.tagline;
-   if (data.logoUrl !== undefined) dataToUpdate.logoUrl = data.logoUrl;
-   if (data.email !== undefined) dataToUpdate.email = data.email;
-   if (data.phone !== undefined) dataToUpdate.phone = data.phone;
-   if (data.address !== undefined) dataToUpdate.address = data.address;
-   if (data.currency !== undefined) {
-      dataToUpdate.currency = data.currency;
-      dataToUpdate.currencySymbol =
-         (data.currencySymbol as string) || CURRENCY_SYMBOL_MAP[data.currency as string] || data.currency;
-   }
-   if (data.currencySymbol !== undefined) dataToUpdate.currencySymbol = data.currencySymbol;
-   if (data.invoiceHeader !== undefined) dataToUpdate.invoiceHeader = data.invoiceHeader;
-   if (data.invoiceFooter !== undefined) dataToUpdate.invoiceFooter = data.invoiceFooter;
-
-   // Config subset — toggles coerced like the main PUT coerces its
-   // boolean columns; the string keys must be strings.
-   const configSubset: Record<string, unknown> = {};
-   for (const [key, value] of Object.entries(config)) {
-      if (BASIC_CONFIG_TOGGLES.has(key)) {
-         configSubset[key] = Boolean(value);
-      } else if (key === "customInvoiceTemplates") {
-         configSubset[key] = value; // validated against the merged config below
-      } else {
-         if (typeof value !== "string") {
-            return NextResponse.json(
-               { error: "Validation error", message: `${key} must be a string.` },
-               { status: 400 },
-            );
-         }
-         configSubset[key] = value;
-      }
+   if (data.enableStockValidation !== undefined) {
+      dataToUpdate.enableStockValidation = Boolean(data.enableStockValidation);
    }
 
    try {
@@ -116,13 +74,13 @@ export async function PUT(request: NextRequest) {
             where: { id: "default" },
          });
 
-         if (Object.keys(configSubset).length > 0) {
+         if (Object.keys(config).length > 0) {
             const merged = sanitizeCustomConfig(
-               mergeBasicConfig(before?.customConfig ?? null, configSubset),
+               mergeLimitedConfig(before?.customConfig ?? null, config),
             );
-            const verdict = validateCustomInvoiceTemplatesInConfig(merged);
+            const verdict = validateOrderCreateDefaultsInConfig(merged);
             if (!verdict.ok) {
-               throw new BasicValidationError(verdict.message);
+               throw new LimitedValidationError(verdict.message);
             }
             dataToUpdate.customConfig = merged;
          }
@@ -153,7 +111,7 @@ export async function PUT(request: NextRequest) {
                   action: "CREATE",
                   entityType: "SETTING",
                   entityId: result.id,
-                  summary: "Store settings created (basic business settings)",
+                  summary: "Store settings created (limited settings)",
                   ...auditCtx,
                });
             } else {
@@ -164,7 +122,7 @@ export async function PUT(request: NextRequest) {
                      action: "UPDATE",
                      entityType: "SETTING",
                      entityId: result.id,
-                     summary: "Store settings updated (basic business settings)",
+                     summary: "Store settings updated (limited settings)",
                      changes,
                      ...auditCtx,
                   });
@@ -173,7 +131,7 @@ export async function PUT(request: NextRequest) {
          }
       });
    } catch (error) {
-      if (error instanceof BasicValidationError) {
+      if (error instanceof LimitedValidationError) {
          return NextResponse.json(
             { error: "Validation error", message: error.message },
             { status: 400 },

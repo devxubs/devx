@@ -25,9 +25,16 @@ interface PosTabProps {
    values: any;
    onChange: (field: string, value: any) => void;
    onConfigChange: (key: string, value: any) => void;
+   // Limited Settings: for users without the settings
+   // permission only the operational subset renders — Strict
+   // Stock Validation, Order Display & Sorting (without status
+   // management) and Order Creation Defaults. Pricing & Fees
+   // and Payment Methods stay in the full experience; the
+   // server enforces the same line in PUT /api/settings/limited.
+   limited?: boolean;
 }
 
-export default function PosTab({ values, onChange, onConfigChange }: PosTabProps) {
+export default function PosTab({ values, onChange, onConfigChange, limited = false }: PosTabProps) {
 
    return (
       <Stack spacing={2}>
@@ -41,7 +48,11 @@ export default function PosTab({ values, onChange, onConfigChange }: PosTabProps
 
          {/* Pricing & Fees. (The RP-7 X2 per-section reset
              button was removed in the global reset-actions
-             removal — Settings now has no section resets.) */}
+             removal — Settings now has no section resets.)
+             Restricted in limited mode (tax, delivery and
+             discount are financial configuration). */}
+         {!limited && (
+         <>
          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
             <Typography variant="h6" fontWeight={600}>
                Pricing & Fees
@@ -129,6 +140,8 @@ export default function PosTab({ values, onChange, onConfigChange }: PosTabProps
          </Stack>
 
          <Divider />
+         </>
+         )}
 
          <Box>
             <Typography variant="h6" fontWeight={600} sx={{ mb: 1.5 }}>
@@ -163,7 +176,7 @@ export default function PosTab({ values, onChange, onConfigChange }: PosTabProps
          {/* Phase 2: Order Display & Sorting (status order,
              visibility, list defaults, table columns). */}
          <Box>
-            <OrderDisplaySection values={values} onConfigChange={onConfigChange} />
+            <OrderDisplaySection values={values} onConfigChange={onConfigChange} limited={limited} />
          </Box>
 
          <Divider />
@@ -173,12 +186,17 @@ export default function PosTab({ values, onChange, onConfigChange }: PosTabProps
             <OrderCreateDefaultsSection values={values} onConfigChange={onConfigChange} />
          </Box>
 
+         {/* Phase 5: Payment Methods + default payment method.
+             Restricted in limited mode (financial configuration). */}
+         {!limited && (
+         <>
          <Divider />
 
-         {/* Phase 5: Payment Methods + default payment method. */}
          <Box>
             <PaymentMethodsSection values={values} onChange={onChange} onConfigChange={onConfigChange} />
          </Box>
+         </>
+         )}
       </Stack>
    );
 }

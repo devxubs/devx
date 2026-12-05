@@ -14,25 +14,28 @@ interface SidebarProps {
    // is not used at all.
    activeTab?: string;
    onSelectTab?: (tab: string) => void;
-   // Role-Based Settings Access: basic mode (the user has no
-   // settings permission) lists only Basic Business Settings and
-   // Account Security — restricted tabs are not rendered at all.
-   basicMode?: boolean;
+   // Limited Settings: limited mode (the user has no settings
+   // permission) lists only the five limited sections — Sales &
+   // POS, Appearance & Theme, Notifications & System, Chat and
+   // Profile. Restricted tabs are not rendered at all.
+   limitedMode?: boolean;
 }
 
-const Sidebar = ({ onItemClick, activeTab, onSelectTab, basicMode = false }: SidebarProps) => {
+const LIMITED_TABS = ["pos", "appearance", "system", "chat", "profile"];
+
+const Sidebar = ({ onItemClick, activeTab, onSelectTab, limitedMode = false }: SidebarProps) => {
    const theme = useTheme();
    const query = useQueryParams();
    const [internalActive, setInternalActive] = useState<string>("general");
    const rawActive = onSelectTab ? activeTab ?? "general" : internalActive;
-   // In basic mode any non-basic selection resolves to the Basic
-   // tab (the Layout applies the same mapping to the content), so
-   // the highlight is correct even before the mode resolves or
-   // when the URL names a restricted tab.
-   const active = basicMode
-      ? rawActive === "account"
-         ? "account"
-         : "basic"
+   // In limited mode any non-limited selection resolves to the
+   // first limited section (the Layout applies the same mapping
+   // to the content), so the highlight is correct even before
+   // the mode resolves or when the URL names a restricted tab.
+   const active = limitedMode
+      ? LIMITED_TABS.includes(rawActive)
+         ? rawActive
+         : "pos"
       : rawActive;
    const setActive = onSelectTab ? onSelectTab : setInternalActive;
    // RP-5: icon-rail mode for the whole sm–lg band (600–1199px),
@@ -70,19 +73,37 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab, basicMode = false }: Sid
       }
    };
 
-   const items: SidebarItem[] = basicMode
+   const items: SidebarItem[] = limitedMode
       ? [
            {
-              label: "Basic Business Settings",
-              icon: "solar:shop-bold-duotone",
-              selected: active === "basic",
-              onItemClick: () => handleSelectTab("basic"),
+              label: "Sales & POS",
+              icon: "solar:cart-large-minimalistic-bold-duotone",
+              selected: active === "pos",
+              onItemClick: () => handleSelectTab("pos"),
            },
            {
-              label: "Account Security",
-              icon: "solar:shield-keyhole-bold-duotone",
-              selected: active === "account",
-              onItemClick: () => handleSelectTab("account"),
+              label: "Appearance & Theme",
+              icon: "solar:palette-bold-duotone",
+              selected: active === "appearance",
+              onItemClick: () => handleSelectTab("appearance"),
+           },
+           {
+              label: "Notifications & System",
+              icon: "solar:settings-bold-duotone",
+              selected: active === "system",
+              onItemClick: () => handleSelectTab("system"),
+           },
+           {
+              label: "Chat",
+              icon: "solar:chat-round-bold-duotone",
+              selected: active === "chat",
+              onItemClick: () => handleSelectTab("chat"),
+           },
+           {
+              label: "Profile",
+              icon: "solar:shield-user-bold-duotone",
+              selected: active === "profile",
+              onItemClick: () => handleSelectTab("profile"),
            },
         ]
       : [

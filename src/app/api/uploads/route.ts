@@ -50,15 +50,17 @@ export async function POST(request: NextRequest) {
    // product_update may upload. Previously only product_create was
    // accepted, so staff who can edit products (but not create them)
    // got a 403 when attaching an image during an edit.
-   // Role-Based Settings Access: the Basic Business Settings logo
-   // uploader passes ?purpose=store-logo — basic settings are
-   // available to every ACTIVE account by design, so that purpose
-   // requires an active session instead of a product/settings
-   // permission. The image validation below (raster types,
-   // magic-byte sniffing, size cap, generated filename) is
-   // unchanged for every caller.
+   // Limited Settings (Profile): the profile-picture uploader
+   // passes ?purpose=profile-picture — changing your own picture
+   // is available to every ACTIVE account by design, so that
+   // purpose requires an active session instead of a
+   // product/settings permission. The stored path only ever
+   // reaches the caller's own User.image via the self-scoped
+   // profile-picture endpoint. The image validation below
+   // (raster types, magic-byte sniffing, size cap, generated
+   // filename) is unchanged for every caller.
    const gate =
-      request.nextUrl.searchParams.get("purpose") === "store-logo"
+      request.nextUrl.searchParams.get("purpose") === "profile-picture"
          ? await requireActiveSession(request)
          : await requirePermission(request, [
               "products",
