@@ -133,6 +133,19 @@ const SearchField = ({
                   role: "combobox",
                   "aria-expanded": showDropdown,
                   "aria-label": "Search settings",
+                  // The search box is NOT a credential field.
+                  // Without autocomplete="off", browsers treat
+                  // the text input nearest a password form (the
+                  // Profile and Security tabs render one) as a
+                  // username field and offer the signed-in
+                  // user's saved email as an autofill suggestion
+                  // in the search box. Off + a non-credential
+                  // name + the password-manager ignore flags
+                  // keep personal data out of search entirely.
+                  autoComplete: "off",
+                  name: "settings-search",
+                  "data-lpignore": "true",
+                  "data-1p-ignore": "true",
                },
             }}
             sx={

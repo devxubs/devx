@@ -185,6 +185,17 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab, limitedMode = false }: S
          selected: active === "security",
          onItemClick: () => handleSelectTab("security"),
       },
+      {
+         // Profile is a shared self-service section: it is
+         // listed for full-permission roles too (it is the
+         // fifth limited section as well). It grants no
+         // settings permission — the tab only ever touches
+         // the signed-in user's own picture and password.
+         label: "Profile",
+         icon: "solar:user-bold-duotone",
+         selected: active === "profile",
+         onItemClick: () => handleSelectTab("profile"),
+      },
         ];
 
    return (

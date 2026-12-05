@@ -178,17 +178,17 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    // Appearance & Theme, Notifications & System, Chat, Profile)
    // — and any other selected tab (including a direct ?tab= URL
    // for a restricted tab) resolves to Sales & POS, the first
-   // limited section. Users WITH the permission keep the full
-   // experience unchanged; the profile tab id resolves to
-   // General for them.
+   // limited section. Users WITH the permission get the full
+   // experience, which includes Profile as well: Profile is a
+   // shared self-service section for every role (it only ever
+   // touches the signed-in user's own picture and password, so
+   // it needs no settings permission in either mode).
    const limitedMode = !loading && !canUpdate;
    const effectiveTab = limitedMode
       ? LIMITED_TABS.includes(selectedTab)
          ? selectedTab
          : "pos"
-      : selectedTab === "profile"
-        ? "general"
-        : selectedTab;
+      : selectedTab;
    // Page mode: keep the URL honest in limited mode — a
    // restricted ?tab= is replaced with the tab actually shown.
    useEffect(() => {

@@ -118,6 +118,15 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("security", "Security", "Sign-in Activity", "Successful and failed sign-ins in Audit Logs", "Sign-in Activity"),
    E("security", "Security", "Failed Sign-in Threshold", "Failed attempts for one account that alert administrators", "Failed Sign-in Threshold"),
    E("security", "Security", "Alert Window (minutes)", "How far back failed attempts are counted", "Alert Window (minutes)"),
+
+   // Profile (self-service — every authenticated role). Static
+   // text only: the index never carries personal data (no name,
+   // no email) — entries describe the controls, not the user.
+   // "Change Password" is intentionally not duplicated here:
+   // full-permission users reach the same self-service form via
+   // the Security entry above; the Profile entry for it exists
+   // in the limited index, where there is no Security tab.
+   E("profile", "Profile", "Profile Picture", "Update your profile photo", "Profile Picture"),
 ];
 
 /**
