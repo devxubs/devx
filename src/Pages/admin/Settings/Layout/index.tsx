@@ -8,7 +8,6 @@ import {
    useMediaQuery,
    Drawer,
    CircularProgress,
-   Alert,
    alpha,
 } from "@mui/material";
 import React, { useState, useEffect, useRef } from "react";
@@ -496,31 +495,18 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          case "security":
             return <SecurityTab values={formValues} onConfigChange={handleConfigChange} />;
          case "system":
-            return limitedMode ? (
-               // Limited mode: Notifications & System is
-               // VIEW-ONLY — a disabled fieldset makes every
-               // control inert (notificationPrefs and
-               // enableLowStockAlert are not in the limited
-               // whitelist, and the full PUT stays permission-
-               // gated). The tab itself is not modified.
-               <Box
-                  component="fieldset"
-                  disabled
-                  sx={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
-               >
-                  <SystemTab
-                     values={formValues}
-                     onChange={handleChange}
-                     onConfigChange={handleConfigChange}
-                     onResetDefaults={handleResetDefaults}
-                  />
-               </Box>
-            ) : (
+            // Limited mode: SystemTab renders its minimal empty
+            // state — every control in the tab is restricted
+            // store-wide configuration, so none of them render
+            // for limited users (no disabled/read-only controls,
+            // no permission notice).
+            return (
                <SystemTab
                   values={formValues}
                   onChange={handleChange}
                   onConfigChange={handleConfigChange}
                   onResetDefaults={handleResetDefaults}
+                  limited={limitedMode}
                />
             );
          default:
@@ -706,18 +692,6 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                   </Stack>
                </Stack>
 
-               {/* Limited mode: Notifications & System is
-                   view-only — say so where the user lands. (The
-                   other limited sections are editable or
-                   device-local and need no notice.) */}
-               {limitedMode && effectiveTab === "system" && (
-                  <Alert severity="info" variant="outlined" sx={{ width: "100%", maxWidth: 1120, borderRadius: "8px" }}>
-                     You can view these preferences, but changing them
-                     requires the settings permission — ask an
-                     administrator if something needs to change.
-                  </Alert>
-               )}
-
                {/* Render Tab Component — the fieldset disables
                    every form control in the tab for roles with
                    no settings access at all (native fieldset
@@ -725,8 +699,8 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
                    its own). In limited mode the fieldset stays
                    enabled — the limited sections carry their own
                    restrictions (POS hides its restricted blocks,
-                   Notifications & System renders inside its own
-                   disabled fieldset). Cleanup Phase 1: the RP-1
+                   Notifications & System renders a minimal empty
+                   state). Cleanup Phase 1: the RP-1
                    bottom padding that cleared the old fixed
                    action bar is gone with the bar — the header
                    now carries Save, Discard and the dirty

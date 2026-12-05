@@ -47,6 +47,15 @@ interface SystemTabProps {
    onChange: (field: string, value: any) => void;
    onConfigChange: (key: string, value: any) => void;
    onResetDefaults: () => Promise<boolean>;
+   // Limited Settings: every control in this tab writes
+   // store-wide notification configuration (notificationPrefs /
+   // enableLowStockAlert) or is administrative (Factory Reset),
+   // so for users without the settings permission nothing here
+   // is theirs to change. Limited mode renders a minimal empty
+   // state instead of the preferences — no disabled or read-only
+   // controls, and the server rejects the writes regardless
+   // (neither key is in the limited whitelist).
+   limited?: boolean;
 }
 
 // Redesign (2026-12-02): this tab now follows the Appearance &
@@ -204,6 +213,7 @@ export default function SystemTab({
    onChange,
    onConfigChange,
    onResetDefaults,
+   limited = false,
 }: SystemTabProps) {
    const [openResetDialog, setOpenResetDialog] = useState(false);
    const [isResetting, setIsResetting] = useState(false);
@@ -356,6 +366,22 @@ export default function SystemTab({
          setOpenResetDialog(false);
       }
    };
+
+   // Limited mode: a clean, minimal empty state — the tab stays
+   // available, but none of its preference controls render (see
+   // the prop note above). Placed after every hook above.
+   if (limited) {
+      return (
+         <Stack spacing={1} sx={{ maxWidth: 720, py: 2 }}>
+            <Typography variant="subtitle1" fontWeight={600}>
+               No settings available
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+               This section has no options for your account.
+            </Typography>
+         </Stack>
+      );
+   }
 
    return (
       <Stack spacing={2.5} sx={{ maxWidth: 720 }}>
