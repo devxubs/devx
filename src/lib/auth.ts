@@ -64,6 +64,22 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
    return bcrypt.compare(password, hash);
 }
 
+/**
+ * Precomputed bcrypt hash (cost 12, the same as real password
+ * hashes) of a random throwaway string, generated once and
+ * stored here as a constant — never generated per request
+ * (Phase E2, L1). The login route compares the supplied
+ * password against this dummy when the account does not exist
+ * (or has no password), so the unknown-account path performs
+ * the same bcrypt work as the wrong-password path and response
+ * timing does not reveal whether an account exists. The
+ * comparison result is always discarded — that branch returns
+ * the generic 401 regardless — and knowing the dummy's
+ * plaintext would gain an attacker nothing.
+ */
+export const DUMMY_PASSWORD_HASH =
+   "$2b$12$Z84JvIdC9fv0lNVU9Ny.ZOO7j3REnBseFOFCNh96kCmAwcBt3QP.q";
+
 export const MIN_PASSWORD_LENGTH = 12;
 
 /**

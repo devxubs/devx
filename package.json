@@ -37,6 +37,7 @@
       "emoji-picker-react": "^4.0.8",
       "exceljs": "^4.4.0",
       "framer-motion": "^12.23.24",
+      "isomorphic-dompurify": "3.19.0",
       "jsonwebtoken": "^9.0.2",
       "jszip": "^3.10.2",
       "next": "^15.0.0",

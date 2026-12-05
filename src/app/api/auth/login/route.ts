@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@src/lib/prisma";
-import { verifyPassword, signToken } from "@src/lib/auth";
+import { DUMMY_PASSWORD_HASH, verifyPassword, signToken } from "@src/lib/auth";
 import {
    checkRateLimit,
    getClientIp,
@@ -92,6 +92,13 @@ export async function POST(request: NextRequest) {
       });
 
       if (!user || !user.passwordHash) {
+         // Phase E2 (L1): perform the same bcrypt work the
+         // wrong-password path performs, against the precomputed
+         // dummy hash, so this branch's response time does not
+         // reveal that the account does not exist. The result is
+         // deliberately discarded — this branch always ends in
+         // the generic 401 below.
+         await verifyPassword(password, DUMMY_PASSWORD_HASH);
          hitRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
          hitRateLimit(ipRateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
          // Phase E1 (M2): the account backstop counts this
