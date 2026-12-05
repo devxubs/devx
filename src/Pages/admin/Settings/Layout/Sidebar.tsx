@@ -138,16 +138,16 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab, limitedMode = false }: S
          onItemClick: () => handleSelectTab("expenses"),
       },
       {
+         label: "Courier",
+         icon: "solar:delivery-bold-duotone",
+         selected: active === "courier",
+         onItemClick: () => handleSelectTab("courier"),
+      },
+      {
          label: "Invoice & Printing",
          icon: "solar:printer-bold-duotone",
          selected: active === "invoices",
          onItemClick: () => handleSelectTab("invoices"),
-      },
-      {
-         label: "Users & Permissions",
-         icon: "solar:shield-user-bold-duotone",
-         selected: active === "permissions",
-         onItemClick: () => handleSelectTab("permissions"),
       },
       {
          label: "Entity ID Formats",
@@ -156,16 +156,16 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab, limitedMode = false }: S
          onItemClick: () => handleSelectTab("prefixes"),
       },
       {
-         label: "Appearance & Theme",
-         icon: "solar:palette-bold-duotone",
-         selected: active === "appearance",
-         onItemClick: () => handleSelectTab("appearance"),
+         label: "Users & Permissions",
+         icon: "solar:shield-user-bold-duotone",
+         selected: active === "permissions",
+         onItemClick: () => handleSelectTab("permissions"),
       },
       {
-         label: "Courier",
-         icon: "solar:delivery-bold-duotone",
-         selected: active === "courier",
-         onItemClick: () => handleSelectTab("courier"),
+         label: "Security",
+         icon: "solar:shield-keyhole-bold-duotone",
+         selected: active === "security",
+         onItemClick: () => handleSelectTab("security"),
       },
       {
          label: "Notifications & System",
@@ -174,16 +174,16 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab, limitedMode = false }: S
          onItemClick: () => handleSelectTab("system"),
       },
       {
+         label: "Appearance & Theme",
+         icon: "solar:palette-bold-duotone",
+         selected: active === "appearance",
+         onItemClick: () => handleSelectTab("appearance"),
+      },
+      {
          label: "Chat",
          icon: "solar:chat-round-bold-duotone",
          selected: active === "chat",
          onItemClick: () => handleSelectTab("chat"),
-      },
-      {
-         label: "Security",
-         icon: "solar:shield-keyhole-bold-duotone",
-         selected: active === "security",
-         onItemClick: () => handleSelectTab("security"),
       },
       {
          // Profile is a shared self-service section: it is

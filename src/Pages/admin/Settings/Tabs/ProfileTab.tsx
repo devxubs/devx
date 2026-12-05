@@ -34,6 +34,7 @@ import {
    Tooltip,
    Typography,
 } from "@mui/material";
+import Icon from "@src/components/Icon";
 import SettingsField from "./SettingsField";
 
 // Compact treatment (same approach and measurements as the
@@ -76,7 +77,10 @@ export default function ProfileTab() {
    const fileInputRef = useRef<HTMLInputElement | null>(null);
    const [uploading, setUploading] = useState(false);
    const [pictureError, setPictureError] = useState<string | null>(null);
-   const [pictureSuccess, setPictureSuccess] = useState<string | null>(null);
+   // No success feedback for picture actions by design: a
+   // successful upload/removal is visible in the avatar itself,
+   // so a banner would only take space. Errors still surface
+   // below (pictureError).
 
    const [currentPassword, setCurrentPassword] = useState("");
    const [newPassword, setNewPassword] = useState("");
@@ -84,6 +88,13 @@ export default function ProfileTab() {
    const [submitting, setSubmitting] = useState(false);
    const [pwError, setPwError] = useState<string | null>(null);
    const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+   // Credential-autofill guard: the current-password field
+   // renders readOnly until the user actually focuses it.
+   // Browsers do not autofill readOnly fields, so a saved
+   // password can no longer be inserted into this form when
+   // the tab opens; manual entry and password managers (which
+   // fill on user action, after focus) are unaffected.
+   const [currentPwReadOnly, setCurrentPwReadOnly] = useState(true);
 
    useEffect(() => {
       let cancelled = false;
@@ -117,7 +128,6 @@ export default function ProfileTab() {
 
    const handleFile = async (file: File) => {
       setPictureError(null);
-      setPictureSuccess(null);
       setUploading(true);
       try {
          const formData = new FormData();
@@ -131,7 +141,6 @@ export default function ProfileTab() {
             throw new Error(data?.error || "Upload failed. Please use a PNG, JPG, WEBP or GIF image.");
          }
          await savePicture(String(data.url));
-         setPictureSuccess("Profile picture updated.");
       } catch (err: any) {
          setPictureError(err?.message || "Could not update the profile picture.");
       } finally {
@@ -141,11 +150,9 @@ export default function ProfileTab() {
 
    const handleRemovePicture = async () => {
       setPictureError(null);
-      setPictureSuccess(null);
       setUploading(true);
       try {
          await savePicture("");
-         setPictureSuccess("Profile picture removed.");
       } catch (err: any) {
          setPictureError(err?.message || "Could not remove the profile picture.");
       } finally {
@@ -158,6 +165,11 @@ export default function ProfileTab() {
       newPassword.length > 0 &&
       confirmPassword.length > 0 &&
       !submitting;
+
+   const handlePasswordFormSubmit = (e: React.FormEvent) => {
+      e.preventDefault();
+      if (canSubmit) void handlePasswordSubmit();
+   };
 
    const handlePasswordSubmit = async () => {
       setPwError(null);
@@ -242,6 +254,32 @@ export default function ProfileTab() {
                            >
                               {displayName.charAt(0).toUpperCase()}
                            </Avatar>
+                           {/* Edit badge: the always-visible cue
+                               that the picture can be changed.
+                               Decorative — the button itself
+                               carries the click, tooltip and
+                               accessible label. */}
+                           <Box
+                              aria-hidden
+                              sx={{
+                                 position: "absolute",
+                                 right: 0,
+                                 bottom: 0,
+                                 width: 20,
+                                 height: 20,
+                                 borderRadius: "50%",
+                                 bgcolor: "primary.main",
+                                 color: "primary.contrastText",
+                                 display: "flex",
+                                 alignItems: "center",
+                                 justifyContent: "center",
+                                 border: "2px solid",
+                                 borderColor: "background.paper",
+                                 pointerEvents: "none",
+                              }}
+                           >
+                              <Icon icon="solar:camera-bold" size="11" />
+                           </Box>
                            {uploading && (
                               <Box
                                  sx={{
@@ -269,7 +307,8 @@ export default function ProfileTab() {
                         {me?.role?.name ? ` · ${me.role.name}` : ""}
                      </Typography>
                      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
-                        Click the photo to change it.
+                        Name, email and role are managed by an administrator
+                        from Users and cannot be changed here.
                      </Typography>
                      {me?.image && (
                         <Box sx={{ mt: 0.75 }}>
@@ -303,15 +342,6 @@ export default function ProfileTab() {
                   {pictureError}
                </Alert>
             )}
-            {pictureSuccess && (
-               <Alert severity="success" sx={{ mt: 1.25 }}>
-                  {pictureSuccess}
-               </Alert>
-            )}
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.25 }}>
-               Name, email and role are managed by an administrator from Users and
-               cannot be changed here.
-            </Typography>
          </Box>
 
          <Box>
@@ -322,57 +352,101 @@ export default function ProfileTab() {
                Change the password for your own account. Your current password is
                required.
             </Typography>
-            <Stack spacing={2}>
-               <SettingsField label="Current Password">
-                  <TextField
-                     fullWidth
-                     type="password"
-                     value={currentPassword}
-                     onChange={(e) => setCurrentPassword(e.target.value)}
-                     placeholder="Your current password"
-                     autoComplete="current-password"
-                  />
-               </SettingsField>
-               <SettingsField label="New Password" helper="At least 12 characters.">
-                  <TextField
-                     fullWidth
-                     type="password"
-                     value={newPassword}
-                     onChange={(e) => setNewPassword(e.target.value)}
-                     placeholder="At least 12 characters"
-                     autoComplete="new-password"
-                  />
-               </SettingsField>
-               <SettingsField label="Confirm New Password">
-                  <TextField
-                     fullWidth
-                     type="password"
-                     value={confirmPassword}
-                     onChange={(e) => setConfirmPassword(e.target.value)}
-                     placeholder="Repeat the new password"
-                     autoComplete="new-password"
-                  />
-               </SettingsField>
-            </Stack>
-            {pwError && (
-               <Alert severity="error" sx={{ mt: 1.25 }}>
-                  {pwError}
-               </Alert>
-            )}
-            {pwSuccess && (
-               <Alert severity="success" sx={{ mt: 1.25 }}>
-                  {pwSuccess}
-               </Alert>
-            )}
-            <Box sx={{ mt: 1.5 }}>
-               <Button
-                  variant="contained"
-                  size="small"
-                  disabled={!canSubmit}
-                  onClick={() => void handlePasswordSubmit()}
-               >
-                  {submitting ? "Changing…" : "Change Password"}
-               </Button>
+            {/* A real <form> with a proper credential structure:
+                the visually-hidden username anchor (below) gives
+                browsers and password managers the correct field
+                to associate the saved account with, inside THIS
+                form — without it, the browser's document-level
+                heuristic adopted the Settings Search input (the
+                nearest preceding text field) as the username
+                field and filled it with the saved email. */}
+            <Box
+               component="form"
+               onSubmit={handlePasswordFormSubmit}
+               sx={{ position: "relative" }}
+            >
+               <input
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  value={me?.email || ""}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  style={{
+                     position: "absolute",
+                     width: 1,
+                     height: 1,
+                     opacity: 0,
+                     overflow: "hidden",
+                     pointerEvents: "none",
+                  }}
+               />
+               <Stack spacing={2}>
+                  <SettingsField label="Current Password">
+                     <TextField
+                        fullWidth
+                        type="password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        onFocus={() => setCurrentPwReadOnly(false)}
+                        placeholder="Your current password"
+                        autoComplete="current-password"
+                        slotProps={{
+                           htmlInput: {
+                              readOnly: currentPwReadOnly,
+                              name: "current-password",
+                           },
+                        }}
+                     />
+                  </SettingsField>
+                  <SettingsField label="New Password" helper="At least 12 characters.">
+                     <TextField
+                        fullWidth
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="At least 12 characters"
+                        autoComplete="new-password"
+                        slotProps={{
+                           htmlInput: { name: "new-password" },
+                        }}
+                     />
+                  </SettingsField>
+                  <SettingsField label="Confirm New Password">
+                     <TextField
+                        fullWidth
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repeat the new password"
+                        autoComplete="new-password"
+                        slotProps={{
+                           htmlInput: { name: "confirm-password" },
+                        }}
+                     />
+                  </SettingsField>
+               </Stack>
+               {pwError && (
+                  <Alert severity="error" sx={{ mt: 1.25 }}>
+                     {pwError}
+                  </Alert>
+               )}
+               {pwSuccess && (
+                  <Alert severity="success" sx={{ mt: 1.25 }}>
+                     {pwSuccess}
+                  </Alert>
+               )}
+               <Box sx={{ mt: 1.5 }}>
+                  <Button
+                     variant="contained"
+                     size="small"
+                     type="submit"
+                     disabled={!canSubmit}
+                  >
+                     {submitting ? "Changing…" : "Change Password"}
+                  </Button>
+               </Box>
             </Box>
          </Box>
       </Stack>

@@ -5,11 +5,6 @@
  * configuration Phase C4).
  *
  * Working controls on this tab:
- *   - the self-service Change Password form, backed by
- *     POST /api/auth/change-password (current-password
- *     verification, the shared password policy, a
- *     PASSWORD_CHANGE audit row, and a notification to the
- *     account owner);
  *   - the Failed Sign-in Alerts configuration (threshold +
  *     window, stored in customConfig.securityAlerts through the
  *     settings form) that tunes the administrators' alert built
@@ -24,7 +19,10 @@
  *
  * Deliberately NOT here: an active-sessions list. DevX does
  * not track individual sessions (revocation is version-based),
- * so a session list would be fabricated.
+ * so a session list would be fabricated. Also not here: the
+ * self-service Change Password form — it lives in Profile
+ * only (the single canonical place for every role, backed by
+ * the same POST /api/auth/change-password).
  *
  * Two-Factor Authentication (Phase E5): the section below is
  * backed by /api/auth/2fa/* — enrollment with password
@@ -138,13 +136,6 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
             : alertConfig.failedLoginWindowMinutes,
       });
    };
-
-   const [currentPassword, setCurrentPassword] = useState("");
-   const [newPassword, setNewPassword] = useState("");
-   const [confirmPassword, setConfirmPassword] = useState("");
-   const [error, setError] = useState<string | null>(null);
-   const [success, setSuccess] = useState<string | null>(null);
-   const [submitting, setSubmitting] = useState(false);
 
    // Log Out All Devices (Phase D2): on success the server has
    // cleared this browser's cookie too, so the only honest
@@ -302,120 +293,12 @@ export default function SecurityTab({ values, onConfigChange }: SecurityTabProps
       }
    };
 
-   const canSubmit =
-      currentPassword.length > 0 &&
-      newPassword.length > 0 &&
-      confirmPassword.length > 0 &&
-      !submitting;
-
-   const handleSubmit = async () => {
-      setError(null);
-      setSuccess(null);
-      // Instant feedback for the two mistakes that need no
-      // server round-trip; the API re-validates everything.
-      if (newPassword !== confirmPassword) {
-         setError("New password and confirmation do not match");
-         return;
-      }
-      if (newPassword.length < 12) {
-         setError("Password must be at least 12 characters");
-         return;
-      }
-      setSubmitting(true);
-      try {
-         const res = await fetch("/api/auth/change-password", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-               currentPassword,
-               newPassword,
-               confirmPassword,
-            }),
-         });
-         const data = await res.json().catch(() => null);
-         if (!res.ok) {
-            setError(data?.error || "Could not change your password");
-            return;
-         }
-         setCurrentPassword("");
-         setNewPassword("");
-         setConfirmPassword("");
-         setSuccess("Your password has been changed.");
-      } catch {
-         setError("Could not change your password");
-      } finally {
-         setSubmitting(false);
-      }
-   };
-
    return (
       <Stack
          spacing={2}
          className="security-compact"
          sx={{ maxWidth: 720, ...securityCompactSx }}
       >
-         <Box>
-            <SectionHeader
-               title="Change Password"
-               description="Change the password for your own account. Your current password is required — an administrator can reset another account's password from Users, but nobody can change yours without it."
-            />
-            <Stack spacing={1.5} sx={{ mt: 1.25 }}>
-               <SettingsField label="Current Password">
-                  <TextField
-                     fullWidth
-                     type="password"
-                     value={currentPassword}
-                     onChange={(e) => setCurrentPassword(e.target.value)}
-                     placeholder="Your current password"
-                     autoComplete="current-password"
-                  />
-               </SettingsField>
-               <SettingsField
-                  label="New Password"
-                  helper="At least 12 characters."
-               >
-                  <TextField
-                     fullWidth
-                     type="password"
-                     value={newPassword}
-                     onChange={(e) => setNewPassword(e.target.value)}
-                     placeholder="Your new password"
-                     autoComplete="new-password"
-                  />
-               </SettingsField>
-               <SettingsField label="Confirm New Password">
-                  <TextField
-                     fullWidth
-                     type="password"
-                     value={confirmPassword}
-                     onChange={(e) => setConfirmPassword(e.target.value)}
-                     placeholder="Repeat the new password"
-                     autoComplete="new-password"
-                  />
-               </SettingsField>
-               {error ? (
-                  <Typography variant="body2" color="error" sx={{ fontSize: 12.5 }}>
-                     {error}
-                  </Typography>
-               ) : null}
-               {success ? (
-                  <Typography variant="body2" color="success.main" sx={{ fontSize: 12.5 }}>
-                     {success}
-                  </Typography>
-               ) : null}
-               <Box>
-                  <Button
-                     variant="contained"
-                     size="small"
-                     disabled={!canSubmit}
-                     onClick={handleSubmit}
-                  >
-                     {submitting ? "Changing…" : "Change Password"}
-                  </Button>
-               </Box>
-            </Stack>
-         </Box>
-
          <Box>
             <SectionHeader
                title="Failed Sign-in Alerts"

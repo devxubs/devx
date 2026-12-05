@@ -119,6 +119,15 @@ const SearchField = ({
          <TextField
             variant="outlined"
             size="small"
+            // type="search" is the semantic fix for the
+            // credential-autofill bug: browsers never treat a
+            // search input as a login username field, whereas a
+            // plain text input sitting in a document that also
+            // renders password fields (Profile's change-password
+            // form) gets adopted as the username field and
+            // filled with the saved email — autocomplete="off"
+            // alone did not stop that heuristic.
+            type="search"
             placeholder="Search settings..."
             value={value}
             autoFocus={autoFocus}

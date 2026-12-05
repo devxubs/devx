@@ -106,7 +106,7 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
    },
    security: {
       title: "Security",
-      subtitle: "Change your password and review sign-in activity.",
+      subtitle: "Two-factor authentication, sign-in alerts and account security.",
       icon: "solar:shield-keyhole-bold",
    },
    // Limited Settings: the Profile tab exists only in the

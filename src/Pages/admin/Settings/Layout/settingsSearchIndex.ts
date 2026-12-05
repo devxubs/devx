@@ -111,7 +111,6 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("chat", "Chat", "Chat Sounds", "Sound when a new chat message arrives"),
    E("chat", "Chat", "Chat Toast Notifications", "Pop-up when a new chat message arrives"),
    E("chat", "Chat", "Quick Replies", "Saved messages to insert from the composer"),
-   E("security", "Security", "Change Password", "Update the password for your account", "Change Password"),
    E("security", "Security", "Two-Factor Authentication", "Authenticator app codes and recovery codes for your account", "Two-Factor Authentication"),
    E("security", "Security", "Recovery Codes", "Regenerate the one-time codes that back up two-factor authentication", "Two-Factor Authentication"),
    E("security", "Security", "Log Out All Devices", "End every session for your account", "Log Out All Devices"),
@@ -122,11 +121,11 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    // Profile (self-service — every authenticated role). Static
    // text only: the index never carries personal data (no name,
    // no email) — entries describe the controls, not the user.
-   // "Change Password" is intentionally not duplicated here:
-   // full-permission users reach the same self-service form via
-   // the Security entry above; the Profile entry for it exists
-   // in the limited index, where there is no Security tab.
+   // Profile is the single canonical place for changing one's
+   // own password (the form was removed from Security), so the
+   // Change Password entry points here for every role.
    E("profile", "Profile", "Profile Picture", "Update your profile photo", "Profile Picture"),
+   E("profile", "Profile", "Change Password", "Update the password for your account", "Change Password"),
 ];
 
 /**
