@@ -1,8 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyHs256Jwt } from "./lib/jwtEdge";
+import {
+   configuredCanonicalOrigin,
+   evaluateOrigin,
+   isMutatingMethod,
+} from "./lib/originGuard";
 
 export async function middleware(request: NextRequest) {
    const { pathname } = request.nextUrl;
+
+   // Phase E3 (L5): CSRF backstop — validate Origin/Referer on
+   // every state-mutating API request before it reaches the
+   // route. API routes keep doing their own authentication and
+   // authorization exactly as before; this layer only rejects
+   // cross-origin browser mutations. See src/lib/originGuard.ts
+   // for the rules and the (deliberately empty) exemption list.
+   if (pathname.startsWith("/api/") && isMutatingMethod(request.method)) {
+      // The request's own origin, derived both ways (see
+      // originGuard.ts): nextUrl's origin, and the Host header
+      // the request was addressed to — Next normalizes some
+      // hosts in nextUrl (127.0.0.1 → "localhost") while the
+      // browser's Origin names the host it actually addressed.
+      const host = request.headers.get("host");
+      const proto =
+         request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+         request.nextUrl.protocol.replace(":", "");
+      const hostOrigin = host ? `${proto}://${host}` : null;
+      const requestOrigins = Array.from(
+         new Set([request.nextUrl.origin, ...(hostOrigin ? [hostOrigin] : [])]),
+      );
+      const verdict = evaluateOrigin({
+         origin: request.headers.get("origin"),
+         referer: request.headers.get("referer"),
+         requestOrigins,
+         canonicalOrigin: configuredCanonicalOrigin(),
+      });
+      if (!verdict.ok) {
+         return NextResponse.json(
+            { error: "Cross-origin request rejected" },
+            { status: 403 },
+         );
+      }
+      return NextResponse.next();
+   }
+
    const token = request.cookies.get("devx_token")?.value;
 
    // SEC-04 (B3, audit S-2 / P1-10): verify the cookie token's HS256
@@ -46,13 +87,14 @@ export async function middleware(request: NextRequest) {
 export const config = {
    matcher: [
       /*
-       * Match all request paths except for:
-       * - api routes
-       * - _next/static (static files)
-       * - _next/image (image optimization files)
-       * - favicon.ico, images, demo assets
+       * Match: admin and auth pages (token gate) plus api routes
+       * (Phase E3: mutating requests get the Origin check at the
+       * top of the middleware; GET/HEAD API requests pass
+       * straight through). Excludes _next/static, _next/image,
+       * favicon.ico, images and demo assets.
        */
       "/admin/:path*",
       "/auth/:path*",
+      "/api/:path*",
    ],
 };

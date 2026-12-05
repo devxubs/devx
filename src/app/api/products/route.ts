@@ -574,8 +574,14 @@ export async function POST(request: NextRequest) {
             { status: 409 },
          );
       }
+      // Phase E3 (L3): don't echo raw driver/ORM error text to the
+      // client on a 500 — it can carry schema/column details. The
+      // detail stays in the server log; the client gets the generic
+      // message. (Intentional validations return directly above and
+      // keep their safe messages; P2002 keeps its clean 409.)
+      console.error("Product create failed:", error);
       return NextResponse.json(
-         { error: error?.message || "Failed to create product" },
+         { error: "Failed to create product" },
          { status: 500 },
       );
    }
