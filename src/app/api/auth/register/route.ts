@@ -114,6 +114,7 @@ export async function POST(request: NextRequest) {
             email: user.email,
             name: user.name,
             role: roleId ? "System Admin" : null,
+            tv: user.tokenVersion,
          });
 
          response.cookies.set("devx_token", token, {

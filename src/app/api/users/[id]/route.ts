@@ -178,6 +178,11 @@ export async function PUT(
             );
          }
          dataToUpdate.passwordHash = await hashPassword(body.password);
+         // Phase D1: an admin reset invalidates the account's
+         // existing sessions in the same update — a reset that
+         // left a compromised session alive would defeat its
+         // purpose.
+         dataToUpdate.tokenVersion = { increment: 1 };
       }
 
       // Phase 4 (D1): role/status/salary changes are audited in the

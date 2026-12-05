@@ -28,6 +28,13 @@ model User {
   roleId        String?
   role          Role?      @relation(fields: [roleId], references: [id])
 
+  // Session revocation (Phase D1): bumped on password change /
+  // admin reset; JWTs carry it as the `tv` claim and are rejected
+  // when it no longer matches. Existing rows default to 0, which
+  // is also what pre-D1 tokens (no `tv` claim) are treated as —
+  // so nobody is logged out by the rollout itself.
+  tokenVersion  Int        @default(0)
+
   ordersHandled Order[]    @relation("OrderEmployee")
   purchases     Purchase[]
   expenses      Expense[]

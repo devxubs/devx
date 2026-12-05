@@ -155,6 +155,7 @@ export async function POST(request: NextRequest) {
          email: user.email,
          name: user.name,
          role: user.role?.name || null,
+         tv: user.tokenVersion,
       });
 
       const response = NextResponse.json(

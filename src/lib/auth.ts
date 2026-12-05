@@ -43,6 +43,11 @@ export interface SessionUser {
    name?: string | null;
    email: string;
    role?: string | null;
+   /** Session revocation version (Phase D1) — the JWT `tv`
+    * claim, mirrored from User.tokenVersion at issuance.
+    * Absent on tokens issued before D1; every reader treats a
+    * missing claim as version 0 (see tokenVersionMatches). */
+   tv?: number;
 }
 
 /**
@@ -89,6 +94,10 @@ export function signToken(user: SessionUser): string {
          email: user.email,
          name: user.name,
          role: user.role,
+         // Phase D1: always write the claim (0 when the caller
+         // has no version), so tokens issued from now on carry
+         // their revocation version explicitly.
+         tv: user.tv ?? 0,
       },
       getJwtSecret(),
       // P4-13: pin the algorithm explicitly (the edge verifier in
@@ -110,6 +119,26 @@ export function verifyToken(token: string): SessionUser | null {
    } catch {
       return null;
    }
+}
+
+/**
+ * Session revocation check (Phase D1): does the version a token
+ * CLAIMS still equal the account's CURRENT User.tokenVersion?
+ * A missing or malformed claim counts as version 0 — that is
+ * what makes pre-D1 tokens (which carry no `tv` claim at all)
+ * keep working while every existing account is still at
+ * version 0, and start failing the moment the account's version
+ * is first bumped by a password change or admin reset.
+ */
+export function tokenVersionMatches(
+   sessionTv: unknown,
+   currentVersion: number,
+): boolean {
+   const claimed =
+      typeof sessionTv === "number" && Number.isFinite(sessionTv)
+         ? sessionTv
+         : 0;
+   return claimed === currentVersion;
 }
 
 /**
@@ -217,6 +246,13 @@ export async function getAuthContext(
    });
    if (!user) return null;
    if (user.status !== "ACTIVE") return null;
+   // Phase D1: session revocation — a token whose claimed
+   // version no longer matches the account's current version
+   // was invalidated by a password change / admin reset. The
+   // user row is already loaded, so this costs no extra query;
+   // because every DB-backed gate funnels through here, this
+   // one comparison covers the whole gated API surface.
+   if (!tokenVersionMatches(session.tv, user.tokenVersion)) return null;
 
    const permissions = normalizePermissions(user.role?.permissions);
    const roleName = user.role?.name || null;
