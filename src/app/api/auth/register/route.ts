@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@src/lib/prisma";
-import { hashPassword, signToken, getAuthContext } from "@src/lib/auth";
+import { hashPassword, signToken, getAuthContext, validatePassword } from "@src/lib/auth";
 
 /**
  * Registration policy (SEC-01 fix):
@@ -31,9 +31,11 @@ export async function POST(request: NextRequest) {
          );
       }
 
-      if (password.length < 6) {
+      // Phase C2: the shared password policy (lib/auth).
+      const passwordError = validatePassword(password);
+      if (passwordError) {
          return NextResponse.json(
-            { error: "Password must be at least 6 characters" },
+            { error: passwordError },
             { status: 400 },
          );
       }

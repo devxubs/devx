@@ -59,6 +59,26 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
    return bcrypt.compare(password, hash);
 }
 
+export const MIN_PASSWORD_LENGTH = 12;
+
+/**
+ * The single password policy (Phase C2): every place a password is
+ * SET — registration, admin user create/update, and the
+ * change-password flow — validates through here so the rules can't
+ * drift apart again (they previously sat at three separate
+ * length-6 checks). Existing passwords are never re-validated:
+ * sign-in only verifies against the stored hash, so raising the
+ * floor never locks anyone out; the policy bites the next time a
+ * password is set. Returns a human-readable error, or null when
+ * the password is acceptable.
+ */
+export function validatePassword(password: unknown): string | null {
+   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+      return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+   }
+   return null;
+}
+
 /**
  * Issue a signed JWT token
  */

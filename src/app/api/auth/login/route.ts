@@ -66,6 +66,19 @@ export async function POST(request: NextRequest) {
       if (!user || !user.passwordHash) {
          hitRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
          hitRateLimit(ipRateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+         // Phase C3: failed attempts are audit-logged (the
+         // attempted email, IP and user agent — never the
+         // password). logAuditStandalone swallows its own
+         // errors, so auditing can never break authentication;
+         // the response stays the generic 401 either way.
+         await logAuditStandalone({
+            actor: { id: null, label: email.toLowerCase().trim() },
+            action: "LOGIN_FAILED",
+            entityType: "USER",
+            entityId: "unknown",
+            summary: `Failed sign-in attempt for ${email.toLowerCase().trim()} (no such account)`,
+            ...requestAuditContext(request),
+         });
          return NextResponse.json(
             { error: "Invalid email or password" },
             { status: 401 },
@@ -76,6 +89,19 @@ export async function POST(request: NextRequest) {
       if (!isValid) {
          hitRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
          hitRateLimit(ipRateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+         // Phase C3: same audit treatment as the unknown-account
+         // branch; the target account is known here, so the row
+         // points at it. The actor stays unattributed — the
+         // attempter only CLAIMED this identity.
+         await logAuditStandalone({
+            actor: { id: null, label: email.toLowerCase().trim() },
+            action: "LOGIN_FAILED",
+            entityType: "USER",
+            entityId: user.id,
+            entityCustomId: user.customId,
+            summary: `Failed sign-in attempt for ${user.email}`,
+            ...requestAuditContext(request),
+         });
          return NextResponse.json(
             { error: "Invalid email or password" },
             { status: 401 },

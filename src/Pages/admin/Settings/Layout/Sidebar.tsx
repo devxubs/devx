@@ -130,6 +130,12 @@ const Sidebar = ({ onItemClick, activeTab, onSelectTab }: SidebarProps) => {
          selected: active === "chat",
          onItemClick: () => handleSelectTab("chat"),
       },
+      {
+         label: "Security",
+         icon: "solar:shield-keyhole-bold-duotone",
+         selected: active === "security",
+         onItemClick: () => handleSelectTab("security"),
+      },
    ];
 
    return (

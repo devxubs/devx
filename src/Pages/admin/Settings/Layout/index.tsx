@@ -36,6 +36,7 @@ import AppearanceTab from "../Tabs/AppearanceTab";
 import SystemTab from "../Tabs/SystemTab";
 import CourierTab from "../Tabs/CourierTab";
 import ChatTab from "../Tabs/ChatTab";
+import SecurityTab from "../Tabs/SecurityTab";
 import PrefixesTab from "../Tabs/PrefixesTab";
 
 const tabMeta: Record<string, { title: string; subtitle: string; icon: string }> = {
@@ -98,6 +99,11 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
       title: "Chat",
       subtitle: "Preferences for the team chat experience.",
       icon: "solar:chat-round-bold",
+   },
+   security: {
+      title: "Security",
+      subtitle: "Change your password and review sign-in activity.",
+      icon: "solar:shield-keyhole-bold",
    },
 };
 
@@ -406,6 +412,8 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             return <CourierTab values={formValues} onConfigChange={handleConfigChange} />;
          case "chat":
             return <ChatTab />;
+         case "security":
+            return <SecurityTab />;
          case "system":
             return (
                <SystemTab

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hashPassword, requirePermission } from "@src/lib/auth";
+import { hashPassword, requirePermission, validatePassword } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import { generateNextEntityId } from "@src/lib/idGenerator";
 import { parsePagination } from "@src/lib/pagination";
@@ -99,14 +99,18 @@ export async function POST(request: NextRequest) {
          return NextResponse.json({ error: "Email is required" }, { status: 400 });
       }
 
-      // P4-13: the same minimum password length the register route
-      // enforces (6) — user creation previously accepted any
-      // password, including a 1-character one.
-      if (password !== undefined && password !== null && password !== "" && String(password).length < 6) {
-         return NextResponse.json(
-            { error: "Password must be at least 6 characters" },
-            { status: 400 },
-         );
+      // P4-13 introduced a minimum here; Phase C2 routes it
+      // through the shared password policy (lib/auth) so create,
+      // register, update and change-password all enforce the
+      // same floor.
+      if (password !== undefined && password !== null && password !== "") {
+         const passwordError = validatePassword(String(password));
+         if (passwordError) {
+            return NextResponse.json(
+               { error: passwordError },
+               { status: 400 },
+            );
+         }
       }
 
       // P4-13: normalise (trim + lowercase) BEFORE the duplicate

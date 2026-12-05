@@ -111,6 +111,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("chat", "Chat", "Chat Sounds", "Sound when a new chat message arrives"),
    E("chat", "Chat", "Chat Toast Notifications", "Pop-up when a new chat message arrives"),
    E("chat", "Chat", "Quick Replies", "Saved messages to insert from the composer"),
+   E("security", "Security", "Change Password", "Update the password for your account", "Change Password"),
+   E("security", "Security", "Sign-in Activity", "Successful and failed sign-ins in Audit Logs", "Sign-in Activity"),
 ];
 
 /**

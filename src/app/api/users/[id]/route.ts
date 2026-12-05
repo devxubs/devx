@@ -3,6 +3,7 @@ import {
    hashPassword,
    requireActiveSession,
    requirePermission,
+   validatePassword,
 } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import {
@@ -151,10 +152,27 @@ export async function PUT(
          dataToUpdate.email = normalizedEmail;
       }
       if (body.password) {
-         // P4-13: same minimum length as register / user create (6).
-         if (String(body.password).length < 6) {
+         // Phase C1: a SELF password change through this route
+         // would bypass current-password verification — the
+         // change-password flow (POST /api/auth/change-password)
+         // is the only self-service path. An administrator with
+         // the user-management permission (the gate above) may
+         // still set ANOTHER account's password here; that is the
+         // supported admin-reset path.
+         if (isSelf) {
             return NextResponse.json(
-               { error: "Password must be at least 6 characters" },
+               {
+                  error:
+                     "To change your own password, use Settings → Security — your current password is required there.",
+               },
+               { status: 400 },
+            );
+         }
+         // Phase C2: the shared password policy (lib/auth).
+         const passwordError = validatePassword(String(body.password));
+         if (passwordError) {
+            return NextResponse.json(
+               { error: passwordError },
                { status: 400 },
             );
          }

@@ -34,6 +34,12 @@ export const AUDIT_ACTIONS = [
    "PAYMENT",
    "STOCK",
    "LOGIN",
+   // Phase C: security events — a failed sign-in attempt (C3) and a
+   // self-service password change (C1). The AuditLog.action column
+   // is a plain string, so these join the vocabulary without a
+   // schema change.
+   "LOGIN_FAILED",
+   "PASSWORD_CHANGE",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
