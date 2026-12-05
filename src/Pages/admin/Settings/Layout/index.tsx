@@ -491,7 +491,18 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          case "courier":
             return <CourierTab values={formValues} onConfigChange={handleConfigChange} />;
          case "chat":
-            return <ChatTab />;
+            // ChatTab hosts the device-local chat preferences
+            // for every role, plus the store-wide Message
+            // Notification Sound for users with the settings
+            // permission (canUpdateSettings) — it renders that
+            // one control only when the flag is set.
+            return (
+               <ChatTab
+                  values={formValues}
+                  onConfigChange={handleConfigChange}
+                  canUpdateSettings={canUpdate}
+               />
+            );
          case "security":
             return <SecurityTab values={formValues} onConfigChange={handleConfigChange} />;
          case "system":

@@ -92,7 +92,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
 
    // Notifications & System
    E("system", "Notifications & System", "Default Notification Sound", "Sound for non-chat notifications"),
-   E("system", "Notifications & System", "Message Notification Sound", "Sound for chat messages"),
+   E("chat", "Chat", "Message Notification Sound", "Sound for chat messages"),
    E("system", "Notifications & System", "Quiet Hours", "Mute sounds and browser alerts on a schedule"),
    E("system", "Notifications & System", "Notification Categories", "Per-event toast and sound preferences"),
    E("system", "Notifications & System", "Notification Retention Period", "How long read notifications are kept"),
@@ -151,6 +151,11 @@ const LIMITED_SEARCH_EXCLUDED_LABELS: ReadonlySet<string> = new Set([
    "Invoice Number Prefix",
    "Payment Methods",
    "Factory Reset",
+   // The Message Notification Sound lives in the Chat tab but
+   // is a store-wide setting: it renders only for users with
+   // the settings permission, so limited users must not get a
+   // search result pointing at a control they cannot see.
+   "Message Notification Sound",
 ]);
 
 export const LIMITED_SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [

@@ -14,6 +14,14 @@
  *   - Timestamps / Avatars / Compact Layout → bubbles (ChatBox)
  *   - Chat Sounds / Chat Toasts → Header notification delivery
  *       (chat.new_message only, on top of the global prefs)
+ *   - Message Notification Sound → the store-wide sound the
+ *       Header plays for chat.new_message (moved here from
+ *       Notifications & System, 2026-12-06). It stays a
+ *       store-wide setting — same customConfig key, same
+ *       settings-form write path — and renders only for users
+ *       with the settings permission, the same users who could
+ *       change it in its old home. Everyone else keeps only
+ *       the device-local Chat Sounds gate above.
  *   - Quick Replies → managed here, inserted from the composer
  *
  * Pin/archive are device-local presentation marks — shared
@@ -48,6 +56,13 @@ import {
    writeChatPrefs,
    type ConversationSorting,
 } from "@src/lib/chatPrefs";
+import {
+   NOTIFICATION_PREFS_KEY,
+   NOTIFICATION_SOUNDS,
+   NotificationPrefs,
+   playNotificationSound,
+   resolveNotificationPrefs,
+} from "@src/lib/notificationPrefs";
 
 /** Section heading — same hierarchy as the System tab. */
 function SectionHeader({
@@ -132,10 +147,42 @@ const SORTING_OPTIONS: { value: ConversationSorting; name: string }[] = [
    { value: "alphabetical", name: "Alphabetical" },
 ];
 
-export default function ChatTab() {
+interface ChatTabProps {
+   values?: any;
+   onConfigChange?: (key: string, value: any) => void;
+   // The Message Notification Sound is a store-wide setting
+   // (customConfig.notificationPrefs.globals.messageSoundId),
+   // not a device preference. It renders only for users who
+   // can save store settings — the same users who could change
+   // it under Notifications & System.
+   canUpdateSettings?: boolean;
+}
+
+export default function ChatTab({
+   values,
+   onConfigChange,
+   canUpdateSettings = false,
+}: ChatTabProps) {
    const prefs = useChatPrefs();
    const marks = useChatMarks();
    const quickReplies = useQuickReplies();
+
+   // Message Notification Sound (moved from Notifications &
+   // System): the same store-wide preference, resolved from
+   // and written through the settings form exactly as the
+   // System tab did, so saved values carry over untouched and
+   // Save/Discard/dirty tracking apply unchanged.
+   const notifPrefs: NotificationPrefs | null =
+      canUpdateSettings && values
+         ? resolveNotificationPrefs(values.customConfig)
+         : null;
+   const setMessageSoundId = (soundId: string) => {
+      if (!notifPrefs || !onConfigChange) return;
+      onConfigChange(NOTIFICATION_PREFS_KEY, {
+         ...notifPrefs,
+         globals: { ...notifPrefs.globals, messageSoundId: soundId },
+      });
+   };
 
    const [editingId, setEditingId] = useState<string | null>(null);
    const [formTitle, setFormTitle] = useState("");
@@ -260,7 +307,7 @@ export default function ChatTab() {
             <RowGroup>
                <SwitchRow
                   title="Chat Sounds"
-                  description="Play a sound when a new chat message arrives. The sound itself is the Message Notification Sound under Notifications & System."
+                  description="Play a sound when a new chat message arrives."
                   checked={prefs.soundEnabled}
                   onChange={(v) => writeChatPrefs({ soundEnabled: v })}
                />
@@ -271,6 +318,50 @@ export default function ChatTab() {
                   checked={prefs.chatToasts}
                   onChange={(v) => writeChatPrefs({ chatToasts: v })}
                />
+               {notifPrefs && (
+                  <>
+                     <Divider />
+                     <Box sx={{ py: 1.25 }}>
+                        <SettingsField
+                           label="Message Notification Sound"
+                           helper="Played only for new chat messages."
+                        >
+                           <Stack direction="row" spacing={1} alignItems="center">
+                              <Box sx={{ flex: 1 }}>
+                                 <CustomAutocomplete
+                                    arrow
+                                    size="small"
+                                    placeholder="Choose a sound"
+                                    options={NOTIFICATION_SOUNDS}
+                                    getOptionLabel={(o: any) => o?.name || ""}
+                                    isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
+                                    value={
+                                       NOTIFICATION_SOUNDS.find((s) => s.id === notifPrefs.globals.messageSoundId) ||
+                                       NOTIFICATION_SOUNDS[1]
+                                    }
+                                    onChange={(next: any) => {
+                                       // CustomAutocomplete is value-first.
+                                       if (next) setMessageSoundId(next.id);
+                                    }}
+                                 />
+                              </Box>
+                              <Tooltip disableInteractive title="Preview sound">
+                                 <span>
+                                    <IconButton
+                                       size="small"
+                                       disabled={notifPrefs.globals.messageSoundId === "none"}
+                                       onClick={() => playNotificationSound(notifPrefs.globals.messageSoundId)}
+                                       sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
+                                    >
+                                       <Icon icon="solar:play-bold" size="small" />
+                                    </IconButton>
+                                 </span>
+                              </Tooltip>
+                           </Stack>
+                        </SettingsField>
+                     </Box>
+                  </>
+               )}
             </RowGroup>
          </Stack>
 

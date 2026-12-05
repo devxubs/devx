@@ -483,46 +483,6 @@ export default function SystemTab({
             </Box>
             <Divider />
             <Box sx={{ py: 1.25 }}>
-               <SettingsField
-                  label="Message Notification Sound"
-                  helper="Played only for new chat messages."
-               >
-                  <Stack direction="row" spacing={1} alignItems="center">
-                     <Box sx={{ flex: 1 }}>
-                        <CustomAutocomplete
-                           arrow
-                           size="small"
-                           placeholder="Choose a sound"
-                           options={NOTIFICATION_SOUNDS}
-                           getOptionLabel={(o: any) => o?.name || ""}
-                           isOptionEqualToValue={(a: any, b: any) => a?.id === b?.id}
-                           value={
-                              NOTIFICATION_SOUNDS.find((s) => s.id === globals.messageSoundId) ||
-                              NOTIFICATION_SOUNDS[1]
-                           }
-                           onChange={(next: any) => {
-                              // CustomAutocomplete is value-first.
-                              if (next) setGlobals({ messageSoundId: next.id });
-                           }}
-                        />
-                     </Box>
-                     <Tooltip disableInteractive title="Preview sound">
-                        <span>
-                           <IconButton
-                              size="small"
-                              disabled={globals.messageSoundId === "none"}
-                              onClick={() => playNotificationSound(globals.messageSoundId)}
-                              sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}
-                           >
-                              <Icon icon="solar:play-bold" size="small" />
-                           </IconButton>
-                        </span>
-                     </Tooltip>
-                  </Stack>
-               </SettingsField>
-            </Box>
-            <Divider />
-            <Box sx={{ py: 1.25 }}>
                <Stack spacing={1.5}>
                   <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
                      <Box sx={{ minWidth: 0 }}>
