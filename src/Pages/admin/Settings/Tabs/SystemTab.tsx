@@ -12,6 +12,7 @@ import {
    Button,
    Alert,
    Chip,
+   Collapse,
    Divider,
    IconButton,
    Snackbar,
@@ -207,6 +208,7 @@ export default function SystemTab({
    const [openResetDialog, setOpenResetDialog] = useState(false);
    const [isResetting, setIsResetting] = useState(false);
    const [previewToastOpen, setPreviewToastOpen] = useState(false);
+   const [behaviorOpen, setBehaviorOpen] = useState(false);
    const { showSnackbar } = useSnackbar();
 
    // Cleanup Phase 3: notification presentation preferences
@@ -973,20 +975,79 @@ export default function SystemTab({
                   }}
                />
             </SettingsField>
-            <Stack spacing={1}>
-               <Typography variant="body2" color="text.secondary">
-                  <strong>Duplicate prevention:</strong> low-stock alerts fire once, when stock crosses the threshold — restocking or further sales below it do not re-alert. The centre also de-duplicates incoming notifications by ID.
-               </Typography>
-               <Typography variant="body2" color="text.secondary">
-                  <strong>Priority:</strong> every notification carries a type (info, warning, success, error) shown as colour and icon in the centre; errors and warnings stand out from routine info.
-               </Typography>
-               <Typography variant="body2" color="text.secondary">
-                  <strong>Grouping:</strong> simultaneous pop-ups replace each other instead of stacking; the notification centre always keeps the full list.
-               </Typography>
-               <Typography variant="body2" color="text.secondary">
-                  <strong>Low-stock threshold:</strong> set per product, with the store default in Products &amp; Stock settings — it is not duplicated here.
-               </Typography>
-            </Stack>
+            {/* Notification Behavior: the built-in safeguards,
+                as compact rows behind a collapsed-by-default
+                header (UI redesign, 2026-12-05). Informational
+                only — nothing here is a setting. */}
+            <Box>
+               <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  role="button"
+                  aria-expanded={behaviorOpen}
+                  onClick={() => setBehaviorOpen((v) => !v)}
+                  sx={{ cursor: "pointer", width: "fit-content", borderRadius: 1 }}
+               >
+                  <Box sx={{ display: "flex", color: "text.secondary" }}>
+                     <Icon icon="solar:info-circle-bold" size="small" />
+                  </Box>
+                  <Typography variant="subtitle2" fontWeight={700}>
+                     Notification Behavior
+                  </Typography>
+                  <Box
+                     sx={{
+                        display: "flex",
+                        color: "text.secondary",
+                        transform: behaviorOpen ? "rotate(180deg)" : "none",
+                        transition: "transform 200ms ease",
+                     }}
+                  >
+                     <Icon icon="solar:alt-arrow-down-bold" size="small" />
+                  </Box>
+               </Stack>
+               <Collapse in={behaviorOpen}>
+                  <Box sx={{ pt: 1.5 }}>
+                     <RowGroup>
+                        <Box sx={{ py: 1 }}>
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Duplicate Prevention
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary" display="block">
+                              Prevents repeated low-stock alerts.
+                           </Typography>
+                        </Box>
+                        <Divider />
+                        <Box sx={{ py: 1 }}>
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Priority
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary" display="block">
+                              Uses colors and icons to identify notification types.
+                           </Typography>
+                        </Box>
+                        <Divider />
+                        <Box sx={{ py: 1 }}>
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Grouping
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary" display="block">
+                              Replaces simultaneous pop-ups instead of stacking.
+                           </Typography>
+                        </Box>
+                        <Divider />
+                        <Box sx={{ py: 1 }}>
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Stock Threshold
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary" display="block">
+                              Managed in Products &amp; Stock settings.
+                           </Typography>
+                        </Box>
+                     </RowGroup>
+                  </Box>
+               </Collapse>
+            </Box>
          </Stack>
 
          <Divider />
