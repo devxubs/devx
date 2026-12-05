@@ -10,6 +10,7 @@ import { validatePrefixSettingValue } from "@src/lib/idGenerator";
 import { validatePaymentMethodsInConfig } from "@src/lib/paymentMethods";
 import { validateCustomInvoiceTemplatesInConfig } from "@src/lib/customInvoiceTemplates";
 import { validateNotificationPrefsInConfig } from "@src/lib/notificationPrefs";
+import { validateQuickRepliesInConfig } from "@src/lib/quickReplies";
 import {
    logAudit,
    auditActorFromContext,
@@ -435,6 +436,24 @@ export async function PUT(request: NextRequest) {
                { status: 400 },
             );
          }
+         // Quick replies (customConfig.quickReplies) are
+         // validated the same way — the dedicated quick-replies
+         // API is the management path, but a settings save that
+         // carries the key must not store a malformed list.
+         const quickRepliesVerdict =
+            validateQuickRepliesInConfig(body.customConfig);
+         if (!quickRepliesVerdict.ok) {
+            return NextResponse.json(
+               { error: "Validation error", message: quickRepliesVerdict.message },
+               { status: 400 },
+            );
+         }
+         // Notification sound preferences (including
+         // messageSoundId) are changeable by every role that
+         // holds the settings permission — the short-lived
+         // Admin-only guard of 2026-12-06 was removed the same
+         // day at the owner's direction. Validation above is
+         // the only gate, exactly like the other prefs fields.
          // Phase 1C (settings → warehouse direction): when this
          // save carries a non-empty defaultWarehouseId, the
          // Warehouse.isDefault flag is moved to match inside the
@@ -485,6 +504,22 @@ export async function PUT(request: NextRequest) {
          const before = await tx.storeSetting.findUnique({
             where: { id: "default" },
          });
+         // Quick Replies are owned by their dedicated API
+         // (/api/chat/quick-replies) — the settings form never
+         // edits them, it only CARRIES the list it loaded. A
+         // stale tab (or a partial config body) must therefore
+         // never overwrite or wipe the stored list: preserve
+         // the stored quickReplies over whatever this request
+         // carried. (2026-12-06 — closes the stale-tab
+         // overwrite limitation.)
+         if (dataToUpdate.customConfig) {
+            const storedQR = (
+               before?.customConfig as Record<string, unknown> | null
+            )?.quickReplies;
+            if (storedQR !== undefined) {
+               dataToUpdate.customConfig.quickReplies = storedQR;
+            }
+         }
          const result = await tx.storeSetting.upsert({
             where: { id: "default" },
             update: dataToUpdate,

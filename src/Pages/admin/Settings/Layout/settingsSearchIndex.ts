@@ -151,11 +151,9 @@ const LIMITED_SEARCH_EXCLUDED_LABELS: ReadonlySet<string> = new Set([
    "Invoice Number Prefix",
    "Payment Methods",
    "Factory Reset",
-   // The Message Notification Sound lives in the Chat tab but
-   // is a store-wide setting: it renders only for users with
-   // the settings permission, so limited users must not get a
-   // search result pointing at a control they cannot see.
-   "Message Notification Sound",
+   // Message Notification Sound is NOT excluded: the control
+   // lives in Chat Settings (a limited-accessible section) and
+   // every authenticated role may change it (2026-12-06).
 ]);
 
 export const LIMITED_SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [

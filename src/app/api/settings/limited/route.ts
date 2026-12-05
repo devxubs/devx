@@ -9,6 +9,11 @@ import {
 } from "@src/lib/limitedSettings";
 import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
 import {
+   applyNotificationSoundGlobals,
+   pickNotificationSoundGlobals,
+   validateNotificationPrefsInConfig,
+} from "@src/lib/notificationPrefs";
+import {
    logAudit,
    auditActorFromContext,
    requestAuditContext,
@@ -27,13 +32,21 @@ class LimitedValidationError extends Error {}
  * but the body may contain ONLY the limited whitelist (see
  * src/lib/limitedSettings.ts) — the POS operational subset
  * (Strict Stock Validation, Order Display & Sorting, Order
- * Creation Defaults). Any restricted key — including
- * notificationPrefs and enableLowStockAlert, which are view-only
- * in limited mode — rejects the whole request with 403 and
- * writes nothing. The config subset is MERGED into the stored
- * customConfig server-side, so restricted configuration is
- * preserved byte-for-byte. Full settings writes stay on
- * PUT /api/settings behind the settings permission, unchanged.
+ * Creation Defaults). Any restricted key rejects the whole
+ * request with 403 and writes nothing. The config subset is
+ * MERGED into the stored customConfig server-side, so restricted
+ * configuration is preserved byte-for-byte.
+ *
+ * One deliberate exception (2026-12-06): notificationPrefs may
+ * ride along as a SOUND-ONLY carrier — every authenticated role
+ * may change the notification sound globals (soundEnabled,
+ * defaultSoundId, messageSoundId). The route extracts just
+ * those fields and merges them over the stored prefs; any
+ * other prefs content in the carrier is discarded, never
+ * stored. enableLowStockAlert and everything else in
+ * Notifications & System stay restricted. Full settings writes
+ * stay on PUT /api/settings behind the settings permission,
+ * unchanged.
  */
 export async function PUT(request: NextRequest) {
    const gate = await requireActiveSession(request);
@@ -62,6 +75,14 @@ export async function PUT(request: NextRequest) {
    }
 
    const { data, config } = pickLimitedSettings(body);
+   // Sound carrier: pulled OUT of the wholesale-merge subset —
+   // only its three sound globals are ever applied (below).
+   const soundCarrier = config.notificationPrefs;
+   delete config.notificationPrefs;
+   const soundSubset =
+      soundCarrier !== undefined
+         ? pickNotificationSoundGlobals(soundCarrier)
+         : null;
    const dataToUpdate: Record<string, unknown> = {};
    if (data.enableStockValidation !== undefined) {
       dataToUpdate.enableStockValidation = Boolean(data.enableStockValidation);
@@ -74,13 +95,27 @@ export async function PUT(request: NextRequest) {
             where: { id: "default" },
          });
 
-         if (Object.keys(config).length > 0) {
-            const merged = sanitizeCustomConfig(
-               mergeLimitedConfig(before?.customConfig ?? null, config),
-            );
+         if (
+            Object.keys(config).length > 0 ||
+            (soundSubset && Object.keys(soundSubset).length > 0)
+         ) {
+            const mergedRecord: Record<string, unknown> = {
+               ...mergeLimitedConfig(before?.customConfig ?? null, config),
+            };
+            if (soundSubset && Object.keys(soundSubset).length > 0) {
+               mergedRecord.notificationPrefs = applyNotificationSoundGlobals(
+                  before?.customConfig ?? null,
+                  soundSubset,
+               );
+            }
+            const merged = sanitizeCustomConfig(mergedRecord);
             const verdict = validateOrderCreateDefaultsInConfig(merged);
             if (!verdict.ok) {
                throw new LimitedValidationError(verdict.message);
+            }
+            const prefsVerdict = validateNotificationPrefsInConfig(merged);
+            if (!prefsVerdict.ok) {
+               throw new LimitedValidationError(prefsVerdict.message);
             }
             dataToUpdate.customConfig = merged;
          }

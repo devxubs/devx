@@ -3,7 +3,6 @@ import {
    DEFAULT_CHAT_PREFS,
    parseChatMarks,
    parseChatPrefs,
-   parseQuickReplies,
 } from "../src/lib/chatPrefs";
 
 describe("parseChatPrefs", () => {
@@ -93,18 +92,5 @@ describe("parseChatMarks", () => {
    });
 });
 
-describe("parseQuickReplies", () => {
-   it("returns an empty list for invalid data", () => {
-      expect(parseQuickReplies(null)).toEqual([]);
-      expect(parseQuickReplies({})).toEqual([]);
-   });
-
-   it("drops replies with empty text", () => {
-      const list = parseQuickReplies([
-         { id: "1", title: "Hi", text: "Hello!" },
-         { id: "2", title: "Empty", text: "   " },
-         { id: "3", title: "No text" },
-      ]);
-      expect(list).toEqual([{ id: "1", title: "Hi", text: "Hello!" }]);
-   });
-});
+// Quick replies moved to the server (2026-12-06): their parser
+// and validation are covered by tests/quick-replies.test.ts.

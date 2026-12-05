@@ -4,6 +4,9 @@ import {
    useTheme,
    alpha,
    Box,
+   Button,
+   CircularProgress,
+   TextField,
    Typography,
    useMediaQuery,
    Fade,
@@ -19,9 +22,9 @@ import SendIcon from "@src/SvgIcon/SendIcon";
 import {
    readChatDraft,
    useChatPrefs,
-   useQuickReplies,
    writeChatDraft,
 } from "@src/lib/chatPrefs";
+import { useQuickReplies } from "@src/lib/quickRepliesStore";
 
 interface WritingProps {
    user: User;
@@ -39,8 +42,25 @@ interface WritingProps {
 const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWithoutText, conversationId }: WritingProps) => {
    const theme = useTheme();
    const chatPrefs = useChatPrefs();
-   const quickReplies = useQuickReplies();
+   // Quick replies are store-wide and server-backed: every
+   // role can view/search/insert them here; only admins manage
+   // the list (Settings → Chat, enforced by the API).
+   const {
+      replies: quickReplies,
+      loading: qrLoading,
+      error: qrError,
+      refresh: qrRefresh,
+   } = useQuickReplies();
    const [qrAnchor, setQrAnchor] = useState<null | HTMLElement>(null);
+   const [qrQuery, setQrQuery] = useState("");
+   const qrQueryNorm = qrQuery.trim().toLowerCase();
+   const visibleReplies = qrQueryNorm
+      ? quickReplies.filter(
+           (q) =>
+              q.title.toLowerCase().includes(qrQueryNorm) ||
+              q.text.toLowerCase().includes(qrQueryNorm),
+        )
+      : quickReplies;
    const state = useChatState();
    const [emojiAnchor, setEmojiAnchor] = useState<null | HTMLElement>(null);
    const [messageHTML, setMessageHTML] = useState("");
@@ -107,6 +127,9 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
       selection.removeAllRanges();
       selection.addRange(range);
 
+      // Keep the ref (the composer's source of truth outside
+      // input events) in sync — submitMessage restores from it.
+      messageHTMLRef.current = ref.current.innerHTML;
       setMessageHTML(ref.current.innerHTML);
    };
 
@@ -119,6 +142,18 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
    // "Enter to Send" preference is off, Enter adds a new line
    // and the message is sent with the send button instead.
    const submitMessage = () => {
+      // The editor's blur handler rewrites the DOM to a
+      // truncated one-line preview (see onBlur below), and
+      // clicking the Send button blurs the editor first — so
+      // the DOM at this point may hold the preview, not the
+      // message. Restore the full content from the ref (kept
+      // current by handleInput, quick-reply insertion and the
+      // emoji handler) before reading the text, otherwise any
+      // message over 30 characters is sent truncated with a
+      // literal "..." appended.
+      if (ref.current && messageHTMLRef.current) {
+         ref.current.innerHTML = messageHTMLRef.current;
+      }
       const text = ref.current?.innerText.trim() || "";
       if (text || canSendWithoutText) {
          if (onSendMessage) onSendMessage(text);
@@ -150,6 +185,7 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
    // the close gets wiped by that restore.
    const insertQuickReply = (text: string) => {
       setQrAnchor(null);
+      setQrQuery("");
       window.setTimeout(() => {
          if (!ref.current) return;
          ref.current.focus();
@@ -434,7 +470,10 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
              Chat; clicking one inserts it into the composer. */}
          <CustomPopover
             anchorEl={qrAnchor}
-            onClose={() => setQrAnchor(null)}
+            onClose={() => {
+               setQrAnchor(null);
+               setQrQuery("");
+            }}
             anchorOrigin={{
                vertical: "top",
                horizontal: isSmDown ? "center" : "right",
@@ -445,15 +484,54 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
             }}
             sx={{ p: 1, width: { xs: 300, sm: 320 }, maxHeight: 360, overflowY: "auto" }}
          >
-            {quickReplies.length === 0 ? (
-               <Box sx={{ px: 1, py: 1.5 }}>
-                  <Typography variant="body2" color="text.secondary">
-                     No quick replies yet. Add them in Settings → Chat.
-                  </Typography>
-               </Box>
-            ) : (
+            <Stack spacing={1}>
+               <TextField
+                  size="small"
+                  fullWidth
+                  placeholder="Search quick replies…"
+                  value={qrQuery}
+                  onChange={(e) => setQrQuery(e.target.value)}
+               />
+               {qrLoading ? (
+                  <Stack
+                     direction="row"
+                     spacing={1.5}
+                     alignItems="center"
+                     sx={{ px: 1, py: 1 }}
+                  >
+                     <CircularProgress size={18} />
+                     <Typography variant="body2" color="text.secondary">
+                        Loading quick replies…
+                     </Typography>
+                  </Stack>
+               ) : qrError ? (
+                  <Box sx={{ px: 1, py: 1 }}>
+                     <Typography variant="body2" color="error">
+                        {qrError}
+                     </Typography>
+                     <Button
+                        size="small"
+                        sx={{ mt: 0.5 }}
+                        onClick={() => void qrRefresh()}
+                     >
+                        Retry
+                     </Button>
+                  </Box>
+               ) : quickReplies.length === 0 ? (
+                  <Box sx={{ px: 1, py: 1 }}>
+                     <Typography variant="body2" color="text.secondary">
+                        No quick replies yet.
+                     </Typography>
+                  </Box>
+               ) : visibleReplies.length === 0 ? (
+                  <Box sx={{ px: 1, py: 1 }}>
+                     <Typography variant="body2" color="text.secondary">
+                        No quick replies match your search.
+                     </Typography>
+                  </Box>
+               ) : (
                <Stack spacing={0.5}>
-                  {quickReplies.map((q) => (
+                  {visibleReplies.map((q) => (
                      <Box
                         key={q.id}
                         onClick={() => insertQuickReply(q.text)}
@@ -478,7 +556,8 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
                      </Box>
                   ))}
                </Stack>
-            )}
+               )}
+            </Stack>
          </CustomPopover>
       </>
    );

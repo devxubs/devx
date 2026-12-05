@@ -17,6 +17,7 @@ import {
    type SettingsSearchEntry,
 } from "./settingsSearchIndex";
 import { pickLimitedSettings } from "@src/lib/limitedSettings";
+import { pickNotificationSoundGlobals } from "@src/lib/notificationPrefs";
 import Icon from "@src/components/Icon";
 import useQueryParams from "@src/handler/useQueryParams";
 import { usePathname, useRouter } from "next/navigation";
@@ -368,6 +369,21 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             // the sync effect, clearing the dirty state exactly
             // like the full save.
             const { data, config } = pickLimitedSettings(formValues);
+            // The notificationPrefs sound carrier rides along
+            // only when a sound global actually changed —
+            // otherwise an unrelated limited save would rewrite
+            // the stored prefs for no reason.
+            if (config.notificationPrefs !== undefined) {
+               const formSounds = pickNotificationSoundGlobals(
+                  config.notificationPrefs,
+               );
+               const storedSounds = pickNotificationSoundGlobals(
+                  (settings as any)?.customConfig?.notificationPrefs,
+               );
+               if (JSON.stringify(formSounds) === JSON.stringify(storedSounds)) {
+                  delete config.notificationPrefs;
+               }
+            }
             const payload: Record<string, unknown> = { ...data };
             if (Object.keys(config).length > 0) payload.customConfig = config;
             const res = await fetch("/api/settings/limited", {
@@ -492,10 +508,12 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             return <CourierTab values={formValues} onConfigChange={handleConfigChange} />;
          case "chat":
             // ChatTab hosts the device-local chat preferences
-            // for every role, plus the store-wide Message
-            // Notification Sound for users with the settings
-            // permission (canUpdateSettings) — it renders that
-            // one control only when the flag is set.
+            // for every role, plus the store-wide notification
+            // sound controls — changeable by every role. The
+            // canUpdateSettings flag tells ChatTab whether the
+            // user also has the System tab's sound surface
+            // (full users) or needs the Default Sound control
+            // here as well (limited users).
             return (
                <ChatTab
                   values={formValues}

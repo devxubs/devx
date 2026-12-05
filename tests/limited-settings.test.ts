@@ -67,12 +67,24 @@ describe("findRestrictedLimitedKeys", () => {
 
    it("flags restricted config keys with a dotted name", () => {
       expect(
+         findRestrictedLimitedKeys({ customConfig: { paymentMethods: [] } }),
+      ).toEqual(["customConfig.paymentMethods"]);
+   });
+
+   it("allows notificationPrefs as the sound-only carrier (2026-12-06)", () => {
+      expect(
          findRestrictedLimitedKeys({
             customConfig: { notificationPrefs: { globals: {} } },
          }),
-      ).toEqual(["customConfig.notificationPrefs"]);
+      ).toEqual([]);
+      // …but a restricted key riding alongside it is still flagged.
       expect(
-         findRestrictedLimitedKeys({ customConfig: { paymentMethods: [] } }),
+         findRestrictedLimitedKeys({
+            customConfig: {
+               notificationPrefs: { globals: {} },
+               paymentMethods: [],
+            },
+         }),
       ).toEqual(["customConfig.paymentMethods"]);
    });
 
@@ -100,6 +112,14 @@ describe("pickLimitedSettings", () => {
 
    it("returns empty picks for a non-object body", () => {
       expect(pickLimitedSettings(undefined)).toEqual({ data: {}, config: {} });
+   });
+
+   it("passes the notificationPrefs sound carrier through untouched", () => {
+      const carrier = { globals: { messageSoundId: "ding" } };
+      const { config } = pickLimitedSettings({
+         customConfig: { notificationPrefs: carrier },
+      });
+      expect(config).toEqual({ notificationPrefs: carrier });
    });
 });
 

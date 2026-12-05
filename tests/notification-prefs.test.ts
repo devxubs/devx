@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+   applyNotificationSoundGlobals,
    BROWSER_PERMISSION_META,
    DEFAULT_GLOBALS,
    DEFAULT_TOAST_CONFIG,
    deriveBrowserPermissionState,
    eventPrefForCategory,
    isWithinQuietHours,
+   pickNotificationSoundGlobals,
    resolveNotificationPrefs,
    soundIdForCategory,
    toastAnchorOrigin,
@@ -318,5 +320,50 @@ describe("event registry (Global Preferences upgrade)", () => {
             notificationPrefs: { globals: { toastEnabled: "no" } },
          }).ok,
       ).toBe(false);
+   });
+});
+
+describe("notification sound globals (limited-user sound access)", () => {
+   it("pickNotificationSoundGlobals keeps only valid sound fields", () => {
+      expect(
+         pickNotificationSoundGlobals({
+            globals: {
+               soundEnabled: false,
+               defaultSoundId: "beep",
+               messageSoundId: "ding",
+               browserEnabled: false,
+               quietHours: { enabled: true },
+            },
+            events: { "order.created": { toast: false } },
+         }),
+      ).toEqual({
+         soundEnabled: false,
+         defaultSoundId: "beep",
+         messageSoundId: "ding",
+      });
+   });
+
+   it("pickNotificationSoundGlobals drops invalid values", () => {
+      expect(
+         pickNotificationSoundGlobals({
+            globals: { soundEnabled: "yes", defaultSoundId: "nope", messageSoundId: 42 },
+         }),
+      ).toEqual({});
+      expect(pickNotificationSoundGlobals(null)).toEqual({});
+      expect(pickNotificationSoundGlobals({})).toEqual({});
+   });
+
+   it("applyNotificationSoundGlobals changes only the sound fields", () => {
+      const stored = {
+         notificationPrefs: {
+            globals: { defaultSoundId: "chime", messageSoundId: "pop", browserEnabled: true },
+            events: { "order.created": { toast: false, sound: true, browser: false } },
+         },
+      };
+      const merged = applyNotificationSoundGlobals(stored, { messageSoundId: "alarm" });
+      expect(merged.globals.messageSoundId).toBe("alarm");
+      expect(merged.globals.defaultSoundId).toBe("chime");
+      expect(merged.globals.browserEnabled).toBe(true);
+      expect(merged.events["order.created"].toast).toBe(false);
    });
 });

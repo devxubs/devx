@@ -12,11 +12,18 @@
 //
 // Everything else is restricted for limited users: Pricing & Fees
 // (tax, discount, delivery), the Invoice Number Prefix, Payment
-// Methods, order-status management, and ALL of Notifications &
-// System (notificationPrefs and enableLowStockAlert are view-only
-// in limited mode — they are NOT in this whitelist). Appearance
-// and Chat are per-device stores and never reach the server;
-// Profile writes go through their own self-scoped endpoints.
+// Methods, order-status management, and Notifications & System —
+// with ONE deliberate exception (2026-12-06): the notification
+// SOUND globals (soundEnabled, defaultSoundId, messageSoundId)
+// are changeable by every authenticated role. For limited users
+// notificationPrefs may therefore appear in a limited write, but
+// only as a sound-only carrier: the limited route extracts just
+// those three fields and merges them over the stored prefs (see
+// pickNotificationSoundGlobals / applyNotificationSoundGlobals
+// in notificationPrefs.ts); the rest of notificationPrefs and
+// enableLowStockAlert remain restricted. Appearance and Chat
+// are per-device stores and never reach the server; Profile
+// writes go through their own self-scoped endpoints.
 //
 // This module is the single source of truth: PUT
 // /api/settings/limited enforces it server-side (any other key in
@@ -39,6 +46,14 @@ export const LIMITED_CONFIG_KEYS = [
 
 const COLUMN_SET: ReadonlySet<string> = new Set(LIMITED_SETTING_COLUMNS);
 const CONFIG_SET: ReadonlySet<string> = new Set(LIMITED_CONFIG_KEYS);
+
+/**
+ * customConfig keys a limited write may CARRY without being
+ * merged wholesale: notificationPrefs is accepted only as the
+ * sound-globals carrier described in the header — the limited
+ * route extracts the sound fields and discards the rest.
+ */
+const CARRIER_CONFIG_KEYS: ReadonlySet<string> = new Set(["notificationPrefs"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
    return !!value && typeof value === "object" && !Array.isArray(value);
@@ -65,7 +80,9 @@ export function findRestrictedLimitedKeys(body: unknown): string[] {
          restricted.push("customConfig");
       } else {
          for (const key of Object.keys(cfg)) {
-            if (!CONFIG_SET.has(key)) restricted.push(`customConfig.${key}`);
+            if (!CONFIG_SET.has(key) && !CARRIER_CONFIG_KEYS.has(key)) {
+               restricted.push(`customConfig.${key}`);
+            }
          }
       }
    }
@@ -93,15 +110,23 @@ export function pickLimitedSettings(body: unknown): {
       for (const key of LIMITED_CONFIG_KEYS) {
          if (cfg[key] !== undefined) config[key] = cfg[key];
       }
+      // Sound carrier: passed through untouched here; the
+      // limited route reduces it to the sound globals before
+      // anything is merged or stored.
+      if (cfg.notificationPrefs !== undefined) {
+         config.notificationPrefs = cfg.notificationPrefs;
+      }
    }
    return { data, config };
 }
 
 /**
  * Overlay a limited config subset onto the stored customConfig.
- * Every non-limited key in the stored config is preserved
- * exactly — a limited save can never create, modify or delete
- * restricted configuration (including notificationPrefs).
+ * Every key outside the subset is preserved exactly. (The
+ * notificationPrefs carrier never reaches this function — the
+ * limited route extracts the sound globals from it and applies
+ * them separately, so the rest of notificationPrefs is
+ * preserved by the same guarantee.)
  */
 export function mergeLimitedConfig(
    current: unknown,

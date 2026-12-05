@@ -26,9 +26,8 @@
  *     records are never modified.
  *   - Drafts ("devx-chat-drafts") — unsent composer text per
  *     conversation, only written when preserveDrafts is on.
- *   - Quick replies ("devx-chat-quick-replies") — the user's
- *     own saved reply snippets, managed in Settings → Chat
- *     and inserted from the composer.
+ *   - Quick replies are NOT here anymore (moved to the
+ *     server, 2026-12-06) — see src/lib/quickReplies.ts.
  *   - Last conversation ("devx-chat-last-conversation").
  */
 import { useEffect, useState } from "react";
@@ -264,79 +263,12 @@ export function writeLastConversationId(id: string): void {
 }
 
 /* ------------------------------------------------------------------ */
-/* Quick replies                                                       */
+/* Quick replies — MOVED to the server (2026-12-06).                  */
+/*                                                                    */
+/* Quick replies are now a store-wide, Admin-managed resource:        */
+/* the model/parser lives in src/lib/quickReplies.ts, the API in      */
+/* src/app/api/chat/quick-replies, and the client cache in            */
+/* src/lib/quickRepliesStore.ts. The device-local list that used      */
+/* to live here ("devx-chat-quick-replies") is read once by the       */
+/* Settings → Chat migration prompt and then retired.                 */
 /* ------------------------------------------------------------------ */
-
-export interface QuickReply {
-   id: string;
-   title: string;
-   text: string;
-}
-
-export const CHAT_QUICK_REPLIES_STORAGE_KEY = "devx-chat-quick-replies";
-
-export function parseQuickReplies(raw: unknown): QuickReply[] {
-   if (!Array.isArray(raw)) return [];
-   return raw
-      .filter(
-         (q): q is QuickReply =>
-            !!q &&
-            typeof q === "object" &&
-            typeof (q as QuickReply).id === "string" &&
-            typeof (q as QuickReply).text === "string" &&
-            (q as QuickReply).text.trim().length > 0,
-      )
-      .map((q) => ({
-         id: q.id,
-         title: typeof q.title === "string" ? q.title : "",
-         text: q.text,
-      }));
-}
-
-export function readQuickReplies(): QuickReply[] {
-   return parseQuickReplies(readKey(CHAT_QUICK_REPLIES_STORAGE_KEY));
-}
-
-export function saveQuickReplies(list: QuickReply[]): QuickReply[] {
-   const clean = parseQuickReplies(list);
-   writeKey(CHAT_QUICK_REPLIES_STORAGE_KEY, clean);
-   return clean;
-}
-
-export function upsertQuickReply(input: {
-   id?: string;
-   title: string;
-   text: string;
-}): QuickReply[] {
-   const text = input.text.trim();
-   if (!text) return readQuickReplies(); // empty replies are rejected
-   const list = readQuickReplies();
-   if (input.id) {
-      return saveQuickReplies(
-         list.map((q) =>
-            q.id === input.id ? { ...q, title: input.title.trim(), text } : q,
-         ),
-      );
-   }
-   const id = `qr_${Date.now().toString(36)}_${Math.random()
-      .toString(36)
-      .slice(2, 8)}`;
-   return saveQuickReplies([
-      ...list,
-      { id, title: input.title.trim(), text },
-   ]);
-}
-
-export function deleteQuickReply(id: string): QuickReply[] {
-   return saveQuickReplies(readQuickReplies().filter((q) => q.id !== id));
-}
-
-/** React hook: current quick replies, updated live. */
-export function useQuickReplies(): QuickReply[] {
-   const [list, setList] = useState<QuickReply[]>(() => readQuickReplies());
-   useEffect(
-      () => subscribeChatPrefs(() => setList(readQuickReplies())),
-      [],
-   );
-   return list;
-}

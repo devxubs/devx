@@ -800,3 +800,67 @@ export function validateNotificationPrefsInConfig(
    }
    return { ok: true };
 }
+
+/* ------------------------------------------------------------------ */
+/* Sound-only access for limited users (2026-12-06)                    */
+/*                                                                     */
+/* Every authenticated role may change the notification SOUND          */
+/* preferences (the globals sound gate and the two sound choices).     */
+/* Users without the settings permission reach them through Chat       */
+/* Settings and save via PUT /api/settings/limited, which accepts      */
+/* notificationPrefs only as a carrier for these three fields: the     */
+/* picker below extracts them (sanitized), and the applier merges      */
+/* them over the STORED prefs — per-event prefs and every other        */
+/* globals field are preserved exactly, so a limited save can never    */
+/* become a back door into the rest of Notifications & System.         */
+/* ------------------------------------------------------------------ */
+
+export interface NotificationSoundGlobals {
+   soundEnabled?: boolean;
+   defaultSoundId?: string;
+   messageSoundId?: string;
+}
+
+/** Extract the sanitized sound-only globals from a raw prefs value. */
+export function pickNotificationSoundGlobals(
+   rawPrefs: unknown,
+): NotificationSoundGlobals {
+   const root =
+      rawPrefs && typeof rawPrefs === "object" && !Array.isArray(rawPrefs)
+         ? (rawPrefs as Record<string, unknown>)
+         : {};
+   const globals =
+      root.globals &&
+      typeof root.globals === "object" &&
+      !Array.isArray(root.globals)
+         ? (root.globals as Record<string, unknown>)
+         : {};
+   const out: NotificationSoundGlobals = {};
+   if (typeof globals.soundEnabled === "boolean") {
+      out.soundEnabled = globals.soundEnabled;
+   }
+   if (isKnownSoundId(globals.defaultSoundId)) {
+      out.defaultSoundId = globals.defaultSoundId as string;
+   }
+   if (isKnownSoundId(globals.messageSoundId)) {
+      out.messageSoundId = globals.messageSoundId as string;
+   }
+   return out;
+}
+
+/**
+ * The stored notification prefs (resolved from a customConfig)
+ * with a sound-globals subset applied. Everything else —
+ * per-event prefs, quiet hours, retention, the master and
+ * browser/toast gates — keeps its stored, resolved value.
+ */
+export function applyNotificationSoundGlobals(
+   customConfig: unknown,
+   subset: NotificationSoundGlobals,
+): NotificationPrefs {
+   const stored = resolveNotificationPrefs(customConfig);
+   return {
+      ...stored,
+      globals: { ...stored.globals, ...subset },
+   };
+}
