@@ -70,6 +70,18 @@ export async function POST(request: NextRequest) {
    const sessionGate = await requireActiveSession(request);
    if (sessionGate instanceof NextResponse) return sessionGate;
    const session = sessionGate.session;
+   // Phase E1 (M1): administrators (the isAdmin definition from
+   // getAuthContext — System Admin role or permissions.all) may
+   // also remove BROADCAST notifications; regular staff may only
+   // remove their own. Read/archive actions below keep the
+   // shared visibility scope: a broadcast's isRead flag is a
+   // single field on a single shared row, so one user's read
+   // state is unavoidably every user's — that is the documented
+   // model, NOT per-user receipts. True per-user broadcast read
+   // state requires a NotificationRecipient table (a separate
+   // schema proposal); until then only the DESTRUCTIVE actions
+   // are restricted, since those erase the row for everyone.
+   const canModerateBroadcasts = sessionGate.isAdmin;
 
    try {
       const body = await request.json();
@@ -90,10 +102,15 @@ export async function POST(request: NextRequest) {
       }
 
       if (action === "clear_read") {
-         // Delete every READ notification in the caller's scope
-         // (their own + broadcasts). Unread ones are never touched.
+         // Delete every READ notification the caller may remove:
+         // their own — plus broadcasts for administrators only
+         // (Phase E1, M1). A regular staff account can no longer
+         // erase shared broadcasts for the whole store. Unread
+         // notifications are never touched.
          const { count } = await prisma.notification.deleteMany({
-            where: { ...visibilityScope, isRead: true },
+            where: canModerateBroadcasts
+               ? { ...visibilityScope, isRead: true }
+               : { userId: session.id, isRead: true },
          });
          return NextResponse.json({ message: "Read notifications cleared", count });
       }
@@ -127,6 +144,15 @@ export async function POST(request: NextRequest) {
             where: { id, ...visibilityScope },
          });
          if (!notif) return NextResponse.json({ error: "Notification not found" }, { status: 404 });
+         // Phase E1 (M1): deleting a broadcast removes it for
+         // EVERY user — administrators only. Staff can always
+         // delete their own targeted notifications.
+         if (notif.userId === null && !canModerateBroadcasts) {
+            return NextResponse.json(
+               { error: "Broadcast notifications can only be deleted by an administrator" },
+               { status: 403 },
+            );
+         }
          await prisma.notification.delete({ where: { id } });
          return NextResponse.json({ message: "Notification deleted" });
       }

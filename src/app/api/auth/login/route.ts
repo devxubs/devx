@@ -17,7 +17,21 @@ import { maybeNotifyRepeatedFailedLogins } from "@src/lib/notify";
 // addresses from one address is throttled too. The client IP comes
 // from getClientIp (proxy-asserted headers; the client-controlled
 // first x-forwarded-for hop is never trusted).
+//
+// Phase E1 (M2): a third bucket — per ACCOUNT (the attempted
+// email), independent of client IP, 50 failures per window. The
+// two IP-derived buckets are only as trustworthy as the proxy
+// that sets the headers (see lib/rateLimit): behind no proxy, a
+// client can rotate x-real-ip / x-forwarded-for and mint a fresh
+// pair+IP bucket per request. The account bucket cannot be
+// rotated away. It is deliberately NOT part of the pre-check
+// above and never blocks a request outright: it only converts
+// the response to a FAILED attempt from 401 to 429 once the
+// account's failures pass 50, and a successful sign-in resets
+// it. A correct password therefore always works — nobody can
+// use this bucket to lock the legitimate account holder out.
 const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_ACCOUNT_MAX_ATTEMPTS = 50;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 function loginRateLimitKey(request: NextRequest, email: string): string {
@@ -26,6 +40,25 @@ function loginRateLimitKey(request: NextRequest, email: string): string {
 
 function loginIpRateLimitKey(request: NextRequest): string {
    return `login-ip:${getClientIp(request)}`;
+}
+
+// Phase E1 (M2): the account backstop bucket key — the attempted
+// email only, deliberately without any IP component.
+function loginAccountRateLimitKey(email: string): string {
+   return `login-account:${email.toLowerCase().trim()}`;
+}
+
+// The shared 429 response for every rate-limit refusal in this
+// route, so the body and Retry-After behavior stay identical
+// whichever bucket produced the refusal.
+function tooManyAttempts(retryAfterSeconds: number): NextResponse {
+   return NextResponse.json(
+      { error: "Too many failed login attempts. Please try again later." },
+      {
+         status: 429,
+         headers: { "Retry-After": String(retryAfterSeconds) },
+      },
+   );
 }
 
 export async function POST(request: NextRequest) {
@@ -50,13 +83,7 @@ export async function POST(request: NextRequest) {
             pairState.allowed ? 0 : pairState.retryAfterSeconds,
             ipState.allowed ? 0 : ipState.retryAfterSeconds,
          );
-         return NextResponse.json(
-            { error: "Too many failed login attempts. Please try again later." },
-            {
-               status: 429,
-               headers: { "Retry-After": String(retryAfterSeconds) },
-            },
-         );
+         return tooManyAttempts(retryAfterSeconds);
       }
 
       const user = await prisma.user.findUnique({
@@ -67,6 +94,15 @@ export async function POST(request: NextRequest) {
       if (!user || !user.passwordHash) {
          hitRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
          hitRateLimit(ipRateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+         // Phase E1 (M2): the account backstop counts this
+         // failure too — keyed by the attempted email, so it
+         // also throttles spraying an address that has no
+         // account (yet).
+         const accountState = hitRateLimit(
+            loginAccountRateLimitKey(email),
+            LOGIN_ACCOUNT_MAX_ATTEMPTS,
+            LOGIN_WINDOW_MS,
+         );
          // Phase C3: failed attempts are audit-logged (the
          // attempted email, IP and user agent — never the
          // password). logAuditStandalone swallows its own
@@ -80,6 +116,13 @@ export async function POST(request: NextRequest) {
             summary: `Failed sign-in attempt for ${email.toLowerCase().trim()} (no such account)`,
             ...requestAuditContext(request),
          });
+         // Once the account bucket is exhausted, further FAILED
+         // attempts are refused with 429 instead of 401 (Phase
+         // E1) — the audit row above is still written, exactly
+         // as for any other failed attempt.
+         if (!accountState.allowed) {
+            return tooManyAttempts(accountState.retryAfterSeconds);
+         }
          return NextResponse.json(
             { error: "Invalid email or password" },
             { status: 401 },
@@ -90,6 +133,14 @@ export async function POST(request: NextRequest) {
       if (!isValid) {
          hitRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
          hitRateLimit(ipRateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+         // Phase E1 (M2): the account backstop — this failure
+         // counts against the account no matter which IP the
+         // request claimed.
+         const accountState = hitRateLimit(
+            loginAccountRateLimitKey(email),
+            LOGIN_ACCOUNT_MAX_ATTEMPTS,
+            LOGIN_WINDOW_MS,
+         );
          // Phase C3: same audit treatment as the unknown-account
          // branch; the target account is known here, so the row
          // points at it. The actor stays unattributed — the
@@ -109,6 +160,13 @@ export async function POST(request: NextRequest) {
          // The helper never throws and never delays the 401
          // beyond its two small reads.
          await maybeNotifyRepeatedFailedLogins(user);
+         // Phase E1 (M2): past 50 account failures in the
+         // window, further wrong passwords get 429 — but only
+         // wrong ones; a correct password still signs in (and
+         // resets this bucket) below.
+         if (!accountState.allowed) {
+            return tooManyAttempts(accountState.retryAfterSeconds);
+         }
          return NextResponse.json(
             { error: "Invalid email or password" },
             { status: 401 },
@@ -136,6 +194,11 @@ export async function POST(request: NextRequest) {
       // decays by window only, so one success cannot launder a
       // distributed guessing run from the same address.
       resetRateLimit(rateKey);
+      // Phase E1 (M2): the account backstop is reset too — it
+      // exists to throttle guessing, and a successful sign-in
+      // proves the holder is present; leaving their counter
+      // near the limit would punish them for an attacker's run.
+      resetRateLimit(loginAccountRateLimitKey(email));
 
       // Phase 4 (D1): LOGIN audit row — standalone insert AFTER
       // successful authentication; logAuditStandalone swallows its

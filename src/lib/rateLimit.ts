@@ -6,6 +6,16 @@
  * not shared between multiple server instances — acceptable for the
  * current single-instance deployment; swap for a shared store
  * (e.g. Redis) if the app is ever scaled horizontally.
+ *
+ * Trusted-proxy assumption: buckets keyed by client IP (see
+ * getClientIp) are only as trustworthy as the proxy in front of
+ * the app. Behind a proxy that sets `x-real-ip` (nginx, Vercel,
+ * …) the IP is proxy-asserted and the IP buckets hold; served
+ * with NO proxy, both IP headers are client-controlled and a
+ * client can rotate them to mint fresh IP buckets per request.
+ * That is why the login route ALSO keeps an account-level
+ * backstop bucket keyed by the attempted email alone (Phase E1,
+ * M2) — the layer that does not depend on this assumption.
  */
 
 interface Bucket {
