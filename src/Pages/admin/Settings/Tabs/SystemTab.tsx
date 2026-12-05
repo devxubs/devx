@@ -725,6 +725,7 @@ export default function SystemTab({
                                           sx={{ flexShrink: 0 }}
                                        >
                                           <FormControlLabel
+                                             sx={{ gap: 1, ml: 0, mr: 0 }}
                                              control={
                                                 <CustomSwitch
                                                    checked={pref.toast}
@@ -734,6 +735,7 @@ export default function SystemTab({
                                              label={<Typography variant="body2">Toast</Typography>}
                                           />
                                           <FormControlLabel
+                                             sx={{ gap: 1, ml: 0, mr: 0 }}
                                              control={
                                                 <CustomSwitch
                                                    checked={pref.sound}
@@ -743,6 +745,7 @@ export default function SystemTab({
                                              label={<Typography variant="body2">Sound</Typography>}
                                           />
                                           <FormControlLabel
+                                             sx={{ gap: 1, ml: 0, mr: 0 }}
                                              control={
                                                 <CustomSwitch
                                                    checked={pref.browser}
