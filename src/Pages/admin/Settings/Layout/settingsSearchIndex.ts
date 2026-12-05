@@ -113,6 +113,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("chat", "Chat", "Quick Replies", "Saved messages to insert from the composer"),
    E("security", "Security", "Change Password", "Update the password for your account", "Change Password"),
    E("security", "Security", "Sign-in Activity", "Successful and failed sign-ins in Audit Logs", "Sign-in Activity"),
+   E("security", "Security", "Failed Sign-in Threshold", "Failed attempts for one account that alert administrators", "Failed Sign-in Threshold"),
+   E("security", "Security", "Alert Window (minutes)", "How far back failed attempts are counted", "Alert Window (minutes)"),
 ];
 
 /**

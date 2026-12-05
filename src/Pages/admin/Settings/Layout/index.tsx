@@ -413,7 +413,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          case "chat":
             return <ChatTab />;
          case "security":
-            return <SecurityTab />;
+            return <SecurityTab values={formValues} onConfigChange={handleConfigChange} />;
          case "system":
             return (
                <SystemTab

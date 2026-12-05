@@ -12,6 +12,7 @@ import {
    requestAuditContext,
    buildChanges,
 } from "@src/lib/audit";
+import { notifyPasswordChanged } from "@src/lib/notify";
 
 // Permission keys (seed + Roles-UI shapes) that grant user management.
 const USER_UPDATE_KEYS = ["users", "user", "user_update", "user_view_user"];
@@ -212,6 +213,14 @@ export async function PUT(
             return result;
          });
 
+         // Phase C4: an administrator set this account's password
+         // — the owner is notified (targeted, no credential
+         // material). Self changes never reach here; they are
+         // rejected above in favour of the change-password flow.
+         if (dataToUpdate.passwordHash) {
+            await notifyPasswordChanged(updated, { byAdmin: true });
+         }
+
          const { passwordHash: _, role: updatedRole, ...safeUser } = updated;
          return NextResponse.json({
             ...safeUser,
@@ -225,6 +234,12 @@ export async function PUT(
          data: dataToUpdate,
          include: { role: true },
       });
+
+      // Phase C4: same owner notification as the transactional
+      // path above — an administrator set this account's password.
+      if (dataToUpdate.passwordHash) {
+         await notifyPasswordChanged(updated, { byAdmin: true });
+      }
 
       const { passwordHash: _, role: updatedRole, ...safeUser } = updated;
       return NextResponse.json({

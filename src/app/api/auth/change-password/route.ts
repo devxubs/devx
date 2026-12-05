@@ -7,6 +7,7 @@ import {
    verifyPassword,
 } from "@src/lib/auth";
 import { logAuditStandalone, requestAuditContext } from "@src/lib/audit";
+import { notifyPasswordChanged } from "@src/lib/notify";
 
 /**
  * Self-service password change (Phase C1).
@@ -105,6 +106,11 @@ export async function POST(request: NextRequest) {
          summary: `${user.name || user.email} changed their password`,
          ...requestAuditContext(request),
       });
+
+      // Phase C4: the owner is notified of the change (a
+      // confirmation for them — and the tripwire if the change
+      // was not theirs). Targeted, never broadcast.
+      await notifyPasswordChanged(user, { byAdmin: false });
 
       return NextResponse.json({ success: true }, { status: 200 });
    } catch {

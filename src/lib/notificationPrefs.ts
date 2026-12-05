@@ -266,6 +266,7 @@ export const NOTIFICATION_EVENT_GROUPS = [
    "Customers & Employees",
    "Chat & Communication",
    "System",
+   "Security",
 ] as const;
 
 export const NOTIFICATION_EVENTS: NotificationEventDef[] = [
@@ -314,6 +315,13 @@ export const NOTIFICATION_EVENTS: NotificationEventDef[] = [
    // creation) and the fallback bucket for any other category.
    { key: "system.alerts", label: "System Alerts", desc: "General system notifications, including ones created through the notifications API.", group: "System", available: true, defaultSoundId: "chime" },
    { key: "system.warnings", label: "Important System Warnings", desc: "Notify for important system warnings.", group: "System", available: false, unavailableReason: "Warnings are a severity on other events, not a separate event source.", defaultSoundId: "urgent" },
+   // Security (Phase C4) — producers: POST /api/auth/change-password
+   // and the admin password reset in PUT /api/users/[id] (owner
+   // notification), and the login route's LOGIN_FAILED audit
+   // threshold (administrator alert). Recipients are targeted
+   // (the account owner / the administrators), never broadcast.
+   { key: "security.password_changed", label: "Password Changed", desc: "Notify the account owner when their password is changed.", group: "Security", available: true, defaultSoundId: "chime" },
+   { key: "security.failed_logins", label: "Repeated Failed Sign-ins", desc: "Notify administrators when one account hits the failed sign-in threshold.", group: "Security", available: true, defaultSoundId: "alert" },
 ];
 
 export const NOTIFICATION_EVENT_KEYS = NOTIFICATION_EVENTS.map((e) => e.key);

@@ -8,6 +8,7 @@ import {
    resetRateLimit,
 } from "@src/lib/rateLimit";
 import { logAuditStandalone, requestAuditContext } from "@src/lib/audit";
+import { maybeNotifyRepeatedFailedLogins } from "@src/lib/notify";
 
 // Brute-force protection: at most 10 failed login attempts per
 // email+IP pair in a 15-minute window, then 429 until the window ends.
@@ -102,6 +103,12 @@ export async function POST(request: NextRequest) {
             summary: `Failed sign-in attempt for ${user.email}`,
             ...requestAuditContext(request),
          });
+         // Phase C4: if this account's failures inside the
+         // configured window have reached the threshold, alert
+         // the administrators (once per account per window).
+         // The helper never throws and never delays the 401
+         // beyond its two small reads.
+         await maybeNotifyRepeatedFailedLogins(user);
          return NextResponse.json(
             { error: "Invalid email or password" },
             { status: 401 },

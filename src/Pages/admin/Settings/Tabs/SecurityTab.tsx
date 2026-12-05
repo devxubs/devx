@@ -1,12 +1,19 @@
 "use client";
 
 /**
- * Security settings (Settings Phase C1, 2026-12-05).
+ * Security settings (Settings Phase C1, 2026-12-05; alert
+ * configuration Phase C4).
  *
- * Today this tab carries exactly one working control: the
- * self-service Change Password form, backed by
- * POST /api/auth/change-password (current-password verification,
- * the shared password policy, a PASSWORD_CHANGE audit row).
+ * Working controls on this tab:
+ *   - the self-service Change Password form, backed by
+ *     POST /api/auth/change-password (current-password
+ *     verification, the shared password policy, a
+ *     PASSWORD_CHANGE audit row, and a notification to the
+ *     account owner);
+ *   - the Failed Sign-in Alerts configuration (threshold +
+ *     window, stored in customConfig.securityAlerts through the
+ *     settings form) that tunes the administrators' alert built
+ *     on the LOGIN_FAILED audit events.
  * The Sign-in Activity block is informational — the records
  * themselves live in Audit Logs, where successful (LOGIN) and
  * failed (LOGIN_FAILED) sign-ins are written by the auth API.
@@ -20,6 +27,7 @@
 import React, { useState } from "react";
 import { Box, Button, Stack, TextField, Typography } from "@mui/material";
 import SettingsField from "./SettingsField";
+import { resolveSecurityAlertConfig } from "@src/lib/securityAlerts";
 
 /** Section heading — same hierarchy as the System tab. */
 function SectionHeader({
@@ -43,7 +51,37 @@ function SectionHeader({
    );
 }
 
-export default function SecurityTab() {
+interface SecurityTabProps {
+   values: any;
+   onConfigChange: (key: string, value: any) => void;
+}
+
+export default function SecurityTab({ values, onConfigChange }: SecurityTabProps) {
+   const alertConfig = resolveSecurityAlertConfig(values?.customConfig);
+   // Local text state for the two numeric fields: the text is
+   // free while typing, and a parsed value is written to the
+   // settings form only when it is a valid integer (the resolver
+   // clamps it again on every read, on both client and server).
+   const [thresholdText, setThresholdText] = useState(
+      String(alertConfig.failedLoginThreshold),
+   );
+   const [windowText, setWindowText] = useState(
+      String(alertConfig.failedLoginWindowMinutes),
+   );
+
+   const commitAlerts = (thresholdRaw: string, windowRaw: string) => {
+      const t = parseInt(thresholdRaw, 10);
+      const w = parseInt(windowRaw, 10);
+      onConfigChange("securityAlerts", {
+         failedLoginThreshold: Number.isFinite(t)
+            ? t
+            : alertConfig.failedLoginThreshold,
+         failedLoginWindowMinutes: Number.isFinite(w)
+            ? w
+            : alertConfig.failedLoginWindowMinutes,
+      });
+   };
+
    const [currentPassword, setCurrentPassword] = useState("");
    const [newPassword, setNewPassword] = useState("");
    const [confirmPassword, setConfirmPassword] = useState("");
@@ -157,6 +195,51 @@ export default function SecurityTab() {
                      {submitting ? "Changing…" : "Change Password"}
                   </Button>
                </Box>
+            </Stack>
+         </Box>
+
+         <Box>
+            <SectionHeader
+               title="Failed Sign-in Alerts"
+               description="Administrators are notified when one account fails sign-in repeatedly — one alert per account per window, never one per attempt. These two fields are saved with the settings form above."
+            />
+            <Stack spacing={2} sx={{ mt: 2 }}>
+               <SettingsField
+                  label="Failed Sign-in Threshold"
+                  helper="Failed attempts for one account that trigger the alert (2–50)."
+               >
+                  <TextField
+                     fullWidth
+                     type="number"
+                     value={thresholdText}
+                     onChange={(e) => {
+                        setThresholdText(e.target.value);
+                        commitAlerts(e.target.value, windowText);
+                     }}
+                     onBlur={() =>
+                        setThresholdText(String(alertConfig.failedLoginThreshold))
+                     }
+                     placeholder="5"
+                  />
+               </SettingsField>
+               <SettingsField
+                  label="Alert Window (minutes)"
+                  helper="How far back attempts are counted, and the minimum time between two alerts for the same account (5–240)."
+               >
+                  <TextField
+                     fullWidth
+                     type="number"
+                     value={windowText}
+                     onChange={(e) => {
+                        setWindowText(e.target.value);
+                        commitAlerts(thresholdText, e.target.value);
+                     }}
+                     onBlur={() =>
+                        setWindowText(String(alertConfig.failedLoginWindowMinutes))
+                     }
+                     placeholder="15"
+                  />
+               </SettingsField>
             </Stack>
          </Box>
 
