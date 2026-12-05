@@ -98,6 +98,19 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("system", "Notifications & System", "Notification Retention Period", "How long read notifications are kept"),
    E("system", "Notifications & System", "Notification Behavior", "Duplicate prevention, priority and grouping"),
    E("system", "Notifications & System", "Factory Reset", "Restore factory default configuration", "Factory Reset Settings"),
+
+   // Chat
+   E("chat", "Chat", "Enter to Send", "Send chat messages with the Enter key"),
+   E("chat", "Chat", "Show Send Button", "Show or hide the send button in the chat composer"),
+   E("chat", "Chat", "Conversation Sorting", "Order the conversation list by latest, unread or name"),
+   E("chat", "Chat", "Remember Last Opened Conversation", "Reopen the last conversation on the Chat page"),
+   E("chat", "Chat", "Preserve Unsent Drafts", "Keep unsent chat drafts per conversation"),
+   E("chat", "Chat", "Compact Layout", "Tighter message spacing in chat"),
+   E("chat", "Chat", "Show Timestamps", "Show the time above chat messages"),
+   E("chat", "Chat", "Show Avatars in Messages", "Sender avatars beside incoming messages"),
+   E("chat", "Chat", "Chat Sounds", "Sound when a new chat message arrives"),
+   E("chat", "Chat", "Chat Toast Notifications", "Pop-up when a new chat message arrives"),
+   E("chat", "Chat", "Quick Replies", "Saved messages to insert from the composer"),
 ];
 
 /**

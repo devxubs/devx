@@ -24,6 +24,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { User } from "../handler/chatData";
 import { toRelativeTime } from "../handler/handler";
 import Modal from "../GroupModal";
+import {
+   toggleConversationMark,
+   useChatMarks,
+   useChatPrefs,
+} from "@src/lib/chatPrefs";
 
 interface SidebarProps {
    conversations: any[];
@@ -54,11 +59,39 @@ const Sidebar = ({
 
    const currentId = activeId || params?.get("id");
 
+   // Chat Settings (Phase B): device-local presentation —
+   // the sorting preference plus pin/archive marks. Shared
+   // conversation records are never modified.
+   const chatPrefs = useChatPrefs();
+   const marks = useChatMarks();
+   const [showArchived, setShowArchived] = useState(false);
+   const pinnedIds = new Set(marks.pinned.map((m) => m.id));
+   const archivedIds = new Set(marks.archived.map((m) => m.id));
+
    // Filter conversations based on search text
    const filteredConversations = conversations.filter((c) => {
       const name = c.displayName || c.name || (c.type === "group" ? "Staff Group" : "Direct Message");
       return name.toLowerCase().includes(searchText.toLowerCase());
    });
+
+   const visibleConversations = filteredConversations
+      .filter((c) => (showArchived ? archivedIds.has(c.id) : !archivedIds.has(c.id)))
+      .sort((a, b) => {
+         const pa = pinnedIds.has(a.id) ? 0 : 1;
+         const pb = pinnedIds.has(b.id) ? 0 : 1;
+         if (pa !== pb) return pa - pb;
+         if (chatPrefs.conversationSorting === "unread") {
+            const ua = a.messages?.[0] && !a.messages[0].isRead ? 1 : 0;
+            const ub = b.messages?.[0] && !b.messages[0].isRead ? 1 : 0;
+            return ub - ua;
+         }
+         if (chatPrefs.conversationSorting === "alphabetical") {
+            const na = (a.displayName || a.name || "").toLowerCase();
+            const nb = (b.displayName || b.name || "").toLowerCase();
+            return na.localeCompare(nb);
+         }
+         return 0; // "latest" keeps the server's updatedAt order
+      });
 
    // Handle initiating a direct conversation with any employee
    const handleStartDirectChat = async (targetUser: User) => {
@@ -155,10 +188,24 @@ const Sidebar = ({
             )}
          </Stack>
 
+         {/* Archived toggle (Phase B) — device-local view */}
+         {open && (marks.archived.length > 0 || showArchived) && (
+            <ListItemButton
+               onClick={() => setShowArchived((v) => !v)}
+               sx={{ py: 0.5, px: 2 }}
+            >
+               <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                  {showArchived
+                     ? "← Back to conversations"
+                     : `Archived (${marks.archived.length})`}
+               </Typography>
+            </ListItemButton>
+         )}
+
          {/* Conversation list */}
          <Stack overflow="auto" sx={{ scrollbarWidth: "none!important", flex: 1 }}>
             <List sx={{ p: 0 }}>
-               {filteredConversations.map((c) => {
+               {visibleConversations.map((c) => {
                   const isSelected = c.id === currentId;
                   const isGroup = c.type === "group";
                   const lastMsg = c.messages?.[0];
@@ -192,7 +239,10 @@ const Sidebar = ({
                               </Stack>
                            )
                         }
-                        sx={{ "& p": { fontSize: 12 } }}
+                        sx={{
+                           "& p": { fontSize: 12 },
+                           "&:hover .conv-actions": { opacity: 1 },
+                        }}
                      >
                         <ListItemButton
                            onClick={() => {
@@ -218,9 +268,18 @@ const Sidebar = ({
                            {open && (
                               <ListItemText
                                  primary={
-                                    <Typography variant="body2" fontWeight={isSelected ? 700 : 500} noWrap>
-                                       {displayName}
-                                    </Typography>
+                                    <Stack direction="row" spacing={0.5} alignItems="center">
+                                       <Typography variant="body2" fontWeight={isSelected ? 700 : 500} noWrap>
+                                          {displayName}
+                                       </Typography>
+                                       {pinnedIds.has(c.id) && (
+                                          <Icon
+                                             icon="solar:pin-bold"
+                                             size="small"
+                                             style={{ color: theme.palette.primary.main, fontSize: 12, flexShrink: 0 }}
+                                          />
+                                       )}
+                                    </Stack>
                                  }
                                  secondary={
                                     <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 160, display: "block" }}>
@@ -228,6 +287,49 @@ const Sidebar = ({
                                     </Typography>
                                  }
                               />
+                           )}
+                           {open && (
+                              <Stack
+                                 direction="row"
+                                 className="conv-actions"
+                                 sx={{ opacity: 0, transition: "opacity 150ms ease", ml: 0.5, flexShrink: 0 }}
+                              >
+                                 <Tooltip title={pinnedIds.has(c.id) ? "Unpin" : "Pin"} disableInteractive>
+                                    <IconButton
+                                       size="small"
+                                       onClick={(e) => {
+                                          e.stopPropagation();
+                                          toggleConversationMark("pinned", { id: c.id, name: displayName });
+                                       }}
+                                    >
+                                       <Icon
+                                          icon="solar:pin-bold"
+                                          size="small"
+                                          style={{
+                                             fontSize: 14,
+                                             color: pinnedIds.has(c.id)
+                                                ? theme.palette.primary.main
+                                                : theme.palette.text.secondary,
+                                          }}
+                                       />
+                                    </IconButton>
+                                 </Tooltip>
+                                 <Tooltip title={showArchived ? "Unarchive" : "Archive"} disableInteractive>
+                                    <IconButton
+                                       size="small"
+                                       onClick={(e) => {
+                                          e.stopPropagation();
+                                          toggleConversationMark("archived", { id: c.id, name: displayName });
+                                       }}
+                                    >
+                                       <Icon
+                                          icon="solar:archive-bold"
+                                          size="small"
+                                          style={{ fontSize: 14, color: theme.palette.text.secondary }}
+                                       />
+                                    </IconButton>
+                                 </Tooltip>
+                              </Stack>
                            )}
                         </ListItemButton>
                      </ListItem>

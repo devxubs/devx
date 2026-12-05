@@ -35,6 +35,7 @@ import PermissionsTab from "../Tabs/PermissionsTab";
 import AppearanceTab from "../Tabs/AppearanceTab";
 import SystemTab from "../Tabs/SystemTab";
 import CourierTab from "../Tabs/CourierTab";
+import ChatTab from "../Tabs/ChatTab";
 import PrefixesTab from "../Tabs/PrefixesTab";
 
 const tabMeta: Record<string, { title: string; subtitle: string; icon: string }> = {
@@ -92,6 +93,11 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
       title: "Notifications & System Maintenance",
       subtitle: "Alerts, delivery preferences, and factory reset.",
       icon: "solar:settings-bold",
+   },
+   chat: {
+      title: "Chat",
+      subtitle: "Preferences for the team chat experience.",
+      icon: "solar:chat-round-bold",
    },
 };
 
@@ -398,6 +404,8 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             return <AppearanceTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} />;
          case "courier":
             return <CourierTab values={formValues} onConfigChange={handleConfigChange} />;
+         case "chat":
+            return <ChatTab />;
          case "system":
             return (
                <SystemTab

@@ -9,7 +9,7 @@ describe("settings search index", () => {
       const tabs = new Set([
          "general", "pos", "products", "customers", "expenses",
          "invoices", "permissions", "prefixes", "appearance",
-         "courier", "system",
+         "courier", "system", "chat",
       ]);
       for (const entry of SETTINGS_SEARCH_INDEX) {
          expect(tabs.has(entry.tab)).toBe(true);

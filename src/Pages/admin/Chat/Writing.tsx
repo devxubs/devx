@@ -4,6 +4,7 @@ import {
    useTheme,
    alpha,
    Box,
+   Typography,
    useMediaQuery,
    Fade,
 } from "@mui/material";
@@ -15,6 +16,12 @@ import useChatState from "./handler/chatState";
 import CustomPopover from "@src/components/CustomPopover";
 import EmojiPicker, { Theme, EmojiStyle } from "emoji-picker-react";
 import SendIcon from "@src/SvgIcon/SendIcon";
+import {
+   readChatDraft,
+   useChatPrefs,
+   useQuickReplies,
+   writeChatDraft,
+} from "@src/lib/chatPrefs";
 
 interface WritingProps {
    user: User;
@@ -24,10 +31,16 @@ interface WritingProps {
    // P2-9: true while an uploaded attachment is pending — Send must
    // work with an empty text body so the attachment can go alone.
    canSendWithoutText?: boolean;
+   // Phase B: the open conversation — keys the per-conversation
+   // draft storage (Preserve Unsent Drafts preference).
+   conversationId?: string;
 }
 
-const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWithoutText }: WritingProps) => {
+const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWithoutText, conversationId }: WritingProps) => {
    const theme = useTheme();
+   const chatPrefs = useChatPrefs();
+   const quickReplies = useQuickReplies();
+   const [qrAnchor, setQrAnchor] = useState<null | HTMLElement>(null);
    const state = useChatState();
    const [emojiAnchor, setEmojiAnchor] = useState<null | HTMLElement>(null);
    const [messageHTML, setMessageHTML] = useState("");
@@ -35,10 +48,41 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
    const [fullField, setFullField] = useState(false);
    const ref = useRef<HTMLDivElement>(null);
 
-   // 🧠 Input handler
+   // 🧠 Input handler — mirrors the HTML into a ref (the
+   // draft logic reads it outside the input event) and, when
+   // the Preserve Unsent Drafts preference is on, saves the
+   // draft for this conversation as the user types.
+   const messageHTMLRef = useRef("");
    const handleInput = () => {
-      setMessageHTML(ref.current?.innerHTML || "");
+      const html = ref.current?.innerHTML || "";
+      messageHTMLRef.current = html;
+      setMessageHTML(html);
+      if (chatPrefs.preserveDrafts && conversationId) {
+         writeChatDraft(conversationId, html);
+      }
    };
+
+   // Phase B drafts: when the open conversation changes, the
+   // outgoing text is kept as that conversation's draft (or
+   // discarded when the preference is off — previously the
+   // text silently carried into the next conversation), and
+   // the incoming conversation's draft is restored.
+   const prevConversationRef = useRef<string | undefined>(undefined);
+   useEffect(() => {
+      const prev = prevConversationRef.current;
+      if (prev && prev !== conversationId && chatPrefs.preserveDrafts) {
+         writeChatDraft(prev, messageHTMLRef.current);
+      }
+      prevConversationRef.current = conversationId;
+      const draft =
+         chatPrefs.preserveDrafts && conversationId
+            ? readChatDraft(conversationId)
+            : "";
+      messageHTMLRef.current = draft;
+      setMessageHTML(draft);
+      if (ref.current) ref.current.innerHTML = draft;
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [conversationId]);
 
    // 😀 Emoji insertion
    const handleEmojiClick = (emoji: any) => {
@@ -71,21 +115,82 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
       ref.current?.focus();
    }, []);
 
-   // ⏎ Handle Enter
+   // ⏎ Handle Enter — Chat Settings (Phase B): when the
+   // "Enter to Send" preference is off, Enter adds a new line
+   // and the message is sent with the send button instead.
    const submitMessage = () => {
       const text = ref.current?.innerText.trim() || "";
       if (text || canSendWithoutText) {
          if (onSendMessage) onSendMessage(text);
          if (ref.current) ref.current.innerHTML = "";
+         messageHTMLRef.current = "";
          setMessageHTML("");
+         // A sent message clears the conversation's draft.
+         if (conversationId) writeChatDraft(conversationId, "");
       }
    };
 
    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      // When the send button is hidden, Enter must always
+      // send — otherwise there would be no way to send.
+      const enterSends = chatPrefs.enterToSend || !chatPrefs.showSendButton;
+      if (e.key === "Enter" && !e.shiftKey && enterSends) {
          e.preventDefault();
          submitMessage();
       }
+   };
+
+   // Quick Replies (Phase B): insert the saved text at the
+   // cursor when the selection is inside the editor, else
+   // append it; keep the draft in sync either way. The
+   // insertion is deferred until the popover has closed:
+   // the popover restores focus to its anchor button when it
+   // closes, and the composer's focus/blur handlers rewrite
+   // innerHTML from state — inserting in the same tick as
+   // the close gets wiped by that restore.
+   const insertQuickReply = (text: string) => {
+      setQrAnchor(null);
+      window.setTimeout(() => {
+         if (!ref.current) return;
+         ref.current.focus();
+         const parts = text.split("\n");
+         const makeNodes = (): Node[] => {
+            const nodes: Node[] = [];
+            parts.forEach((part, i) => {
+               if (i > 0) nodes.push(document.createElement("br"));
+               if (part) nodes.push(document.createTextNode(part));
+            });
+            return nodes;
+         };
+         let inserted = false;
+         try {
+            const selection = window.getSelection();
+            if (selection && selection.rangeCount > 0) {
+               const range = selection.getRangeAt(0);
+               if (ref.current.contains(range.startContainer)) {
+                  range.deleteContents();
+                  let last: Node | null = null;
+                  for (const node of makeNodes()) {
+                     range.insertNode(node);
+                     last = node;
+                     range.setStartAfter(node);
+                     range.setEndAfter(node);
+                  }
+                  if (last) {
+                     selection.removeAllRanges();
+                     selection.addRange(range);
+                  }
+                  inserted = true;
+               }
+            }
+         } catch {
+            inserted = false;
+         }
+         if (!inserted) {
+            for (const node of makeNodes()) ref.current.appendChild(node);
+         }
+         handleInput();
+      }, 60);
    };
 
    return (
@@ -251,9 +356,25 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
                      style={{ color: theme.palette.text.secondary }}
                   />
                </IconButton>
-               <IconButton size="small" disabled={!user.id} onClick={submitMessage}>
-                  <SendIcon />
+               <IconButton
+                  size="small"
+                  onClick={(e) =>
+                     qrAnchor ? setQrAnchor(null) : setQrAnchor(e.currentTarget)
+                  }
+                  disabled={!user.id}
+                  title="Quick replies"
+               >
+                  <Icon
+                     size="small"
+                     icon="solar:bolt-bold"
+                     style={{ color: theme.palette.text.secondary }}
+                  />
                </IconButton>
+               {chatPrefs.showSendButton && (
+                  <IconButton size="small" disabled={!user.id} onClick={submitMessage}>
+                     <SendIcon />
+                  </IconButton>
+               )}
             </Stack>
          </Stack>
 
@@ -307,6 +428,57 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
                   showPreview: false,
                }}
             />
+         </CustomPopover>
+
+         {/* ⚡ Quick Replies (Phase B) — saved in Settings →
+             Chat; clicking one inserts it into the composer. */}
+         <CustomPopover
+            anchorEl={qrAnchor}
+            onClose={() => setQrAnchor(null)}
+            anchorOrigin={{
+               vertical: "top",
+               horizontal: isSmDown ? "center" : "right",
+            }}
+            transformOrigin={{
+               vertical: "bottom",
+               horizontal: isSmDown ? "center" : "right",
+            }}
+            sx={{ p: 1, width: { xs: 300, sm: 320 }, maxHeight: 360, overflowY: "auto" }}
+         >
+            {quickReplies.length === 0 ? (
+               <Box sx={{ px: 1, py: 1.5 }}>
+                  <Typography variant="body2" color="text.secondary">
+                     No quick replies yet. Add them in Settings → Chat.
+                  </Typography>
+               </Box>
+            ) : (
+               <Stack spacing={0.5}>
+                  {quickReplies.map((q) => (
+                     <Box
+                        key={q.id}
+                        onClick={() => insertQuickReply(q.text)}
+                        sx={{
+                           px: 1.5,
+                           py: 1,
+                           borderRadius: 1,
+                           cursor: "pointer",
+                           "&:hover": {
+                              bgcolor: alpha(theme.palette.primary.main, 0.08),
+                           },
+                        }}
+                     >
+                        {q.title && (
+                           <Typography variant="subtitle2" fontWeight={600} noWrap>
+                              {q.title}
+                           </Typography>
+                        )}
+                        <Typography variant="body2" color="text.secondary" noWrap>
+                           {q.text}
+                        </Typography>
+                     </Box>
+                  ))}
+               </Stack>
+            )}
          </CustomPopover>
       </>
    );

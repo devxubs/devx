@@ -6,6 +6,7 @@ import {
    Box,
    alpha,
    Fade,
+   Avatar,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import {
@@ -29,6 +30,7 @@ import VoiceMessage from "./VoiceMessage";
 import { Emoji, EmojiStyle } from "emoji-picker-react";
 import CustomPopover from "@src/components/CustomPopover";
 import Attachments from "./Attachments";
+import { useChatPrefs } from "@src/lib/chatPrefs";
 
 interface ChatBoxProps {
    id?: any;
@@ -50,6 +52,10 @@ interface ChatBoxProps {
    reactions?: Record<string, string> | null;
    myReaction?: string;
    onReact?: (unified: string) => void;
+   // Phase B: sender identity for the optional bubble avatar
+   // (shown only when the Show Avatars preference is on).
+   senderName?: string;
+   senderAvatar?: string;
 }
 
 const ChatBox = ({
@@ -64,8 +70,14 @@ const ChatBox = ({
    reactions,
    myReaction,
    onReact,
+   senderName,
+   senderAvatar,
 }: ChatBoxProps) => {
    const theme = useTheme();
+   // Chat Settings (Phase B): compact layout tightens the
+   // bubble padding and timestamp spacing; the timestamps
+   // and bubble avatars follow their own preferences.
+   const { compactLayout, showTimestamps, showAvatars } = useChatPrefs();
    const [deleteChatOpen, setDeleteChatOpen] = useState(false);
    const [showImage, setShowImage] = useState(false);
    const [openReact, setOpenReact] = useState<null | HTMLElement>(null);
@@ -87,16 +99,32 @@ const ChatBox = ({
       (attachments && (attachments.name || "").split(".")) || [];
 
    return (
-      <Stack alignItems={me ? "flex-end" : "flex-start"}>
+      <Stack
+         direction="row"
+         spacing={1}
+         alignItems="flex-start"
+         justifyContent={me ? "flex-end" : "flex-start"}
+      >
+         {!me && showAvatars && (
+            <Avatar
+               src={senderAvatar || undefined}
+               sx={{ width: 28, height: 28, mt: 2.25, fontSize: 12 }}
+            >
+               {(senderName || "?").charAt(0).toUpperCase()}
+            </Avatar>
+         )}
+         <Stack alignItems={me ? "flex-end" : "flex-start"} sx={{ minWidth: 0 }}>
          {/* Timestamp */}
-         <Typography
-            variant="caption"
-            fontSize={11}
-            color="textSecondary"
-            sx={{ mb: 0.5 }}
-         >
-            {time}
-         </Typography>
+         {showTimestamps && (
+            <Typography
+               variant="caption"
+               fontSize={11}
+               color="textSecondary"
+               sx={{ mb: compactLayout ? 0.25 : 0.5 }}
+            >
+               {time}
+            </Typography>
+         )}
 
          {/* Message Bubble */}
          <Stack
@@ -145,7 +173,7 @@ const ChatBox = ({
             {/* Main Message */}
             <Stack
                px={type === "attachments" || type === "voice" ? 0 : 1.5}
-               py={type === "attachments" || type === "voice" ? 0 : 1}
+               py={type === "attachments" || type === "voice" ? 0 : compactLayout ? 0.5 : 1}
                spacing={attachments?.url ? 1 : 0.5}
                alignItems={me ? "flex-end" : "flex-start"}
                width={"fit-content"}
@@ -395,6 +423,7 @@ const ChatBox = ({
                   attachments ? attachments?.type : "chat"
                }?`}
             />
+         </Stack>
          </Stack>
       </Stack>
    );

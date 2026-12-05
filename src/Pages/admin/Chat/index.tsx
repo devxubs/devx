@@ -21,6 +21,11 @@ import Icon from "@src/components/Icon";
 import ChatColorIcon from "@src/SvgIcon/ChatColorIcon";
 import CustomBox from "@src/components/CustomBox";
 import { uploadImageFile } from "@src/lib/uploadImage";
+import {
+   readChatPrefs,
+   readLastConversationId,
+   writeLastConversationId,
+} from "@src/lib/chatPrefs";
 import { User } from "./handler/chatData";
 import VoiceRecorder from "./VoiceRecorder";
 import useChatState from "./handler/chatState";
@@ -143,9 +148,35 @@ const Chat = () => {
             return;
          }
       }
+      // Chat Settings (Phase B): "Remember Last Opened
+      // Conversation" reopens the conversation that was open
+      // last time on this device, when no explicit ?id= was
+      // given and nothing is selected yet.
+      if (readChatPrefs().rememberLastConversation) {
+         if (activeConversation) return;
+         const lastId = readLastConversationId();
+         const last = lastId
+            ? conversations.find((c) => c.id === lastId)
+            : undefined;
+         if (last) {
+            setActiveConversation(last);
+            return;
+         }
+      }
       // Default to first conversation
       setActiveConversation(conversations[0]);
+      // activeConversation is read only as a guard in the
+      // remember-last branch; depending on it would re-run
+      // this initializer on every selection change.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [conversations, params]);
+
+   // Remember the open conversation for the preference above.
+   useEffect(() => {
+      if (activeConversation?.id && readChatPrefs().rememberLastConversation) {
+         writeLastConversationId(activeConversation.id);
+      }
+   }, [activeConversation?.id]);
 
    // Phase 1 (CHAT-02): whenever fetched messages contain unread
    // messages from other members, mark them read via the API's
@@ -647,6 +678,8 @@ const Chat = () => {
                                           onReact={(unified) =>
                                              handleReact(m.id, unified)
                                           }
+                                          senderName={m.senderName || undefined}
+                                          senderAvatar={m.senderAvatar || undefined}
                                        />
                                     );
                                  })
@@ -738,6 +771,7 @@ const Chat = () => {
                            attachmentUpload={attachmentUpload}
                            imageUpload={imageUpload}
                            user={displayUser}
+                           conversationId={activeConversation?.id}
                            onSendMessage={handleSendMessage}
                            canSendWithoutText={Boolean(pendingAttachment)}
                         />

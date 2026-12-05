@@ -21,6 +21,7 @@ import useGlobalState from "@src/handler/globalState";
 import CustomBox from "@src/components/CustomBox";
 import { useSettings } from "@src/lib/settingsContext";
 import {
+   eventDefForCategory,
    eventPrefForCategory,
    fireBrowserNotification,
    isWithinQuietHours,
@@ -29,6 +30,7 @@ import {
    soundIdForCategory,
    toastAnchorOrigin,
 } from "@src/lib/notificationPrefs";
+import { readChatPrefs } from "@src/lib/chatPrefs";
 
 const Header = () => {
    const pathname = usePathname();
@@ -117,10 +119,26 @@ const Header = () => {
                // event's toast / sound / browser preference, on
                // top of the master switch and the per-channel
                // global gates. Quiet hours mute sound + browser.
+               // Chat Settings (Phase B): the per-device Chat
+               // Toasts switch suppresses the in-app toast for
+               // chat messages only — it sits on top of the
+               // global and per-event preferences and touches
+               // no other channel or category.
+               const chatPrefsForToast = readChatPrefs();
                const toastable = globals.enabled && globals.toastEnabled
-                  ? fresh.filter(
-                       (n: any) => eventPrefForCategory(prefs, n.category).toast,
-                    )
+                  ? fresh.filter((n: any) => {
+                       if (!eventPrefForCategory(prefs, n.category).toast) {
+                          return false;
+                       }
+                       if (
+                          !chatPrefsForToast.chatToasts &&
+                          eventDefForCategory(n.category)?.key ===
+                             "chat.new_message"
+                       ) {
+                          return false;
+                       }
+                       return true;
+                    })
                   : [];
                if (toastable.length > 0) {
                   const newest = toastable[0];
@@ -136,9 +154,24 @@ const Header = () => {
                   });
                }
                if (globals.enabled) {
-                  const soundCandidate = fresh.find(
-                     (n: any) => eventPrefForCategory(prefs, n.category).sound,
-                  );
+                  // Chat Settings (Phase B): the per-device
+                  // Chat Sounds switch gates the sound for
+                  // chat messages only — other events still
+                  // sound, and the chat toast is unaffected.
+                  const chatPrefs = readChatPrefs();
+                  const soundCandidate = fresh.find((n: any) => {
+                     if (!eventPrefForCategory(prefs, n.category).sound) {
+                        return false;
+                     }
+                     if (
+                        !chatPrefs.soundEnabled &&
+                        eventDefForCategory(n.category)?.key ===
+                           "chat.new_message"
+                     ) {
+                        return false;
+                     }
+                     return true;
+                  });
                   if (soundCandidate && globals.soundEnabled && !quiet) {
                      playNotificationSound(
                         soundIdForCategory(prefs, soundCandidate.category),
