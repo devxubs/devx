@@ -12,7 +12,6 @@ import {
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
-import CourierProvidersCard from "./CourierProvidersCard";
 import SettingsField from "./SettingsField";
 import {
    COURIER_NAMES,
@@ -45,6 +44,16 @@ interface CourierStatusResponse {
    note: string;
 }
 
+// What each provider's server client can genuinely do today.
+// "Configured" means the credential keys exist on the server —
+// it never means a live connection has been verified.
+const PROVIDER_CAPABILITY: Record<string, string> = {
+   steadfast:
+      "Booking and status lookup are implemented in the server client. The provider contract is not yet verified against a live merchant account, so booking stays disabled.",
+   pathao:
+      "Sign-in (access token) is implemented in the server client. Booking and status sync are not yet implemented, so booking stays disabled.",
+};
+
 function SectionHeader({
    title,
    description,
@@ -66,27 +75,39 @@ function SectionHeader({
    );
 }
 
-// Courier Management & Configuration Center (2026-12-04).
+function StatBox({ value, label }: { value: string; label: string }) {
+   return (
+      <Box
+         sx={{
+            flex: 1,
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 1,
+            px: 2,
+            py: 1.5,
+         }}
+      >
+         <Typography variant="h6" fontWeight={700} lineHeight={1.2}>
+            {value}
+         </Typography>
+         <Typography variant="caption" color="text.secondary">
+            {label}
+         </Typography>
+      </Box>
+   );
+}
+
+// Courier Settings (Phase 1 redesign, 2026-12-06).
 //
-// This tab centralizes the courier configuration that GENUINELY
-// exists in DevX POS today:
-//   - Delivery Defaults consumed by the bulk courier assignment
-//     dialog (default courier name + default courier status,
-//     both in customConfig, both pre-filled — never forced — in
-//     the dialog).
-//   - Provider configuration status for the two providers with
-//     server modules (Steadfast, Pathao). Credentials are
-//     server-environment-only by design (D4): this page shows
-//     WHICH env keys are set/missing (names only, from the
-//     admin-only status endpoint) and never collects or displays
-//     a secret.
-//   - Tracking/status vocabulary and diagnostics.
-// Live API booking, status sync, pickup/parcel configuration and
-// courier automation are NOT offered: the provider clients exist
-// in src/lib/courier but are deliberately not wired to any route
-// until merchant credentials exist and the provider contracts
-// are verified (D5). Sections for them would be decorative, so
-// they are documented in Advanced Configuration instead.
+// One status fetch drives the whole tab: the Connection
+// Overview counts and the per-provider cards below render the
+// SAME response, so each provider appears exactly once.
+// Credentials remain server-environment-only in this phase —
+// the page reports which env keys are set/missing (names only)
+// and never collects or displays a secret. Delivery Defaults
+// keep their existing customConfig keys and behavior, and live
+// booking stays disabled (D5) — "Configured" here means the
+// keys exist on the server, not that a connection was verified.
 export default function CourierTab({ values, onConfigChange }: CourierTabProps) {
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
@@ -109,9 +130,124 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    }, []);
 
    const defaultName = resolveDefaultCourierName(values.customConfig) || "";
+   const providers = status?.providers ?? [];
+   const configuredCount = providers.filter((p) => p.configured).length;
 
    return (
       <Stack spacing={3}>
+         {/* ── Connection Overview ───────────────────────────── */}
+         <Stack spacing={2}>
+            <SectionHeader
+               title="Connection Overview"
+               description="Live status of the courier providers DevX POS integrates with. Credentials are configured on the server through environment variables — this page only reports whether they are present."
+            />
+            {statusFailed ? (
+               <Typography variant="body2" color="error.main">
+                  Could not load courier provider status.
+               </Typography>
+            ) : status === null ? (
+               <CircularProgress size={20} />
+            ) : (
+               <Stack direction="row" spacing={2}>
+                  <StatBox value={String(providers.length)} label="Providers" />
+                  <StatBox value={String(configuredCount)} label="Configured" />
+                  <StatBox
+                     value={String(providers.length - configuredCount)}
+                     label="Not configured"
+                  />
+               </Stack>
+            )}
+         </Stack>
+
+         <Divider />
+
+         {/* ── Courier Providers (single render) ─────────────── */}
+         <Stack spacing={2}>
+            <SectionHeader
+               title="Courier Providers"
+               description="Which credential keys are set on the server for each provider, and what the integration can do today."
+            />
+            {statusFailed ? (
+               <Typography variant="body2" color="error.main">
+                  Could not load courier provider status.
+               </Typography>
+            ) : status === null ? (
+               <CircularProgress size={20} />
+            ) : (
+               <Stack spacing={2}>
+                  {providers.map((p) => (
+                     <Box
+                        key={p.provider}
+                        sx={{
+                           border: "1px solid",
+                           borderColor: "divider",
+                           borderRadius: 1,
+                           px: 2,
+                           py: 1.5,
+                        }}
+                     >
+                        <Stack spacing={1}>
+                           <Stack
+                              direction="row"
+                              alignItems="center"
+                              justifyContent="space-between"
+                           >
+                              <Stack direction="row" spacing={1} alignItems="center">
+                                 <Icon icon="solar:delivery-bold" size="20px" />
+                                 <Typography variant="subtitle2" fontWeight={600}>
+                                    {p.label}
+                                 </Typography>
+                              </Stack>
+                              <Chip
+                                 size="small"
+                                 color={p.configured ? "success" : "default"}
+                                 variant={p.configured ? "filled" : "outlined"}
+                                 label={p.configured ? "Configured" : "Not configured"}
+                                 sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                              />
+                           </Stack>
+                           <Stack spacing={0.75}>
+                              {(p.required || []).map((key) => {
+                                 const isSet = !p.missing.includes(key);
+                                 return (
+                                    <Stack
+                                       key={key}
+                                       direction="row"
+                                       spacing={1}
+                                       alignItems="center"
+                                       justifyContent="space-between"
+                                    >
+                                       <Typography
+                                          variant="body2"
+                                          sx={{ fontFamily: "monospace", fontSize: 13 }}
+                                       >
+                                          {key}
+                                       </Typography>
+                                       <Chip
+                                          size="small"
+                                          label={isSet ? "Set" : "Missing"}
+                                          color={isSet ? "success" : "default"}
+                                          variant={isSet ? "filled" : "outlined"}
+                                          sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                                       />
+                                    </Stack>
+                                 );
+                              })}
+                           </Stack>
+                           {PROVIDER_CAPABILITY[p.provider] && (
+                              <Typography variant="caption" color="text.secondary">
+                                 {PROVIDER_CAPABILITY[p.provider]}
+                              </Typography>
+                           )}
+                        </Stack>
+                     </Box>
+                  ))}
+               </Stack>
+            )}
+         </Stack>
+
+         <Divider />
+
          {/* ── Delivery Defaults ─────────────────────────────── */}
          <Stack spacing={2}>
             <SectionHeader
@@ -169,118 +305,11 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
 
          <Divider />
 
-         {/* ── Courier Providers (env-credential status) ─────── */}
-         <CourierProvidersCard />
-
-         <Divider />
-
-         {/* ── API Configuration ─────────────────────────────── */}
-         <Stack spacing={2}>
-            <SectionHeader
-               title="API Configuration"
-               description="Courier API credentials live only in the server's environment variables (D4) — they are never entered in the browser, stored in the database, or shown here. Set the keys below on the server and restart the application; this checklist then updates on its own."
-            />
-            {statusFailed ? (
-               <Typography variant="body2" color="error.main">
-                  Could not load courier provider status.
-               </Typography>
-            ) : status === null ? (
-               <CircularProgress size={20} />
-            ) : (
-               <Stack spacing={2}>
-                  {status.providers.map((p) => (
-                     <Box
-                        key={p.provider}
-                        sx={{
-                           border: "1px solid",
-                           borderColor: "divider",
-                           borderRadius: 1,
-                           px: 2,
-                           py: 1.5,
-                        }}
-                     >
-                        <Stack spacing={1}>
-                           <Typography variant="subtitle2" fontWeight={600}>
-                              {p.label}
-                           </Typography>
-                           <Stack spacing={0.75}>
-                              {(p.required || []).map((key) => {
-                                 const isSet = !p.missing.includes(key);
-                                 return (
-                                    <Stack
-                                       key={key}
-                                       direction="row"
-                                       spacing={1}
-                                       alignItems="center"
-                                       justifyContent="space-between"
-                                    >
-                                       <Typography
-                                          variant="body2"
-                                          sx={{ fontFamily: "monospace", fontSize: 13 }}
-                                       >
-                                          {key}
-                                       </Typography>
-                                       <Chip
-                                          size="small"
-                                          label={isSet ? "Set" : "Missing"}
-                                          color={isSet ? "success" : "default"}
-                                          variant={isSet ? "filled" : "outlined"}
-                                          sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
-                                       />
-                                    </Stack>
-                                 );
-                              })}
-                           </Stack>
-                           <Typography variant="caption" color="text.secondary">
-                              {p.provider === "pathao"
-                                 ? "PATHAO_STORE_ID is the merchant store the parcels are booked under. PATHAO_BASE_URL / STEADFAST_BASE_URL may optionally override the API base URL on the server."
-                                 : "STEADFAST_BASE_URL may optionally override the API base URL on the server."}
-                           </Typography>
-                        </Stack>
-                     </Box>
-                  ))}
-               </Stack>
-            )}
-         </Stack>
-
-         <Divider />
-
-         {/* ── Tracking & Status ─────────────────────────────── */}
-         <Stack spacing={2}>
-            <SectionHeader
-               title="Tracking & Status"
-               description="Every order records its courier name, courier status and submission time when a courier is assigned. The internal courier statuses used across DevX POS are:"
-            />
-            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-               {COURIER_STATUSES.map((s) => (
-                  <Chip key={s} size="small" variant="outlined" label={s} sx={{ height: 24, fontSize: 12 }} />
-               ))}
-            </Stack>
-            <Typography variant="body2" color="text.secondary">
-               Automatic tracking synchronization with providers activates
-               together with live booking (see Advanced Configuration) — until
-               then, statuses are updated by staff in the Orders list, and the
-               Courier report shows every assignment.
-            </Typography>
-            <Box>
-               <Button
-                  variant="outlined"
-                  size="small"
-                  href="/admin/reports"
-                  startIcon={<Icon icon="solar:chart-2-bold-duotone" size="small" />}
-               >
-                  Open Reports — Courier tab
-               </Button>
-            </Box>
-         </Stack>
-
-         <Divider />
-
          {/* ── Advanced Configuration ────────────────────────── */}
          <Stack spacing={2}>
             <SectionHeader
                title="Advanced Configuration"
-               description="Integration state and security properties of the courier subsystem."
+               description="Integration state, status vocabulary, and server-level options."
             />
             <Stack spacing={1}>
                <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
@@ -298,26 +327,43 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   </Typography>
                )}
                <Typography variant="body2" color="text.secondary">
-                  <strong>Credentials:</strong> server environment only. The
-                  status endpoint is administrator-only and returns key names
-                  and booleans — secret values never appear in any response,
-                  page, or log.
+                  <strong>Credentials:</strong> server environment only in this
+                  phase. The status shown above returns key names and booleans —
+                  secret values never appear in any response, page, or log.
+                  API base URLs can be overridden on the server with
+                  STEADFAST_BASE_URL / PATHAO_BASE_URL.
                </Typography>
                <Typography variant="body2" color="text.secondary">
-                  <strong>Test connection:</strong> not offered yet. The
-                  Steadfast and Pathao API clients are implemented in the
-                  codebase but their contracts are unverified against live
-                  merchant accounts (D5); a connection test is only
-                  meaningful after that verification, together with live
-                  booking and status sync.
-               </Typography>
-               <Typography variant="body2" color="text.secondary">
-                  <strong>Duplicate protection:</strong> the booking service
-                  already refuses to book an order that carries a
-                  consignment ID, so an order can never be double-booked
-                  once live booking activates.
+                  <strong>Test connection:</strong> not offered yet — it arrives
+                  with in-app credential management, after the provider
+                  contracts are verified (D5).
                </Typography>
             </Stack>
+            <Box>
+               <Typography variant="body2" fontWeight={600} mb={0.5}>
+                  Internal courier statuses
+               </Typography>
+               <Typography variant="body2" color="text.secondary" mb={1}>
+                  Recorded on every order when a courier is assigned, and
+                  updated by staff in the Orders list until automatic sync
+                  activates with live booking.
+               </Typography>
+               <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                  {COURIER_STATUSES.map((s) => (
+                     <Chip key={s} size="small" variant="outlined" label={s} sx={{ height: 24, fontSize: 12 }} />
+                  ))}
+               </Stack>
+            </Box>
+            <Box>
+               <Button
+                  variant="outlined"
+                  size="small"
+                  href="/admin/reports"
+                  startIcon={<Icon icon="solar:chart-2-bold-duotone" size="small" />}
+               >
+                  Open Reports — Courier tab
+               </Button>
+            </Box>
          </Stack>
       </Stack>
    );
