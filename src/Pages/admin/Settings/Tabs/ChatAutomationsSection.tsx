@@ -474,8 +474,10 @@ export default function ChatAutomationsSection() {
                            minHeight: 0,
                            display: "flex",
                            flexDirection: "column",
-                           overflow: "hidden",
+                           overflowY: "auto",
+                           overflowX: "hidden",
                            pl: { sm: 2.5 },
+                           "& > *": { flexShrink: 0 },
                         }}
                      >
                         <Typography variant="subtitle2" fontWeight={600}>
@@ -500,7 +502,6 @@ export default function ChatAutomationsSection() {
                               gridTemplateColumns: {
                                  xs: "1fr",
                                  sm: "repeat(2, minmax(0, 1fr))",
-                                 md: "repeat(3, minmax(0, 1fr))",
                               },
                               columnGap: 3,
                               rowGap: 0,
@@ -585,13 +586,13 @@ export default function ChatAutomationsSection() {
                               {selectedTemplate.length}/10000
                            </Typography>
                         </Stack>
-                        <Box sx={{ flex: 1, minHeight: 54, mt: 0.5 }}>
+                        <Box sx={{ flexShrink: 0, mt: 0.5 }}>
                            <TextField
                               size="small"
                               fullWidth
                               multiline
-                              minRows={shortViewport ? 2 : 4}
-                              maxRows={shortViewport ? 2 : 4}
+                              minRows={shortViewport ? 12 : 14}
+                              maxRows={shortViewport ? 12 : 14}
                               value={selectedTemplate}
                               onChange={(e) =>
                                  patchEntry(selectedDef.id, { codeTemplate: e.target.value })
