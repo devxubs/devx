@@ -56,6 +56,7 @@ import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomSwitch from "@src/components/CustomSwitch";
 import Icon from "@src/components/Icon";
 import SettingsField from "./SettingsField";
+import ChatAutomationsSection from "./ChatAutomationsSection";
 import {
    removeConversationMark,
    useChatMarks,
@@ -725,6 +726,13 @@ export default function ChatTab({
                      ))}
                   </RowGroup>
                </Stack>
+            </>
+         )}
+
+         {canUpdateSettings && (
+            <>
+               <Divider />
+               <ChatAutomationsSection />
             </>
          )}
 

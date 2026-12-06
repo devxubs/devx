@@ -111,6 +111,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("chat", "Chat", "Chat Sounds", "Sound when a new chat message arrives"),
    E("chat", "Chat", "Chat Toast Notifications", "Pop-up when a new chat message arrives"),
    E("chat", "Chat", "Quick Replies", "Saved messages to insert from the composer"),
+   E("chat", "Chat", "Automation", "Configure which POS automations each chat group can use", "Automation"),
    E("security", "Security", "Two-Factor Authentication", "Authenticator app codes and recovery codes for your account", "Two-Factor Authentication"),
    E("security", "Security", "Recovery Codes", "Regenerate the one-time codes that back up two-factor authentication", "Two-Factor Authentication"),
    E("security", "Security", "Log Out All Devices", "End every session for your account", "Log Out All Devices"),
@@ -151,6 +152,9 @@ const LIMITED_SEARCH_EXCLUDED_LABELS: ReadonlySet<string> = new Set([
    "Invoice Number Prefix",
    "Payment Methods",
    "Factory Reset",
+   // Automation configuration requires the settings permission —
+   // the section never renders in limited mode (Phase B).
+   "Automation",
    // Message Notification Sound is NOT excluded: the control
    // lives in Chat Settings (a limited-accessible section) and
    // every authenticated role may change it (2026-12-06).

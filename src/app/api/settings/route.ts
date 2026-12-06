@@ -519,6 +519,19 @@ export async function PUT(request: NextRequest) {
             if (storedQR !== undefined) {
                dataToUpdate.customConfig.quickReplies = storedQR;
             }
+            // Chat Automations configuration is owned by its
+            // dedicated API (/api/settings/chat-automations),
+            // which version-checks every write. The settings
+            // form only carries the value it loaded, so the
+            // stored configuration is preserved the same way —
+            // a stale tab saving unrelated settings can never
+            // roll automations back to an older version.
+            const storedAutomations = (
+               before?.customConfig as Record<string, unknown> | null
+            )?.chatAutomations;
+            if (storedAutomations !== undefined) {
+               dataToUpdate.customConfig.chatAutomations = storedAutomations;
+            }
          }
          const result = await tx.storeSetting.upsert({
             where: { id: "default" },
