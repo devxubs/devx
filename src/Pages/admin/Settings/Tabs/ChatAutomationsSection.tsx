@@ -358,13 +358,14 @@ export default function ChatAutomationsSection() {
                      justifyContent="space-between"
                      alignItems={{ xs: "stretch", sm: "flex-start" }}
                   >
-                     <Typography
-                        variant="body2"
-                        color="text.secondary"
-                        sx={{ pt: { sm: 0.75 }, maxWidth: { sm: 360 } }}
-                     >
-                        Configure the command templates available in this chat group.
-                     </Typography>
+                     <Box sx={{ pt: { sm: 0.25 }, maxWidth: { sm: 360 } }}>
+                        <Typography variant="body2" color="text.secondary">
+                           Configure commands for this group.
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                           Settings permission required.
+                        </Typography>
+                     </Box>
                      <Box sx={{ width: { xs: "100%", sm: 340 }, flexShrink: 0 }}>
                         <Stack direction="row" spacing={1.5} alignItems="center">
                            <Typography variant="body2" fontWeight={600} fontSize={13} sx={{ whiteSpace: "nowrap" }}>
@@ -386,9 +387,6 @@ export default function ChatAutomationsSection() {
                         </Stack>
                      </Box>
                   </Stack>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                     Configuration is per group. Access requires the settings permission — group membership or group admin status never grants it.
-                  </Typography>
 
                   {/* Panes — flex-bounded so they can never
                       reach the footer. */}
@@ -410,7 +408,7 @@ export default function ChatAutomationsSection() {
                            flexShrink: 0,
                            borderRight: { sm: 1 },
                            borderColor: "divider",
-                           pr: { sm: 2 },
+                           pr: { sm: 2.5 },
                         }}
                      >
                         {AUTOMATION_REGISTRY.map((def) => {
@@ -427,8 +425,8 @@ export default function ChatAutomationsSection() {
                                     justifyContent: "space-between",
                                     alignItems: "center",
                                     textAlign: "left",
-                                    px: 1,
-                                    py: 0.5,
+                                    px: 1.25,
+                                    py: 0.75,
                                     borderRadius: 1,
                                     bgcolor: isSelected ? "action.selected" : "transparent",
                                     "&:hover": {
@@ -471,30 +469,37 @@ export default function ChatAutomationsSection() {
                            display: "flex",
                            flexDirection: "column",
                            overflow: "hidden",
+                           pl: { sm: 2.5 },
                         }}
                      >
                         <Typography variant="subtitle2" fontWeight={600}>
                            {selectedDef.name}
                         </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                        <Typography
+                           variant="caption"
+                           color="text.secondary"
+                           display="block"
+                           noWrap
+                           sx={{ mb: 0.5, overflow: "hidden", textOverflow: "ellipsis" }}
+                        >
                            {selectedDef.description}
                         </Typography>
 
-                        <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
-                           <Typography variant="subtitle2" fontWeight={600}>
-                              Fields
-                           </Typography>
-                           <Typography variant="caption" color="text.secondary">
-                              Required or optional per field. Overrides apply when automations run in a later phase — fields the route itself requires stay required at the route.
-                           </Typography>
-                        </Stack>
+                        <Typography variant="subtitle2" fontWeight={600}>
+                           Fields
+                        </Typography>
                         <Box
                            sx={{
                               display: "grid",
-                              gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", md: "1fr 1fr 1fr" },
-                              columnGap: 2,
-                              mt: 0.25,
-                              mb: 0.75,
+                              gridTemplateColumns: {
+                                 xs: "1fr",
+                                 sm: "repeat(2, minmax(0, 1fr))",
+                                 md: "repeat(3, minmax(0, 1fr))",
+                              },
+                              columnGap: 3,
+                              rowGap: 0.25,
+                              mt: 0.5,
+                              mb: 0.5,
                            }}
                         >
                            {editableFields.map((f) => {
@@ -504,23 +509,33 @@ export default function ChatAutomationsSection() {
                                  <Stack
                                     key={f.key}
                                     direction="row"
-                                    alignItems="center"
+                                    alignItems="flex-start"
                                     justifyContent="space-between"
-                                    sx={{ py: 0 }}
+                                    sx={{ py: 0, minWidth: 0 }}
                                  >
-                                    <Typography variant="body2" noWrap fontSize={13} sx={{ pr: 1, minWidth: 0 }}>
-                                       {f.label}
+                                    <Box sx={{ pr: 1, minWidth: 0 }}>
+                                       <Typography variant="body2" noWrap fontSize={13}>
+                                          {f.label}
+                                       </Typography>
                                        {f.required && (
-                                          <Typography component="span" variant="caption" color="text.secondary" fontSize={10.5}>
-                                             {" "}· route-required
+                                          <Typography
+                                             variant="caption"
+                                             color="text.secondary"
+                                             display="block"
+                                             fontSize={10}
+                                             lineHeight={1.3}
+                                          >
+                                             Route required
                                           </Typography>
                                        )}
-                                    </Typography>
-                                    <Stack direction="row" alignItems="center" spacing={0.75}>
+                                    </Box>
+                                    <Stack direction="column" alignItems="center" spacing={0} sx={{ flexShrink: 0 }}>
                                        <Typography
                                           variant="caption"
                                           color={isRequired ? "text.primary" : "text.secondary"}
                                           fontWeight={isRequired ? 600 : 400}
+                                          fontSize={10.5}
+                                          lineHeight={1.1}
                                        >
                                           {isRequired ? "Required" : "Optional"}
                                        </Typography>
@@ -536,13 +551,11 @@ export default function ChatAutomationsSection() {
                            })}
                         </Box>
 
-                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
                            <Typography variant="subtitle2" fontWeight={600}>
                               Code Template
                            </Typography>
-                           <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 120 }}>
-                              Plain-text command template — stored as configuration, never executed as code.
-                           </Typography>
+                           <Box sx={{ flex: 1 }} />
                            <Button
                               size="small"
                               variant="text"
@@ -564,7 +577,7 @@ export default function ChatAutomationsSection() {
                               {selectedTemplate.length}/10000
                            </Typography>
                         </Stack>
-                        <Box sx={{ flex: 1, minHeight: 54, mt: 0.5 }}>
+                        <Box sx={{ flex: 1, minHeight: 54, mt: 0.75 }}>
                            <TextField
                               size="small"
                               fullWidth
@@ -621,15 +634,21 @@ export default function ChatAutomationsSection() {
             )}
 
             <Divider sx={{ mt: 1.5, mb: 1.5 }} />
-            {notice && (
+            {notice && notice.kind !== "success" && (
                <Alert severity={notice.kind} onClose={() => setNotice(null)} sx={{ mb: 1.5 }}>
                   {notice.text}
                </Alert>
             )}
             <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end">
-               <Typography variant="caption" color="text.secondary" sx={{ mr: "auto" }}>
-                  {loaded ? `Version ${version}${dirty ? " — unsaved changes" : ""}` : ""}
-               </Typography>
+               {notice?.kind === "success" ? (
+                  <Typography variant="caption" sx={{ mr: "auto", color: "success.main", fontWeight: 600 }}>
+                     {notice.text}
+                  </Typography>
+               ) : (
+                  <Typography variant="caption" color="text.secondary" sx={{ mr: "auto" }}>
+                     {loaded ? `Version ${version}${dirty ? " — unsaved changes" : ""}` : ""}
+                  </Typography>
+               )}
                <Button variant="outlined" size="small" onClick={closeModal}>
                   Close
                </Button>
