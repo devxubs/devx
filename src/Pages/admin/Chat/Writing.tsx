@@ -6,6 +6,8 @@ import {
    Box,
    Button,
    CircularProgress,
+   Paper,
+   Popper,
    TextField,
    Typography,
    useMediaQuery,
@@ -25,6 +27,11 @@ import {
    writeChatDraft,
 } from "@src/lib/chatPrefs";
 import { useQuickReplies } from "@src/lib/quickRepliesStore";
+import {
+   detectSlashToken,
+   filterQuickReplies,
+} from "@src/lib/slashQuickReply";
+import type { QuickReply } from "@src/lib/quickReplies";
 
 interface WritingProps {
    user: User;
@@ -53,14 +60,23 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
    } = useQuickReplies();
    const [qrAnchor, setQrAnchor] = useState<null | HTMLElement>(null);
    const [qrQuery, setQrQuery] = useState("");
-   const qrQueryNorm = qrQuery.trim().toLowerCase();
-   const visibleReplies = qrQueryNorm
-      ? quickReplies.filter(
-           (q) =>
-              q.title.toLowerCase().includes(qrQueryNorm) ||
-              q.text.toLowerCase().includes(qrQueryNorm),
-        )
-      : quickReplies;
+   const visibleReplies = filterQuickReplies(quickReplies, qrQuery);
+
+   // Slash Quick Replies (Phase A): typing "/" at the start
+   // of the message or after whitespace opens suggestions
+   // inline; the text after the "/" is the filter query.
+   // slashQuery === null means no active slash token. The
+   // popup is a non-focusable Popper, so the editor keeps
+   // focus (and its caret) the whole time — keyboard handling
+   // stays in the editor's own keydown handler below.
+   const [slashQuery, setSlashQuery] = useState<string | null>(null);
+   const [slashIndex, setSlashIndex] = useState(0);
+   const slashItems =
+      slashQuery === null ? [] : filterQuickReplies(quickReplies, slashQuery);
+   // Programmatic insertions (⚡ popover, slash selection)
+   // must not re-run trigger detection for the text they
+   // insert — a trigger is something the user typed.
+   const insertingRef = useRef(false);
    const state = useChatState();
    const [emojiAnchor, setEmojiAnchor] = useState<null | HTMLElement>(null);
    const [messageHTML, setMessageHTML] = useState("");
@@ -73,6 +89,37 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
    // the Preserve Unsent Drafts preference is on, saves the
    // draft for this conversation as the user types.
    const messageHTMLRef = useRef("");
+
+   // Slash trigger detection: run after every user edit.
+   // Reads the caret's text node (the composer is a
+   // contentEditable; a token never spans nodes because it
+   // contains no whitespace and lines start new nodes) and
+   // opens/closes the suggestions accordingly. Runs only on
+   // real input — caret clicks and programmatic inserts do
+   // not open the popup.
+   const updateSlashFromCaret = () => {
+      if (insertingRef.current) return;
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) {
+         setSlashQuery(null);
+         return;
+      }
+      const range = selection.getRangeAt(0);
+      const node = range.startContainer;
+      if (!ref.current || !ref.current.contains(node) || node.nodeType !== Node.TEXT_NODE) {
+         setSlashQuery(null);
+         return;
+      }
+      const before = (node.textContent || "").slice(0, range.startOffset);
+      const found = detectSlashToken(before);
+      if (!found) {
+         setSlashQuery(null);
+         return;
+      }
+      if (found.query !== slashQuery) setSlashIndex(0);
+      setSlashQuery(found.query);
+   };
+
    const handleInput = () => {
       const html = ref.current?.innerHTML || "";
       messageHTMLRef.current = html;
@@ -80,6 +127,61 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
       if (chatPrefs.preserveDrafts && conversationId) {
          writeChatDraft(conversationId, html);
       }
+      updateSlashFromCaret();
+   };
+
+   // Insert text (with <br> for newlines) at a range,
+   // leaving the caret right after the inserted content.
+   // Shared by the ⚡ popover and the slash suggestions.
+   const insertTextAtRange = (range: Range, text: string) => {
+      range.deleteContents();
+      let last: Node | null = null;
+      text.split("\n").forEach((part, i) => {
+         if (i > 0) {
+            const br = document.createElement("br");
+            range.insertNode(br);
+            last = br;
+            range.setStartAfter(br);
+            range.setEndAfter(br);
+         }
+         if (part) {
+            const node = document.createTextNode(part);
+            range.insertNode(node);
+            last = node;
+            range.setStartAfter(node);
+            range.setEndAfter(node);
+         }
+      });
+      if (last) {
+         const selection = window.getSelection();
+         selection?.removeAllRanges();
+         selection?.addRange(range);
+      }
+   };
+
+   // Slash selection: replace ONLY the active "/query"
+   // token at the caret with the reply's full text. Text
+   // before and after the token is untouched, the caret
+   // lands after the inserted reply, and nothing is sent —
+   // the user sends with the normal action afterwards.
+   const insertSlashReply = (reply: QuickReply) => {
+      if (!ref.current) return;
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) return;
+      const range = selection.getRangeAt(0);
+      const node = range.startContainer;
+      if (node.nodeType !== Node.TEXT_NODE || !ref.current.contains(node)) return;
+      const before = (node.textContent || "").slice(0, range.startOffset);
+      const found = detectSlashToken(before);
+      if (!found) return;
+      const tokenRange = document.createRange();
+      tokenRange.setStart(node, range.startOffset - found.tokenLength);
+      tokenRange.setEnd(node, range.startOffset);
+      insertingRef.current = true;
+      insertTextAtRange(tokenRange, reply.text);
+      setSlashQuery(null);
+      handleInput();
+      insertingRef.current = false;
    };
 
    // Phase B drafts: when the open conversation changes, the
@@ -94,6 +196,7 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
          writeChatDraft(prev, messageHTMLRef.current);
       }
       prevConversationRef.current = conversationId;
+      setSlashQuery(null);
       const draft =
          chatPrefs.preserveDrafts && conversationId
             ? readChatDraft(conversationId)
@@ -138,6 +241,15 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
       ref.current?.focus();
    }, []);
 
+   // Keep the keyboard-highlighted slash suggestion visible
+   // when the list scrolls.
+   useEffect(() => {
+      if (slashQuery === null) return;
+      document
+         .querySelector('[data-slash-active="true"]')
+         ?.scrollIntoView({ block: "nearest" });
+   }, [slashIndex, slashQuery]);
+
    // ⏎ Handle Enter — Chat Settings (Phase B): when the
    // "Enter to Send" preference is off, Enter adds a new line
    // and the message is sent with the send button instead.
@@ -160,12 +272,57 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
          if (ref.current) ref.current.innerHTML = "";
          messageHTMLRef.current = "";
          setMessageHTML("");
+         setSlashQuery(null);
          // A sent message clears the conversation's draft.
          if (conversationId) writeChatDraft(conversationId, "");
       }
    };
 
    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      // Slash suggestions are open: the editor keeps focus,
+      // so navigation/selection keys are handled here and
+      // never reach the send logic. Enter selects (and
+      // never sends) only when a reply is highlighted; with
+      // no selectable item it falls through to normal Enter
+      // behavior below.
+      if (slashQuery !== null) {
+         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            if (slashItems.length > 0) {
+               e.preventDefault();
+               setSlashIndex((i) =>
+                  e.key === "ArrowDown"
+                     ? (i + 1) % slashItems.length
+                     : (i - 1 + slashItems.length) % slashItems.length,
+               );
+            } else {
+               setSlashQuery(null);
+            }
+            return;
+         }
+         if (e.key === "Enter" && !e.shiftKey) {
+            const item = slashItems[slashIndex];
+            if (item) {
+               e.preventDefault();
+               insertSlashReply(item);
+               return;
+            }
+         }
+         if (e.key === "Escape") {
+            e.preventDefault();
+            setSlashQuery(null);
+            return;
+         }
+         if (
+            e.key === "ArrowLeft" ||
+            e.key === "ArrowRight" ||
+            e.key === "Home" ||
+            e.key === "End"
+         ) {
+            // The caret is leaving the token — close without
+            // intercepting the key.
+            setSlashQuery(null);
+         }
+      }
       // When the send button is hidden, Enter must always
       // send — otherwise there would be no way to send.
       const enterSends = chatPrefs.enterToSend || !chatPrefs.showSendButton;
@@ -189,33 +346,13 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
       window.setTimeout(() => {
          if (!ref.current) return;
          ref.current.focus();
-         const parts = text.split("\n");
-         const makeNodes = (): Node[] => {
-            const nodes: Node[] = [];
-            parts.forEach((part, i) => {
-               if (i > 0) nodes.push(document.createElement("br"));
-               if (part) nodes.push(document.createTextNode(part));
-            });
-            return nodes;
-         };
          let inserted = false;
          try {
             const selection = window.getSelection();
             if (selection && selection.rangeCount > 0) {
                const range = selection.getRangeAt(0);
                if (ref.current.contains(range.startContainer)) {
-                  range.deleteContents();
-                  let last: Node | null = null;
-                  for (const node of makeNodes()) {
-                     range.insertNode(node);
-                     last = node;
-                     range.setStartAfter(node);
-                     range.setEndAfter(node);
-                  }
-                  if (last) {
-                     selection.removeAllRanges();
-                     selection.addRange(range);
-                  }
+                  insertTextAtRange(range, text);
                   inserted = true;
                }
             }
@@ -223,9 +360,14 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
             inserted = false;
          }
          if (!inserted) {
-            for (const node of makeNodes()) ref.current.appendChild(node);
+            const range = document.createRange();
+            range.selectNodeContents(ref.current);
+            range.collapse(false);
+            insertTextAtRange(range, text);
          }
+         insertingRef.current = true;
          handleInput();
+         insertingRef.current = false;
       }, 60);
    };
 
@@ -326,6 +468,9 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
                   }}
                   onBlur={(e) => {
                      setFullField(false);
+                     // The slash popup never takes focus, so
+                     // any blur is a real focus loss — close it.
+                     setSlashQuery(null);
                      e.target.innerHTML =
                         messageHTML.length >= 7
                            ? isSmDown
@@ -559,6 +704,109 @@ const Writing = ({ attachmentUpload, imageUpload, user, onSendMessage, canSendWi
                )}
             </Stack>
          </CustomPopover>
+
+         {/* ⌨️ Slash Quick Replies (Phase A) — suggestions for
+             the active "/" token in the editor. A Popper (not
+             a Popover): it never takes focus, so the editor
+             keeps its caret and all keys keep flowing to the
+             editor's keydown handler. Mouse selection uses
+             onMouseDown + preventDefault for the same reason —
+             the editor never blurs, so the saved caret and the
+             long-draft content are never at risk. */}
+         <Popper
+            open={slashQuery !== null}
+            anchorEl={ref.current}
+            placement="top-start"
+            sx={{ zIndex: 1300 }}
+            modifiers={[{ name: "offset", options: { offset: [0, 8] } }]}
+         >
+            <Paper
+               elevation={8}
+               sx={{
+                  width: { xs: 300, sm: 320 },
+                  maxHeight: 360,
+                  overflowY: "auto",
+                  p: 1,
+               }}
+            >
+               {qrLoading ? (
+                  <Stack
+                     direction="row"
+                     spacing={1.5}
+                     alignItems="center"
+                     sx={{ px: 1, py: 1 }}
+                  >
+                     <CircularProgress size={18} />
+                     <Typography variant="body2" color="text.secondary">
+                        Loading quick replies…
+                     </Typography>
+                  </Stack>
+               ) : qrError ? (
+                  <Box sx={{ px: 1, py: 1 }}>
+                     <Typography variant="body2" color="error">
+                        {qrError}
+                     </Typography>
+                     <Button
+                        size="small"
+                        sx={{ mt: 0.5 }}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => void qrRefresh()}
+                     >
+                        Retry
+                     </Button>
+                  </Box>
+               ) : quickReplies.length === 0 ? (
+                  <Box sx={{ px: 1, py: 1 }}>
+                     <Typography variant="body2" color="text.secondary">
+                        No quick replies yet.
+                     </Typography>
+                  </Box>
+               ) : slashItems.length === 0 ? (
+                  <Box sx={{ px: 1, py: 1 }}>
+                     <Typography variant="body2" color="text.secondary">
+                        No quick replies match your search.
+                     </Typography>
+                  </Box>
+               ) : (
+                  <Stack spacing={0.5}>
+                     {slashItems.map((q, i) => (
+                        <Box
+                           key={q.id}
+                           data-slash-active={i === slashIndex}
+                           aria-selected={i === slashIndex}
+                           onMouseDown={(e) => {
+                              e.preventDefault();
+                              insertSlashReply(q);
+                           }}
+                           onMouseEnter={() => setSlashIndex(i)}
+                           sx={{
+                              px: 1.5,
+                              py: 1,
+                              borderRadius: 1,
+                              cursor: "pointer",
+                              bgcolor:
+                                 i === slashIndex
+                                    ? alpha(theme.palette.primary.main, 0.12)
+                                    : "transparent",
+                              "&:hover": {
+                                 bgcolor: alpha(theme.palette.primary.main, 0.08),
+                              },
+                           }}
+                        >
+                           {q.title && (
+                              <Typography variant="subtitle2" fontWeight={600} noWrap>
+                                 {q.title}
+                              </Typography>
+                           )}
+                           <Typography variant="body2" color="text.secondary" noWrap>
+                              {q.text}
+                           </Typography>
+                        </Box>
+                     ))}
+                  </Stack>
+               )}
+            </Paper>
+         </Popper>
       </>
    );
 };
