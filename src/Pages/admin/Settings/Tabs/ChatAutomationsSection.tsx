@@ -1,39 +1,48 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
+   Accordion,
+   AccordionDetails,
+   AccordionSummary,
    Alert,
    Box,
    Button,
    CircularProgress,
    Divider,
+   IconButton,
    Stack,
    TextField,
+   Tooltip,
    Typography,
 } from "@mui/material";
 import CustomAutocomplete from "@src/components/Autocomplete";
+import CustomModal from "@src/components/Modal";
 import CustomSwitch from "@src/components/CustomSwitch";
+import Icon from "@src/components/Icon";
 import SettingsField from "./SettingsField";
-import {
-   AUTOMATION_REGISTRY,
-   type AutomationDefinition,
-   type AutomationFieldDef,
-} from "@src/lib/automations/registry";
+import { AUTOMATION_REGISTRY } from "@src/lib/automations/registry";
+import { getDefaultTemplate } from "@src/lib/automations/templates";
 import type {
-   AutomationFieldConfig,
    AutomationGroupEntry,
    ChatAutomationsGroups,
 } from "@src/lib/chatAutomations";
 
 /**
- * Settings → Chat → Automation (Phase B).
+ * Settings → Chat → Automation (Phase B, UI redesign).
  *
- * Group-specific automation CONFIGURATION only — nothing
- * here executes an automation. Reads and writes go through
- * the dedicated, version-checked API
- * (/api/settings/chat-automations); this section never
- * touches the generic settings form save, so it cannot be
- * rolled back by a stale tab. Rendered only for users with
- * the settings permission (ChatTab gates it); the API
- * enforces the same permission server-side.
+ * The tab shows ONE compact entry — a "Manage Automations"
+ * button. All seven automations are configured inside a
+ * single modal: pick a chat group, expand an automation,
+ * edit its one Code Template, done. Configuration only —
+ * nothing here executes an automation.
+ *
+ * Reads/writes go through the dedicated, version-checked
+ * API (/api/settings/chat-automations); the modal's Save
+ * never touches the generic settings form save. Legacy
+ * per-field configuration stored by the earlier UI
+ * (fields/defaults/postSummary/summaryTemplate) is carried
+ * through untouched — this UI neither edits nor discards
+ * it. Rendered only for users with the settings permission
+ * (ChatTab gates it); the API enforces the same server-side.
  */
 
 interface AvailableGroup {
@@ -60,18 +69,21 @@ interface ApiPayload {
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 export default function ChatAutomationsSection() {
-   const [loading, setLoading] = useState(true);
+   const [open, setOpen] = useState(false);
+   const [loading, setLoading] = useState(false);
    const [loadError, setLoadError] = useState<string | null>(null);
+   const [loaded, setLoaded] = useState(false);
    const [version, setVersion] = useState(0);
    const [serverGroups, setServerGroups] = useState<ChatAutomationsGroups>({});
    const [draft, setDraft] = useState<ChatAutomationsGroups>({});
    const [history, setHistory] = useState<HistoryMeta[]>([]);
    const [availableGroups, setAvailableGroups] = useState<AvailableGroup[]>([]);
    const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+   const [expandedId, setExpandedId] = useState<string | null>(null);
    const [saving, setSaving] = useState(false);
    const [restoring, setRestoring] = useState(false);
-   const [expandedFields, setExpandedFields] = useState<Record<string, boolean>>({});
    const [notice, setNotice] = useState<{ kind: "success" | "warning" | "error"; text: string } | null>(null);
+   const [copiedId, setCopiedId] = useState<string | null>(null);
 
    const adopt = useCallback((payload: { version: number; groups: ChatAutomationsGroups; history: HistoryMeta[] }) => {
       setVersion(payload.version);
@@ -93,6 +105,7 @@ export default function ChatAutomationsSection() {
             const ids = (data.availableGroups || []).map((g) => g.id);
             return prev && ids.includes(prev) ? prev : ids[0] || "";
          });
+         setLoaded(true);
       } catch (e) {
          setLoadError(e instanceof Error ? e.message : "Failed to load automation configuration.");
       } finally {
@@ -100,64 +113,84 @@ export default function ChatAutomationsSection() {
       }
    }, [adopt]);
 
-   useEffect(() => {
-      void load();
-   }, [load]);
+   const openModal = () => {
+      setOpen(true);
+      setNotice(null);
+      if (!loaded) void load();
+   };
+
+   /** Closing discards every unsaved draft change —
+    *  materialized defaults and edits live only in the
+    *  draft until Save Changes is clicked. */
+   const closeModal = () => {
+      setDraft(clone(serverGroups));
+      setExpandedId(null);
+      setNotice(null);
+      setOpen(false);
+   };
 
    const dirty = JSON.stringify(draft) !== JSON.stringify(serverGroups);
    const selectedAutomations: Record<string, AutomationGroupEntry> =
       (selectedGroupId && draft[selectedGroupId]?.automations) || {};
 
+   /** Ensure a draft entry exists for (group, automation),
+    *  materializing its default code template when the entry
+    *  has none yet — what the editor shows is what Save
+    *  stores. Legacy stored properties ride along untouched. */
+   const ensureEntry = (
+      groups: ChatAutomationsGroups,
+      groupId: string,
+      automationId: string,
+   ): AutomationGroupEntry => {
+      const group = groups[groupId] || { automations: {} };
+      const entry = group.automations[automationId] || { enabled: false };
+      if (entry.codeTemplate === undefined) {
+         const def = getDefaultTemplate(automationId);
+         if (def !== undefined) entry.codeTemplate = def;
+      }
+      group.automations[automationId] = entry;
+      groups[groupId] = group;
+      return entry;
+   };
+
    const patchEntry = (automationId: string, patch: Partial<AutomationGroupEntry>) => {
       if (!selectedGroupId) return;
       setDraft((prev) => {
          const next = clone(prev);
-         const group = next[selectedGroupId] || { automations: {} };
-         const entry = group.automations[automationId] || { enabled: false };
-         group.automations[automationId] = { ...entry, ...patch };
-         next[selectedGroupId] = group;
+         const entry = ensureEntry(next, selectedGroupId, automationId);
+         Object.assign(entry, patch);
          return next;
       });
    };
 
-   const patchFieldConfig = (
-      automationId: string,
-      fieldKey: string,
-      flag: keyof AutomationFieldConfig,
-      value: boolean,
-   ) => {
-      if (!selectedGroupId) return;
-      setDraft((prev) => {
-         const next = clone(prev);
-         const group = next[selectedGroupId] || { automations: {} };
-         const entry = group.automations[automationId] || { enabled: false };
-         const fields = { ...(entry.fields || {}) };
-         const fieldCfg = { ...(fields[fieldKey] || {}) };
-         if (value) fieldCfg[flag] = true;
-         else delete fieldCfg[flag];
-         if (Object.keys(fieldCfg).length) fields[fieldKey] = fieldCfg;
-         else delete fields[fieldKey];
-         entry.fields = Object.keys(fields).length ? fields : undefined;
-         group.automations[automationId] = entry;
-         next[selectedGroupId] = group;
-         return next;
-      });
+   const expandAutomation = (automationId: string, expanded: boolean) => {
+      setExpandedId(expanded ? automationId : null);
+      if (expanded && selectedGroupId) {
+         // Materialize the default template into the draft
+         // the first time an automation is opened.
+         setDraft((prev) => {
+            const had = prev[selectedGroupId]?.automations?.[automationId]?.codeTemplate;
+            if (had !== undefined) return prev;
+            const next = clone(prev);
+            ensureEntry(next, selectedGroupId, automationId);
+            return next;
+         });
+      }
    };
 
-   const patchDefault = (automationId: string, fieldKey: string, value: unknown) => {
-      if (!selectedGroupId) return;
-      setDraft((prev) => {
-         const next = clone(prev);
-         const group = next[selectedGroupId] || { automations: {} };
-         const entry = group.automations[automationId] || { enabled: false };
-         const defaults = { ...(entry.defaults || {}) };
-         if (value === undefined || value === "") delete defaults[fieldKey];
-         else defaults[fieldKey] = value;
-         entry.defaults = Object.keys(defaults).length ? defaults : undefined;
-         group.automations[automationId] = entry;
-         next[selectedGroupId] = group;
-         return next;
-      });
+   const resetTemplate = (automationId: string) => {
+      const def = getDefaultTemplate(automationId);
+      if (def !== undefined) patchEntry(automationId, { codeTemplate: def });
+   };
+
+   const copyTemplate = async (automationId: string, text: string) => {
+      try {
+         await navigator.clipboard.writeText(text);
+         setCopiedId(automationId);
+         setTimeout(() => setCopiedId((cur) => (cur === automationId ? null : cur)), 1500);
+      } catch {
+         // Clipboard unavailable (permissions/insecure context) — no-op.
+      }
    };
 
    const save = async () => {
@@ -216,144 +249,10 @@ export default function ChatAutomationsSection() {
       }
    };
 
-   const renderDefaultEditor = (def: AutomationDefinition, field: AutomationFieldDef, entry: AutomationGroupEntry) => {
-      const value = entry.defaults?.[field.key];
-      if (field.type === "boolean") {
-         return (
-            <Stack key={field.key} direction="row" spacing={2} alignItems="center" justifyContent="space-between" sx={{ py: 0.75 }}>
-               <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="subtitle2" fontWeight={600}>{field.label}</Typography>
-                  {field.note && (
-                     <Typography variant="caption" color="text.secondary" display="block">{field.note}</Typography>
-                  )}
-               </Box>
-               <CustomSwitch
-                  checked={value === true}
-                  onChange={(e) => patchDefault(def.id, field.key, e.target.checked ? true : undefined)}
-               />
-            </Stack>
-         );
-      }
-      if (field.type === "select" && field.options) {
-         const options = field.options.map((o) => ({ value: o, name: o }));
-         return (
-            <SettingsField key={field.key} label={field.label} helper={field.note}>
-               <CustomAutocomplete
-                  arrow
-                  size="small"
-                  options={options}
-                  getOptionLabel={(o: any) => o?.name || ""}
-                  isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
-                  value={options.find((o) => o.value === value) || null}
-                  onChange={(next: any) => patchDefault(def.id, field.key, next ? next.value : undefined)}
-               />
-            </SettingsField>
-         );
-      }
-      const isNumber = field.type === "number" || field.type === "money";
-      return (
-         <SettingsField key={field.key} label={field.label} helper={field.note}>
-            <TextField
-               size="small"
-               fullWidth
-               type={isNumber ? "number" : "text"}
-               placeholder={field.label}
-               value={value === undefined || value === null ? "" : String(value)}
-               onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === "") patchDefault(def.id, field.key, undefined);
-                  else if (isNumber) {
-                     const parsed = Number(raw);
-                     if (Number.isFinite(parsed)) patchDefault(def.id, field.key, parsed);
-                  } else patchDefault(def.id, field.key, raw);
-               }}
-            />
-         </SettingsField>
-      );
-   };
-
-   const renderFieldOptions = (def: AutomationDefinition, entry: AutomationGroupEntry) => {
-      const inputFields = def.fields.filter((f) => f.kind === "input");
-      if (!inputFields.length) return null;
-      const expanded = expandedFields[def.id] === true;
-      return (
-         <Box key={`${def.id}-fields`}>
-            <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between" sx={{ py: 0.75 }}>
-               <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="subtitle2" fontWeight={600}>Field Options</Typography>
-                  <Typography variant="caption" color="text.secondary" display="block">
-                     Required / hidden overrides for the fields of this automation.
-                  </Typography>
-               </Box>
-               <Button
-                  size="small"
-                  variant="text"
-                  onClick={() =>
-                     setExpandedFields((prev) => ({ ...prev, [def.id]: !expanded }))
-                  }
-               >
-                  {expanded ? "Hide" : "Show"}
-               </Button>
-            </Stack>
-            {expanded && (
-               <Stack spacing={0.5}>
-                  <Typography variant="caption" color="text.secondary" display="block">
-                     Overrides apply when this automation runs in a later phase. A field the
-                     route itself requires stays required regardless of the override.
-                  </Typography>
-                  {inputFields.map((field) => {
-                     const cfg = entry.fields?.[field.key] || {};
-                     return (
-                        <Stack
-                           key={field.key}
-                           direction="row"
-                           spacing={2}
-                           alignItems="center"
-                           justifyContent="space-between"
-                           sx={{ py: 0.5 }}
-                        >
-                           <Box sx={{ minWidth: 0 }}>
-                              <Typography variant="body2" fontWeight={500}>
-                                 {field.label}
-                              </Typography>
-                              {field.required && (
-                                 <Typography variant="caption" color="text.secondary" display="block">
-                                    Required by the route
-                                 </Typography>
-                              )}
-                           </Box>
-                           <Stack direction="row" spacing={2} alignItems="center">
-                              <Stack direction="row" spacing={0.75} alignItems="center">
-                                 <Typography variant="caption" color="text.secondary">
-                                    Required
-                                 </Typography>
-                                 <CustomSwitch
-                                    checked={cfg.required === true}
-                                    onChange={(e) =>
-                                       patchFieldConfig(def.id, field.key, "required", e.target.checked)
-                                    }
-                                 />
-                              </Stack>
-                              <Stack direction="row" spacing={0.75} alignItems="center">
-                                 <Typography variant="caption" color="text.secondary">
-                                    Hidden
-                                 </Typography>
-                                 <CustomSwitch
-                                    checked={cfg.hidden === true}
-                                    onChange={(e) =>
-                                       patchFieldConfig(def.id, field.key, "hidden", e.target.checked)
-                                    }
-                                 />
-                              </Stack>
-                           </Stack>
-                        </Stack>
-                     );
-                  })}
-               </Stack>
-            )}
-         </Box>
-      );
-   };
+   const groupOptions = availableGroups.map((g) => ({
+      value: g.id,
+      name: `${g.name} (${g.memberCount} member${g.memberCount === 1 ? "" : "s"})`,
+   }));
 
    return (
       <Stack spacing={2}>
@@ -362,168 +261,229 @@ export default function ChatAutomationsSection() {
                Automation
             </Typography>
             <Typography variant="body2" color="text.secondary" mt={0.25}>
-               Choose which POS automations each chat group can use, with defaults and an
-               optional summary message. This is configuration only — automations run from
-               the Chat page in a later phase.
+               Configure automation commands for your chat groups.
             </Typography>
          </Box>
+         <Box>
+            <Button variant="contained" size="small" onClick={openModal}>
+               Manage Automations
+            </Button>
+         </Box>
 
-         {loading ? (
-            <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 1 }}>
-               <CircularProgress size={18} />
-               <Typography variant="body2" color="text.secondary">
-                  Loading automation configuration…
-               </Typography>
-            </Stack>
-         ) : loadError ? (
-            <Box>
-               <Typography variant="body2" color="error">{loadError}</Typography>
-               <Button size="small" sx={{ mt: 0.5 }} onClick={() => void load()}>
-                  Retry
-               </Button>
-            </Box>
-         ) : availableGroups.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-               No group conversations exist yet. Create a group from the Chat page first —
-               automations are configured per group.
+         <CustomModal
+            open={open}
+            onClose={closeModal}
+            title="Manage Automations"
+            closeIcon
+            size="md"
+            sx={{ display: "flex", flexDirection: "column", maxHeight: "90vh" }}
+         >
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+               Configure the command templates available in this chat group.
             </Typography>
-         ) : (
-            <>
-               <SettingsField
-                  label="Chat Group"
-                  helper="Configuration applies to this group only. Group membership or group admin status never grants configuration access — only the settings permission does."
-               >
-                  <CustomAutocomplete
-                     arrow
-                     size="small"
-                     options={availableGroups.map((g) => ({
-                        value: g.id,
-                        name: `${g.name} (${g.memberCount} member${g.memberCount === 1 ? "" : "s"})`,
-                     }))}
-                     getOptionLabel={(o: any) => o?.name || ""}
-                     isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
-                     value={
-                        availableGroups
-                           .map((g) => ({ value: g.id, name: `${g.name} (${g.memberCount} member${g.memberCount === 1 ? "" : "s"})` }))
-                           .find((o) => o.value === selectedGroupId) || null
-                     }
-                     onChange={(next: any) => {
-                        if (next) setSelectedGroupId(next.value);
-                     }}
-                  />
-               </SettingsField>
 
-               {AUTOMATION_REGISTRY.map((def, i) => {
-                  const entry: AutomationGroupEntry = selectedAutomations[def.id] || { enabled: false };
-                  const defaultFields = def.fields.filter((f) => f.supportsDefault);
-                  return (
-                     <React.Fragment key={def.id}>
-                        {i > 0 && <Divider />}
-                        <Box sx={{ py: 0.5 }}>
-                           <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
-                              <Box sx={{ minWidth: 0 }}>
-                                 <Typography variant="subtitle2" fontWeight={600}>{def.name}</Typography>
-                                 <Typography variant="body2" color="text.secondary">{def.description}</Typography>
-                              </Box>
-                              <CustomSwitch
-                                 checked={entry.enabled === true}
-                                 onChange={(e) => patchEntry(def.id, { enabled: e.target.checked })}
-                              />
-                           </Stack>
-                           {entry.enabled && (
-                              <Stack spacing={1.5} sx={{ mt: 1.5 }}>
-                                 {defaultFields.map((f) => renderDefaultEditor(def, f, entry))}
-                                 {renderFieldOptions(def, entry)}
-                                 {def.supportsSummary && (
-                                    <>
-                                       <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between" sx={{ py: 0.75 }}>
-                                          <Box sx={{ minWidth: 0 }}>
-                                             <Typography variant="subtitle2" fontWeight={600}>Post Summary Message</Typography>
-                                             <Typography variant="caption" color="text.secondary" display="block">
-                                                Post the summary template to the group after a successful run (later phase).
-                                             </Typography>
-                                          </Box>
-                                          <CustomSwitch
-                                             checked={entry.postSummary === true}
-                                             onChange={(e) => patchEntry(def.id, { postSummary: e.target.checked })}
-                                          />
-                                       </Stack>
-                                       {entry.postSummary && (
-                                          <SettingsField
-                                             label="Summary Template"
-                                             helper={`Plain text only, up to 1,000 characters. ${entry.summaryTemplate?.length || 0}/1000`}
-                                          >
-                                             <TextField
-                                                size="small"
-                                                fullWidth
-                                                multiline
-                                                minRows={2}
-                                                maxRows={4}
-                                                placeholder="e.g. Order created successfully."
-                                                value={entry.summaryTemplate || ""}
-                                                onChange={(e) => patchEntry(def.id, { summaryTemplate: e.target.value })}
-                                                inputProps={{ maxLength: 1000 }}
-                                             />
-                                          </SettingsField>
-                                       )}
-                                    </>
-                                 )}
-                              </Stack>
-                           )}
-                        </Box>
-                     </React.Fragment>
-                  );
-               })}
-
-               {notice && (
-                  <Alert severity={notice.kind} onClose={() => setNotice(null)}>
-                     {notice.text}
-                  </Alert>
-               )}
-
-               <Stack direction="row" spacing={2} alignItems="center">
-                  <Button variant="contained" size="small" disabled={!dirty || saving} onClick={() => void save()}>
-                     {saving ? "Saving…" : "Save Automation Settings"}
-                  </Button>
-                  <Typography variant="caption" color="text.secondary">
-                     Version {version}
-                     {dirty ? " — unsaved changes" : ""}
+            {loading ? (
+               <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 2 }}>
+                  <CircularProgress size={18} />
+                  <Typography variant="body2" color="text.secondary">
+                     Loading automation configuration…
                   </Typography>
                </Stack>
+            ) : loadError ? (
+               <Box>
+                  <Typography variant="body2" color="error">{loadError}</Typography>
+                  <Button size="small" sx={{ mt: 0.5 }} onClick={() => void load()}>
+                     Retry
+                  </Button>
+               </Box>
+            ) : availableGroups.length === 0 ? (
+               <Typography variant="body2" color="text.secondary">
+                  No group conversations exist yet. Create a group from the Chat page first —
+                  automations are configured per group.
+               </Typography>
+            ) : (
+               <Box sx={{ overflowY: "auto", pr: 0.5 }}>
+                  <SettingsField
+                     label="Chat Group"
+                     helper="Configuration applies to this group only. Group membership or group admin status never grants configuration access — only the settings permission does."
+                  >
+                     <CustomAutocomplete
+                        arrow
+                        size="small"
+                        options={groupOptions}
+                        getOptionLabel={(o: any) => o?.name || ""}
+                        isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+                        value={groupOptions.find((o) => o.value === selectedGroupId) || null}
+                        onChange={(next: any) => {
+                           if (next) setSelectedGroupId(next.value);
+                        }}
+                     />
+                  </SettingsField>
 
-               {history.length > 0 && (
-                  <Box>
-                     <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 0.5 }}>
-                        Configuration History
-                     </Typography>
-                     <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                        Restoring a snapshot saves it as a new version — version numbers never go back.
-                     </Typography>
-                     <Stack spacing={0.5}>
-                        {[...history].reverse().map((h) => (
-                           <Stack key={h.version} direction="row" spacing={2} alignItems="center" justifyContent="space-between">
-                              <Typography variant="body2">
-                                 Version {h.version}
-                                 <Typography component="span" variant="caption" color="text.secondary">
-                                    {"  ·  "}
-                                    {new Date(h.timestamp).toLocaleString()}
-                                 </Typography>
-                              </Typography>
-                              <Button
-                                 size="small"
-                                 variant="text"
-                                 disabled={restoring || h.version === version}
-                                 onClick={() => void restore(h.version)}
+                  <Box sx={{ mt: 2 }}>
+                     {AUTOMATION_REGISTRY.map((def) => {
+                        const entry: AutomationGroupEntry =
+                           selectedAutomations[def.id] || { enabled: false };
+                        const templateText =
+                           entry.codeTemplate ?? getDefaultTemplate(def.id) ?? "";
+                        const expanded = expandedId === def.id;
+                        return (
+                           <Accordion
+                              key={def.id}
+                              expanded={expanded}
+                              onChange={(_, isExpanded) => expandAutomation(def.id, isExpanded)}
+                              disableGutters
+                              elevation={0}
+                              sx={{
+                                 backgroundColor: "transparent",
+                                 "&:before": { display: "none" },
+                                 borderBottom: 1,
+                                 borderColor: "divider",
+                              }}
+                           >
+                              <AccordionSummary
+                                 expandIcon={<Icon icon="solar:alt-arrow-down-outline" width={18} />}
+                                 sx={{ px: 0, minHeight: 48 }}
                               >
-                                 Restore
-                              </Button>
-                           </Stack>
-                        ))}
-                     </Stack>
+                                 <Stack
+                                    direction="row"
+                                    spacing={2}
+                                    alignItems="center"
+                                    justifyContent="space-between"
+                                    sx={{ width: "100%", pr: 1 }}
+                                 >
+                                    <Box sx={{ minWidth: 0 }}>
+                                       <Typography variant="subtitle2" fontWeight={600}>
+                                          {def.name}
+                                       </Typography>
+                                       <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                                          {def.description}
+                                       </Typography>
+                                    </Box>
+                                    <span
+                                       onClick={(e) => e.stopPropagation()}
+                                       onKeyDown={(e) => e.stopPropagation()}
+                                    >
+                                       <CustomSwitch
+                                          checked={entry.enabled === true}
+                                          onChange={(e) =>
+                                             patchEntry(def.id, { enabled: e.target.checked })
+                                          }
+                                       />
+                                    </span>
+                                 </Stack>
+                              </AccordionSummary>
+                              <AccordionDetails sx={{ px: 0, pt: 0, pb: 2 }}>
+                                 <SettingsField
+                                    label="Code Template"
+                                    helper="Plain-text command template. It is stored as configuration and never executed as code."
+                                    width="wide"
+                                 >
+                                    <TextField
+                                       size="small"
+                                       fullWidth
+                                       multiline
+                                       minRows={6}
+                                       maxRows={14}
+                                       value={templateText}
+                                       onChange={(e) =>
+                                          patchEntry(def.id, { codeTemplate: e.target.value })
+                                       }
+                                       inputProps={{
+                                          maxLength: 10000,
+                                          style: {
+                                             fontFamily:
+                                                "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+                                             fontSize: 12.5,
+                                             lineHeight: 1.55,
+                                          },
+                                       }}
+                                    />
+                                 </SettingsField>
+                                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
+                                    <Button
+                                       size="small"
+                                       variant="text"
+                                       onClick={() => resetTemplate(def.id)}
+                                    >
+                                       Default Template
+                                    </Button>
+                                    <Tooltip title={copiedId === def.id ? "Copied" : "Copy template"}>
+                                       <IconButton
+                                          size="small"
+                                          onClick={() => void copyTemplate(def.id, templateText)}
+                                          aria-label="Copy template"
+                                       >
+                                          <Icon icon="solar:copy-outline" width={16} />
+                                       </IconButton>
+                                    </Tooltip>
+                                    <Typography variant="caption" color="text.secondary">
+                                       {templateText.length}/10000
+                                    </Typography>
+                                 </Stack>
+                              </AccordionDetails>
+                           </Accordion>
+                        );
+                     })}
                   </Box>
-               )}
-            </>
-         )}
+
+                  {history.length > 0 && (
+                     <Box sx={{ mt: 2 }}>
+                        <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 0.5 }}>
+                           Configuration History
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                           Restoring a snapshot saves it as a new version — version numbers never go back.
+                        </Typography>
+                        <Stack spacing={0.5}>
+                           {[...history].reverse().map((h) => (
+                              <Stack key={h.version} direction="row" spacing={2} alignItems="center" justifyContent="space-between">
+                                 <Typography variant="body2">
+                                    Version {h.version}
+                                    <Typography component="span" variant="caption" color="text.secondary">
+                                       {"  ·  "}
+                                       {new Date(h.timestamp).toLocaleString()}
+                                    </Typography>
+                                 </Typography>
+                                 <Button
+                                    size="small"
+                                    variant="text"
+                                    disabled={restoring || h.version === version}
+                                    onClick={() => void restore(h.version)}
+                                 >
+                                    Restore
+                                 </Button>
+                              </Stack>
+                           ))}
+                        </Stack>
+                     </Box>
+                  )}
+               </Box>
+            )}
+
+            <Divider sx={{ mt: 2, mb: 2 }} />
+            {notice && (
+               <Alert severity={notice.kind} onClose={() => setNotice(null)} sx={{ mb: 2 }}>
+                  {notice.text}
+               </Alert>
+            )}
+            <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end">
+               <Typography variant="caption" color="text.secondary" sx={{ mr: "auto" }}>
+                  {loaded ? `Version ${version}${dirty ? " — unsaved changes" : ""}` : ""}
+               </Typography>
+               <Button variant="outlined" size="small" onClick={closeModal}>
+                  Close
+               </Button>
+               <Button
+                  variant="contained"
+                  size="small"
+                  disabled={!dirty || saving || loading || !!loadError}
+                  onClick={() => void save()}
+               >
+                  {saving ? "Saving…" : "Save Changes"}
+               </Button>
+            </Stack>
+         </CustomModal>
       </Stack>
    );
 }

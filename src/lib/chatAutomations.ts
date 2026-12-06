@@ -3,6 +3,7 @@ import {
    getAutomationDefinition,
    type AutomationDefinition,
 } from "./automations/registry";
+import { automationCommandName } from "./automations/templates";
 
 /**
  * Chat Automations configuration — Phase B.
@@ -27,6 +28,7 @@ import {
 export const CHAT_AUTOMATIONS_KEY = "chatAutomations";
 export const MAX_AUTOMATION_GROUPS = 200;
 export const MAX_SUMMARY_TEMPLATE_LENGTH = 1000;
+export const MAX_CODE_TEMPLATE_LENGTH = 10000;
 export const MAX_CHAT_AUTOMATIONS_BYTES = 128 * 1024;
 export const CHAT_AUTOMATIONS_HISTORY_LIMIT = 5;
 
@@ -39,6 +41,14 @@ export interface AutomationFieldConfig {
 
 export interface AutomationGroupEntry {
    enabled: boolean;
+   /**
+    * The automation's single command template (plain text,
+    * e.g. "@order{ ... }"). Stored, never evaluated.
+    * Added by the Phase B UI redesign; the legacy fields
+    * below remain valid stored configuration and are
+    * preserved untouched by the new UI.
+    */
+   codeTemplate?: string;
    fields?: Record<string, AutomationFieldConfig>;
    defaults?: Record<string, unknown>;
    postSummary?: boolean;
@@ -168,11 +178,37 @@ export function validateChatAutomationsGroups(input: unknown): ValidationResult 
          if (!isPlainObject(entryRaw)) {
             return { ok: false, message: `Automation "${automationId}" configuration must be an object.` };
          }
-         const allowed = new Set(["enabled", "fields", "defaults", "postSummary", "summaryTemplate"]);
+         const allowed = new Set(["enabled", "codeTemplate", "fields", "defaults", "postSummary", "summaryTemplate"]);
          if (Object.keys(entryRaw).some((k) => !allowed.has(k))) {
             return { ok: false, message: `Automation "${automationId}" has unsupported properties.` };
          }
          const entry: AutomationGroupEntry = { enabled: false };
+         if (entryRaw.codeTemplate !== undefined) {
+            if (typeof entryRaw.codeTemplate !== "string") {
+               return { ok: false, message: `Automation "${automationId}" codeTemplate must be text.` };
+            }
+            if (entryRaw.codeTemplate.length > MAX_CODE_TEMPLATE_LENGTH) {
+               return {
+                  ok: false,
+                  message: `Code templates are limited to ${MAX_CODE_TEMPLATE_LENGTH} characters.`,
+               };
+            }
+            // Structural check only — the template is plain
+            // text and is never parsed or evaluated in this
+            // phase. It must open with the automation's own
+            // command prefix and close its block.
+            const trimmed = entryRaw.codeTemplate.trim();
+            const prefix = new RegExp(
+               `^@${automationCommandName(automationId)}\\s*\\{`,
+            );
+            if (!prefix.test(trimmed) || !trimmed.endsWith("}")) {
+               return {
+                  ok: false,
+                  message: `Automation "${automationId}" code template must start with "@${automationCommandName(automationId)}{" and end with "}".`,
+               };
+            }
+            entry.codeTemplate = entryRaw.codeTemplate;
+         }
          if (entryRaw.enabled !== undefined) {
             if (typeof entryRaw.enabled !== "boolean") {
                return { ok: false, message: `Automation "${automationId}" enabled must be true or false.` };

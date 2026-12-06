@@ -11,6 +11,12 @@ import {
    parseChatAutomations,
    validateChatAutomationsGroups,
 } from "../src/lib/chatAutomations";
+import {
+   DEFAULT_TEMPLATES,
+   automationCommandName,
+   automationTemplatePrefix,
+   getDefaultTemplate,
+} from "../src/lib/automations/templates";
 
 describe("automation registry", () => {
    it("defines exactly the seven module automations", () => {
@@ -242,6 +248,116 @@ describe("validateChatAutomationsGroups", () => {
             g: { automations: { "order.create": { enabled: true, postSummary: 1 } } },
          }).ok,
       ).toBe(false);
+   });
+});
+
+describe("default code templates", () => {
+   it("exist for all seven automations with the correct command prefix", () => {
+      expect(Object.keys(DEFAULT_TEMPLATES).sort()).toEqual(
+         [...AUTOMATION_IDS].sort(),
+      );
+      for (const def of AUTOMATION_REGISTRY) {
+         const tpl = getDefaultTemplate(def.id)!;
+         expect(tpl.startsWith(automationTemplatePrefix(def.id))).toBe(true);
+         expect(tpl.trimEnd().endsWith("}")).toBe(true);
+         expect(automationCommandName(def.id)).toBe(def.id.split(".")[0]);
+      }
+   });
+
+   it("order uses the flat customer shape, never a nested customer object", () => {
+      const tpl = getDefaultTemplate("order.create")!;
+      expect(tpl).toContain('customer: "CUSTOMER_ID"');
+      expect(tpl).toContain('name: "Rahim"');
+      expect(tpl).toContain('phone: "017XXXXXXXX"');
+      expect(tpl).toContain('address: "Dhaka"');
+      expect(tpl).toContain('"PRODUCT_ID_1"');
+      expect(tpl).toContain('status: "PENDING"');
+      expect(tpl).not.toMatch(/customer\s*:\s*\{/);
+   });
+
+   it("generated templates use registry-supported input fields only", () => {
+      for (const def of AUTOMATION_REGISTRY) {
+         if (def.id === "order.create") continue; // brief-specified flat shape
+         const tpl = getDefaultTemplate(def.id)!;
+         const inputKeys = new Set(
+            def.fields.filter((f) => f.kind === "input").map((f) => f.key),
+         );
+         const lineKeys = [...tpl.matchAll(/^\s{2}([A-Za-z][A-Za-z0-9.]*):/gm)].map(
+            (m) => m[1],
+         );
+         expect(lineKeys.length).toBeGreaterThan(0);
+         for (const key of lineKeys) {
+            expect(inputKeys.has(key)).toBe(true);
+         }
+      }
+   });
+
+   it("exclude server-generated and auto-generated fields", () => {
+      for (const def of AUTOMATION_REGISTRY) {
+         const tpl = getDefaultTemplate(def.id)!;
+         expect(tpl).not.toContain("customId");
+      }
+      const product = getDefaultTemplate("product.create")!;
+      expect(product).not.toContain("productSku");
+      expect(product).not.toContain("barcode");
+      expect(product).not.toContain("productCode");
+   });
+
+   it("each automation has a distinct default (reset affects only its own)", () => {
+      const values = Object.values(DEFAULT_TEMPLATES);
+      expect(new Set(values).size).toBe(7);
+   });
+});
+
+describe("codeTemplate validation", () => {
+   const withTemplate = (id: string, codeTemplate: unknown) => ({
+      g: { automations: { [id]: { enabled: true, codeTemplate } } },
+   });
+
+   it("accepts each automation's own default template", () => {
+      for (const def of AUTOMATION_REGISTRY) {
+         expect(
+            validateChatAutomationsGroups(
+               withTemplate(def.id, getDefaultTemplate(def.id)),
+            ).ok,
+         ).toBe(true);
+      }
+   });
+
+   it("rejects a template with another automation's prefix", () => {
+      expect(
+         validateChatAutomationsGroups(
+            withTemplate("expense.create", getDefaultTemplate("order.create")),
+         ).ok,
+      ).toBe(false);
+   });
+
+   it("rejects malformed templates", () => {
+      expect(validateChatAutomationsGroups(withTemplate("order.create", "order{ }")).ok).toBe(false);
+      expect(validateChatAutomationsGroups(withTemplate("order.create", "@order{")).ok).toBe(false);
+      expect(validateChatAutomationsGroups(withTemplate("order.create", "@order{} extra")).ok).toBe(false);
+      expect(validateChatAutomationsGroups(withTemplate("order.create", 42)).ok).toBe(false);
+   });
+
+   it("enforces the 10,000 character limit", () => {
+      const base = getDefaultTemplate("expense.create")!;
+      const padded = base.replace("}", `${"// note\n".repeat(1400)}}`);
+      expect(padded.length).toBeGreaterThan(10000);
+      expect(validateChatAutomationsGroups(withTemplate("expense.create", padded)).ok).toBe(false);
+   });
+
+   it("keeps legacy configuration (no codeTemplate) readable", () => {
+      const verdict = validateChatAutomationsGroups(validGroups);
+      expect(verdict.ok).toBe(true);
+      const parsed = parseChatAutomations({
+         version: 3,
+         groups: validGroups,
+         history: [],
+      });
+      expect(parsed.version).toBe(3);
+      expect(
+         parsed.groups.group1.automations["expense.create"].defaults,
+      ).toEqual({ type: "Office Supplies" });
    });
 });
 
