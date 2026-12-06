@@ -361,6 +361,38 @@ describe("codeTemplate validation", () => {
    });
 });
 
+describe("fields + codeTemplate round-trip", () => {
+   it("preserves required overrides and codeTemplate through parse and snapshot", () => {
+      const groups = {
+         g1: {
+            automations: {
+               "expense.create": {
+                  enabled: true,
+                  codeTemplate: getDefaultTemplate("expense.create"),
+                  fields: { note: { required: true, hidden: true }, amount: { required: false } },
+               },
+            },
+         },
+      };
+      const verdict = validateChatAutomationsGroups(groups);
+      expect(verdict.ok).toBe(true);
+      const parsed = parseChatAutomations({ version: 1, groups, history: [] });
+      const entry = parsed.groups.g1.automations["expense.create"];
+      expect(entry.fields?.note).toEqual({ required: true, hidden: true });
+      expect(entry.fields?.amount).toEqual({ required: false });
+      expect(entry.codeTemplate).toContain("@expense{");
+      const built = buildNextChatAutomations(parsed, parsed.groups, "actor-1", "2026-12-06T00:00:00.000Z");
+      expect(built.ok).toBe(true);
+      if (!built.ok) throw new Error("build failed");
+      const snapshot = built.config.history[built.config.history.length - 1].snapshot;
+      expect(snapshot.g1.automations["expense.create"].fields?.note).toEqual({
+         required: true,
+         hidden: true,
+      });
+      expect(snapshot.g1.automations["expense.create"].codeTemplate).toContain("@expense{");
+   });
+});
+
 describe("parseChatAutomations / buildNextChatAutomations", () => {
    it("parses garbage stored data to the empty configuration", () => {
       expect(parseChatAutomations(null)).toEqual(EMPTY_CHAT_AUTOMATIONS);

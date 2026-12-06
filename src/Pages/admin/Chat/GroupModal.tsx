@@ -16,7 +16,6 @@ import UploadPhoto from "./Layout/imageUploader";
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { User } from "./handler/chatData";
-import Switch from "./Switch";
 import { useSnackbar } from "@src/lib/snackbarContext";
 
 interface ModalProps {
@@ -97,7 +96,6 @@ const Modal = ({ users, open, onClose, onGroupCreated }: ModalProps) => {
          >
             <UploadPhoto />
             <Stack width={{ xs: "100%", sm: "70%" }} justifyContent={"center"}>
-               <Switch />
                <TextField
                   placeholder="Group name"
                   label="Group name"

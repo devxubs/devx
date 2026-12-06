@@ -49,7 +49,7 @@ export function automationTemplatePrefix(automationId: string): string {
  * inputs, but a template must not present them as fields
  * the user has to fill in.
  */
-const AUTO_GENERATED_WHEN_OMITTED = new Set(["productSku", "barcode", "productCode"]);
+export const AUTO_GENERATED_WHEN_OMITTED = new Set(["productSku", "barcode", "productCode"]);
 
 function placeholderFor(def: AutomationDefinition, field: AutomationFieldDef): string {
    if (field.key === "name") {
