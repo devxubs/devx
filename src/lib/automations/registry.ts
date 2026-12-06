@@ -302,6 +302,29 @@ export const AUTOMATION_REGISTRY: readonly AutomationDefinition[] = [
    ORDER,
 ];
 
+/**
+ * A field is MANDATORY when the automation cannot function
+ * without it: either the route itself requires it (the
+ * route 400s without it), or it is marked
+ * automationRequired where the route has a documented gap
+ * (today: purchase items, which the route accepts as an
+ * empty array). Mandatory fields are always Required —
+ * group configuration can never make them Optional, and
+ * the server rejects any attempt to store otherwise.
+ * Server-generated fields are never mandatory.
+ */
+export function isMandatoryField(
+   def: AutomationDefinition,
+   fieldKey: string,
+): boolean {
+   const field = def.fields.find((f) => f.key === fieldKey);
+   return (
+      field !== undefined &&
+      field.kind === "input" &&
+      (field.required || field.automationRequired === true)
+   );
+}
+
 export const AUTOMATION_IDS: ReadonlySet<string> = new Set(
    AUTOMATION_REGISTRY.map((d) => d.id),
 );

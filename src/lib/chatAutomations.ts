@@ -1,6 +1,7 @@
 import {
    AUTOMATION_IDS,
    getAutomationDefinition,
+   isMandatoryField,
    type AutomationDefinition,
 } from "./automations/registry";
 import { automationCommandName } from "./automations/templates";
@@ -140,7 +141,10 @@ function validateDefaultValue(
  * limit breach is a named rejection — never a partial
  * acceptance. Returns a normalized deep copy on success.
  */
-export function validateChatAutomationsGroups(input: unknown): ValidationResult {
+export function validateChatAutomationsGroups(
+   input: unknown,
+   opts?: { coerceMandatory?: boolean },
+): ValidationResult {
    if (!isPlainObject(input)) {
       return { ok: false, message: "Configuration groups must be an object." };
    }
@@ -236,7 +240,24 @@ export function validateChatAutomationsGroups(input: unknown): ValidationResult 
                   if (typeof fieldCfg.required !== "boolean") {
                      return { ok: false, message: `Field "${fieldKey}" required must be true or false.` };
                   }
-                  normalized.required = fieldCfg.required;
+                  // Mandatory fields (route-required, or
+                  // automationRequired where the route has a
+                  // documented gap) can never be Optional.
+                  // Client writes that try are rejected;
+                  // stored legacy data is coerced on read
+                  // (coerceMandatory) so existing group
+                  // configurations stay compatible.
+                  if (fieldCfg.required === false && isMandatoryField(def, fieldKey)) {
+                     if (!opts?.coerceMandatory) {
+                        return {
+                           ok: false,
+                           message: `Field "${fieldKey}" of automation "${automationId}" is always required and cannot be made optional.`,
+                        };
+                     }
+                     normalized.required = true;
+                  } else {
+                     normalized.required = fieldCfg.required;
+                  }
                }
                if (fieldCfg.hidden !== undefined) {
                   if (typeof fieldCfg.hidden !== "boolean") {
@@ -307,7 +328,7 @@ export function parseChatAutomations(raw: unknown): ChatAutomationsConfig {
       typeof raw.version === "number" && Number.isInteger(raw.version) && raw.version >= 0
          ? raw.version
          : 0;
-   const groupsVerdict = validateChatAutomationsGroups(raw.groups ?? {});
+   const groupsVerdict = validateChatAutomationsGroups(raw.groups ?? {}, { coerceMandatory: true });
    const groups = groupsVerdict.ok ? groupsVerdict.groups : {};
    const history: ChatAutomationsHistoryEntry[] = [];
    if (Array.isArray(raw.history)) {
@@ -315,7 +336,7 @@ export function parseChatAutomations(raw: unknown): ChatAutomationsConfig {
          if (!isPlainObject(item)) continue;
          if (typeof item.version !== "number" || !Number.isInteger(item.version)) continue;
          if (typeof item.actorId !== "string" || typeof item.timestamp !== "string") continue;
-         const snapshotVerdict = validateChatAutomationsGroups(item.snapshot ?? {});
+         const snapshotVerdict = validateChatAutomationsGroups(item.snapshot ?? {}, { coerceMandatory: true });
          if (!snapshotVerdict.ok) continue;
          history.push({
             version: item.version,

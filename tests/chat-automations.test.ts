@@ -3,6 +3,7 @@ import {
    AUTOMATION_IDS,
    AUTOMATION_REGISTRY,
    getAutomationDefinition,
+   isMandatoryField,
 } from "../src/lib/automations/registry";
 import {
    EMPTY_CHAT_AUTOMATIONS,
@@ -369,7 +370,7 @@ describe("fields + codeTemplate round-trip", () => {
                "expense.create": {
                   enabled: true,
                   codeTemplate: getDefaultTemplate("expense.create"),
-                  fields: { note: { required: true, hidden: true }, amount: { required: false } },
+                  fields: { note: { required: true, hidden: true } },
                },
             },
          },
@@ -379,7 +380,6 @@ describe("fields + codeTemplate round-trip", () => {
       const parsed = parseChatAutomations({ version: 1, groups, history: [] });
       const entry = parsed.groups.g1.automations["expense.create"];
       expect(entry.fields?.note).toEqual({ required: true, hidden: true });
-      expect(entry.fields?.amount).toEqual({ required: false });
       expect(entry.codeTemplate).toContain("@expense{");
       const built = buildNextChatAutomations(parsed, parsed.groups, "actor-1", "2026-12-06T00:00:00.000Z");
       expect(built.ok).toBe(true);
@@ -434,5 +434,108 @@ describe("parseChatAutomations / buildNextChatAutomations", () => {
       if (!built.ok) return;
       const parsed = parseChatAutomations(JSON.parse(JSON.stringify(built.config)));
       expect(parsed).toEqual(built.config);
+   });
+});
+
+describe("mandatory fields", () => {
+   // The exact mandatory set, from the routes' own
+   // validation (see registry notes): route-required fields,
+   // plus purchase items (automationRequired — the route
+   // accepts an empty array, a documented gap).
+   const mandatoryCases: Array<[string, string]> = [
+      ["customer.create", "name"],
+      ["supplier.create", "name"],
+      ["expense.create", "type"],
+      ["expense.create", "amount"],
+      ["asset.create", "name"],
+      ["product.create", "productName"],
+      ["product.create", "regularPrice"],
+      ["purchase.create", "items"],
+      ["order.create", "products"],
+   ];
+
+   it("classifies exactly the mandatory fields across all seven automations", () => {
+      for (const def of AUTOMATION_REGISTRY) {
+         for (const f of def.fields) {
+            const expected = mandatoryCases.some(([id, key]) => id === def.id && key === f.key);
+            expect(isMandatoryField(def, f.key), `${def.id}.${f.key}`).toBe(expected);
+         }
+      }
+   });
+
+   it.each(mandatoryCases)("rejects making %s.%s optional in a client write", (id, key) => {
+      const groups = {
+         g1: { automations: { [id]: { enabled: true, fields: { [key]: { required: false } } } } },
+      };
+      const verdict = validateChatAutomationsGroups(groups);
+      expect(verdict.ok).toBe(false);
+      if (!verdict.ok) expect(verdict.message).toContain("always required");
+   });
+
+   it("accepts mandatory fields stored as required and configurable fields either way", () => {
+      const groups = {
+         g1: {
+            automations: {
+               "product.create": {
+                  enabled: true,
+                  fields: { productName: { required: true }, brand: { required: false } },
+               },
+               "customer.create": {
+                  enabled: true,
+                  fields: { phone: { required: true }, email: { required: false } },
+               },
+            },
+         },
+      };
+      expect(validateChatAutomationsGroups(groups).ok).toBe(true);
+   });
+
+   it("coerces legacy stored mandatory-off overrides on read instead of dropping the config", () => {
+      const stored = {
+         version: 3,
+         groups: {
+            g1: {
+               automations: {
+                  "expense.create": {
+                     enabled: true,
+                     codeTemplate: getDefaultTemplate("expense.create"),
+                     fields: { note: { required: true, hidden: true }, amount: { required: false } },
+                  },
+               },
+            },
+         },
+         history: [],
+      };
+      const parsed = parseChatAutomations(stored);
+      const entry = parsed.groups.g1.automations["expense.create"];
+      expect(entry.enabled).toBe(true);
+      expect(entry.fields?.amount).toEqual({ required: true });
+      expect(entry.fields?.note).toEqual({ required: true, hidden: true });
+      expect(entry.codeTemplate).toContain("@expense{");
+   });
+
+   it("keeps legacy mandatory-off overrides inside history snapshots readable (coerced)", () => {
+      const stored = {
+         version: 2,
+         groups: {},
+         history: [
+            {
+               version: 1,
+               actorId: "a",
+               timestamp: "2026-12-06T00:00:00.000Z",
+               snapshot: {
+                  g1: {
+                     automations: {
+                        "order.create": { enabled: true, fields: { products: { required: false } } },
+                     },
+                  },
+               },
+            },
+         ],
+      };
+      const parsed = parseChatAutomations(stored);
+      expect(parsed.history).toHaveLength(1);
+      expect(parsed.history[0].snapshot.g1.automations["order.create"].fields?.products)
+         .toEqual({ required: true });
    });
 });
