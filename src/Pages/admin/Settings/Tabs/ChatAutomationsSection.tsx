@@ -17,7 +17,6 @@ import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import CustomSwitch from "@src/components/CustomSwitch";
 import Icon from "@src/components/Icon";
-import SettingsField from "./SettingsField";
 import { AUTOMATION_REGISTRY } from "@src/lib/automations/registry";
 import {
    AUTO_GENERATED_WHEN_OMITTED,
@@ -37,18 +36,29 @@ import type {
  * of automations (name + enable switch, all visible at
  * once) on the left, and the selected automation's Fields
  * (Required/Optional) and Code Template editor on the
- * right. The layout is sized to fit normal laptop
- * viewports without scrolling. Configuration only —
- * nothing here executes an automation.
+ * right.
  *
- * Reads/writes go through the dedicated, version-checked
- * API (/api/settings/chat-automations); the modal's Save
- * never touches the generic settings form save. Legacy
- * stored configuration (defaults/postSummary/
- * summaryTemplate) is carried through untouched — this UI
- * neither edits nor discards it. Rendered only for users
- * with the settings permission (ChatTab gates it); the API
- * enforces the same server-side.
+ * Layout contract: the modal is a bounded flex column —
+ * header row (description + group selector side by side),
+ * a flex-bounded panes region, a compact history strip,
+ * and the footer. The panes region can never push into
+ * the footer, so the editor is never covered: the editor
+ * is a fixed-height box (2 rows on short viewports, 4 on
+ * taller ones, chosen by viewport height) and longer
+ * template text scrolls INSIDE it. No modal-level
+ * scrolling on laptop sizes; on phones the panes stack
+ * and scroll as one region above the always-visible
+ * footer.
+ *
+ * Configuration only — nothing here executes an
+ * automation. Reads/writes go through the dedicated,
+ * version-checked API (/api/settings/chat-automations);
+ * the modal's Save never touches the generic settings
+ * form save. Legacy stored configuration (defaults/
+ * postSummary/summaryTemplate) is carried through
+ * untouched. Rendered only for users with the settings
+ * permission (ChatTab gates it); the API enforces the
+ * same server-side.
  */
 
 interface AvailableGroup {
@@ -92,8 +102,8 @@ export default function ChatAutomationsSection() {
    const [restoring, setRestoring] = useState(false);
    const [notice, setNotice] = useState<{ kind: "success" | "warning" | "error"; text: string } | null>(null);
    const [copiedId, setCopiedId] = useState<string | null>(null);
-   // Shorter viewports get a denser editor so the modal
-   // still fits without scrolling.
+   // Short viewports get a shorter editor floor; the flex
+   // layout grows it again when space allows.
    const shortViewport = useMediaQuery("(max-height: 720px)");
 
    const adopt = useCallback((payload: { version: number; groups: ChatAutomationsGroups; history: HistoryMeta[] }) => {
@@ -319,10 +329,6 @@ export default function ChatAutomationsSection() {
             size="lg"
             sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}
          >
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-               Configure the command templates available in this chat group.
-            </Typography>
-
             {loading ? (
                <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 2 }}>
                   <CircularProgress size={18} />
@@ -343,33 +349,57 @@ export default function ChatAutomationsSection() {
                   automations are configured per group.
                </Typography>
             ) : (
-               <>
-                  <Box sx={{ maxWidth: 420 }}>
-                     <SettingsField
-                        label="Chat Group"
-                        helper="Configuration applies to this group only. Group membership or group admin status never grants configuration access — only the settings permission does."
+               <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+                  {/* Header row — description left, group
+                      selector right, one compact band. */}
+                  <Stack
+                     direction={{ xs: "column", sm: "row" }}
+                     spacing={{ xs: 1, sm: 2 }}
+                     justifyContent="space-between"
+                     alignItems={{ xs: "stretch", sm: "flex-start" }}
+                  >
+                     <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{ pt: { sm: 0.75 }, maxWidth: { sm: 360 } }}
                      >
-                        <CustomAutocomplete
-                           arrow
-                           size="small"
-                           options={groupOptions}
-                           getOptionLabel={(o: any) => o?.name || ""}
-                           isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
-                           value={groupOptions.find((o) => o.value === selectedGroupId) || null}
-                           onChange={(next: any) => {
-                              if (next) setSelectedGroupId(next.value);
-                           }}
-                        />
-                     </SettingsField>
-                  </Box>
+                        Configure the command templates available in this chat group.
+                     </Typography>
+                     <Box sx={{ width: { xs: "100%", sm: 340 }, flexShrink: 0 }}>
+                        <Stack direction="row" spacing={1.5} alignItems="center">
+                           <Typography variant="body2" fontWeight={600} fontSize={13} sx={{ whiteSpace: "nowrap" }}>
+                              Chat Group
+                           </Typography>
+                           <Box sx={{ flex: 1, minWidth: 0 }}>
+                              <CustomAutocomplete
+                                 arrow
+                                 size="small"
+                                 options={groupOptions}
+                                 getOptionLabel={(o: any) => o?.name || ""}
+                                 isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+                                 value={groupOptions.find((o) => o.value === selectedGroupId) || null}
+                                 onChange={(next: any) => {
+                                    if (next) setSelectedGroupId(next.value);
+                                 }}
+                              />
+                           </Box>
+                        </Stack>
+                     </Box>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                     Configuration is per group. Access requires the settings permission — group membership or group admin status never grants it.
+                  </Typography>
 
+                  {/* Panes — flex-bounded so they can never
+                      reach the footer. */}
                   <Stack
                      direction={{ xs: "column", sm: "row" }}
                      spacing={2}
                      sx={{
-                        mt: 2,
+                        mt: 1,
+                        flex: 1,
                         minHeight: 0,
-                        overflowY: { xs: "auto", sm: "visible" },
+                        overflowY: { xs: "auto", sm: "hidden" },
                      }}
                   >
                      {/* Left pane — all seven automations, every
@@ -398,7 +428,7 @@ export default function ChatAutomationsSection() {
                                     alignItems: "center",
                                     textAlign: "left",
                                     px: 1,
-                                    py: 0.625,
+                                    py: 0.5,
                                     borderRadius: 1,
                                     bgcolor: isSelected ? "action.selected" : "transparent",
                                     "&:hover": {
@@ -430,27 +460,41 @@ export default function ChatAutomationsSection() {
                         })}
                      </Box>
 
-                     {/* Right pane — the selected automation. */}
-                     <Box sx={{ flex: 1, minWidth: 0 }}>
+                     {/* Right pane — the selected automation.
+                         A bounded flex column: the editor
+                         absorbs whatever height is left. */}
+                     <Box
+                        sx={{
+                           flex: 1,
+                           minWidth: 0,
+                           minHeight: 0,
+                           display: "flex",
+                           flexDirection: "column",
+                           overflow: "hidden",
+                        }}
+                     >
                         <Typography variant="subtitle2" fontWeight={600}>
                            {selectedDef.name}
                         </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
                            {selectedDef.description}
                         </Typography>
 
-                        <Typography variant="subtitle2" fontWeight={600}>
-                           Fields
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-                           Required or optional per field. Overrides apply when automations run in a later phase — fields the route itself requires stay required at the route.
-                        </Typography>
+                        <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Fields
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary">
+                              Required or optional per field. Overrides apply when automations run in a later phase — fields the route itself requires stay required at the route.
+                           </Typography>
+                        </Stack>
                         <Box
                            sx={{
                               display: "grid",
-                              gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr", sm: "1fr 1fr" },
-                              columnGap: 2.5,
-                              mb: 1.5,
+                              gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", md: "1fr 1fr 1fr" },
+                              columnGap: 2,
+                              mt: 0.25,
+                              mb: 0.75,
                            }}
                         >
                            {editableFields.map((f) => {
@@ -462,18 +506,16 @@ export default function ChatAutomationsSection() {
                                     direction="row"
                                     alignItems="center"
                                     justifyContent="space-between"
-                                    sx={{ py: 0.125 }}
+                                    sx={{ py: 0 }}
                                  >
-                                    <Box sx={{ minWidth: 0, pr: 1 }}>
-                                       <Typography variant="body2" noWrap fontSize={13}>
-                                          {f.label}
-                                       </Typography>
+                                    <Typography variant="body2" noWrap fontSize={13} sx={{ pr: 1, minWidth: 0 }}>
+                                       {f.label}
                                        {f.required && (
-                                          <Typography variant="caption" color="text.secondary" display="block" fontSize={10.5}>
-                                             Required by the route
+                                          <Typography component="span" variant="caption" color="text.secondary" fontSize={10.5}>
+                                             {" "}· route-required
                                           </Typography>
                                        )}
-                                    </Box>
+                                    </Typography>
                                     <Stack direction="row" alignItems="center" spacing={0.75}>
                                        <Typography
                                           variant="caption"
@@ -494,36 +536,17 @@ export default function ChatAutomationsSection() {
                            })}
                         </Box>
 
-                        <SettingsField
-                           label="Code Template"
-                           helper="Plain-text command template. It is stored as configuration and never executed as code."
-                           width="wide"
-                        >
-                           <TextField
-                              size="small"
-                              fullWidth
-                              multiline
-                              minRows={shortViewport ? 3 : 4}
-                              maxRows={shortViewport ? 5 : 7}
-                              value={selectedTemplate}
-                              onChange={(e) =>
-                                 patchEntry(selectedDef.id, { codeTemplate: e.target.value })
-                              }
-                              inputProps={{
-                                 maxLength: 10000,
-                                 style: {
-                                    fontFamily:
-                                       "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-                                    fontSize: 12.5,
-                                    lineHeight: 1.5,
-                                 },
-                              }}
-                           />
-                        </SettingsField>
-                        <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.75 }}>
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                           <Typography variant="subtitle2" fontWeight={600}>
+                              Code Template
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 120 }}>
+                              Plain-text command template — stored as configuration, never executed as code.
+                           </Typography>
                            <Button
                               size="small"
                               variant="text"
+                              sx={{ minWidth: 0, px: 0.5, py: 0.25 }}
                               onClick={() => resetTemplate(selectedDef.id)}
                            >
                               Default Template
@@ -541,11 +564,33 @@ export default function ChatAutomationsSection() {
                               {selectedTemplate.length}/10000
                            </Typography>
                         </Stack>
+                        <Box sx={{ flex: 1, minHeight: 54, mt: 0.5 }}>
+                           <TextField
+                              size="small"
+                              fullWidth
+                              multiline
+                              minRows={shortViewport ? 2 : 4}
+                              maxRows={shortViewport ? 2 : 4}
+                              value={selectedTemplate}
+                              onChange={(e) =>
+                                 patchEntry(selectedDef.id, { codeTemplate: e.target.value })
+                              }
+                              inputProps={{
+                                 maxLength: 10000,
+                                 style: {
+                                    fontFamily:
+                                       "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+                                    fontSize: 12.5,
+                                    lineHeight: 1.5,
+                                 },
+                              }}
+                           />
+                        </Box>
                      </Box>
                   </Stack>
 
                   {history.length > 0 && (
-                     <Box sx={{ mt: 1.5 }}>
+                     <Box sx={{ mt: 1 }}>
                         <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
                            <Typography variant="caption" fontWeight={600} color="text.secondary">
                               HISTORY
@@ -572,7 +617,7 @@ export default function ChatAutomationsSection() {
                         </Stack>
                      </Box>
                   )}
-               </>
+               </Box>
             )}
 
             <Divider sx={{ mt: 1.5, mb: 1.5 }} />
