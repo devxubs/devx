@@ -1,0 +1,338 @@
+/**
+ * Secure outbound transport for courier provider calls
+ * (Phase 2) — SERVER-SIDE ONLY.
+ *
+ * Every live courier API call goes through this module. It
+ * enforces, in order, before any byte is sent:
+ *
+ *  1. TRUSTED HOST: the request URL must pass the exact-host
+ *     allowlist in baseUrl.ts for the provider. Calls to a URL
+ *     whose base is untrusted are blocked, always.
+ *  2. DNS VALIDATION: the hostname is resolved and EVERY
+ *     returned address is checked. Loopback, private, link-local,
+ *     CGNAT, multicast, documentation and other reserved ranges
+ *     — including the cloud metadata address 169.254.169.254 —
+ *     are rejected. One bad address fails the whole call
+ *     (fail-closed).
+ *  3. CONNECTION PINNING: the HTTPS request is opened with a
+ *     custom DNS lookup that can only return the addresses
+ *     validated in step 2, so the destination cannot be swapped
+ *     by a DNS change between validation and connection
+ *     (rebinding). TLS still verifies the certificate against
+ *     the real hostname (SNI + peer verification are untouched).
+ *  4. NO REDIRECTS: responses are returned as-is; a 3xx is data
+ *     for the caller to reject, never a Location to follow.
+ *
+ * The default provider clients (pathao.ts / steadfast.ts) use
+ * this transport unless a caller injects a different fetch —
+ * which only tests do.
+ */
+import dns from "dns";
+import https from "https";
+import { isIP } from "net";
+import type { CourierProviderId } from "./config";
+import { validateCourierRequestUrl } from "./baseUrl";
+import { CourierApiError } from "./errors";
+
+export interface ResolvedAddress {
+   address: string;
+   family: number;
+}
+
+export type LookupAllFn = (hostname: string) => Promise<ResolvedAddress[]>;
+
+/** Default resolver: all A/AAAA records, in resolver order. */
+export const defaultLookupAll: LookupAllFn = async (hostname) => {
+   const records = await dns.promises.lookup(hostname, {
+      all: true,
+      verbatim: true,
+   });
+   return records.map((r) => ({ address: r.address, family: r.family }));
+};
+
+function ipv4Octets(ip: string): number[] | null {
+   const parts = ip.split(".");
+   if (parts.length !== 4) return null;
+   const octets = parts.map((p) => Number(p));
+   if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+   return octets;
+}
+
+export function isBlockedIpv4(ip: string): boolean {
+   const o = ipv4Octets(ip);
+   if (!o) return true; // unparseable → fail closed
+   const [a, b, c] = o;
+   if (a === 0) return true; // 0.0.0.0/8 "this host"
+   if (a === 10) return true; // private
+   if (a === 127) return true; // loopback
+   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64/10
+   if (a === 169 && b === 254) return true; // link-local incl. metadata 169.254.169.254
+   if (a === 172 && b >= 16 && b <= 31) return true; // private
+   if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 (incl. NAT64 well-known)
+   if (a === 192 && b === 0 && c === 2) return true; // TEST-NET-1
+   if (a === 192 && b === 31 && c === 196) return true; // AS112
+   if (a === 192 && b === 52 && c === 193) return true; // AMT
+   if (a === 192 && b === 88 && c === 99) return true; // 6to4 relay (deprecated)
+   if (a === 192 && b === 168) return true; // private
+   if (a === 192 && b === 175 && c === 48) return true; // direct delegation AS112
+   if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking 198.18/15
+   if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
+   if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
+   if (a >= 224) return true; // multicast 224/4 + reserved 240/4 + broadcast
+   return false;
+}
+
+export function isBlockedIpv6(ip: string): boolean {
+   const lower = ip.toLowerCase();
+   // IPv4-mapped / compatible forms: judge the embedded IPv4.
+   const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+   if (mapped) return isBlockedIpv4(mapped[1]);
+   if (lower === "::1" || lower === "::") return true; // loopback / unspecified
+   const firstHextet = lower.split(":")[0];
+   const first = parseInt(firstHextet || "0", 16);
+   if (Number.isNaN(first)) return true;
+   if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10
+   if ((first & 0xfe00) === 0xfc00) return true; // unique-local fc00::/7
+   if (first >= 0xff00) return true; // multicast ff00::/8
+   if (lower.startsWith("2001:db8:") || lower === "2001:db8::") return true; // documentation
+   if (lower.startsWith("::ffff:0:") || lower.startsWith("64:ff9b:")) return true; // translation prefixes — not expected for provider hosts
+   return false;
+}
+
+/** True when an address must never receive a provider call. */
+export function isBlockedIp(ip: string): boolean {
+   const version = isIP(ip);
+   if (version === 4) return isBlockedIpv4(ip);
+   if (version === 6) return isBlockedIpv6(ip);
+   return true; // not an IP at all → fail closed
+}
+
+/**
+ * Resolve a hostname and validate EVERY address. Throws
+ * CourierApiError (kind "network") when resolution fails, yields
+ * nothing, or yields any blocked address.
+ */
+export async function resolveValidatedAddresses(
+   provider: CourierProviderId,
+   hostname: string,
+   lookupAll: LookupAllFn = defaultLookupAll,
+): Promise<ResolvedAddress[]> {
+   let addresses: ResolvedAddress[];
+   try {
+      addresses = await lookupAll(hostname);
+   } catch {
+      throw new CourierApiError(
+         provider,
+         null,
+         `${provider} host "${hostname}" could not be resolved.`,
+         "network",
+      );
+   }
+   if (!addresses || addresses.length === 0) {
+      throw new CourierApiError(
+         provider,
+         null,
+         `${provider} host "${hostname}" resolved to no addresses.`,
+         "network",
+      );
+   }
+   for (const entry of addresses) {
+      if (isBlockedIp(entry.address)) {
+         throw new CourierApiError(
+            provider,
+            null,
+            `${provider} host "${hostname}" resolves to a non-public address — outbound call blocked.`,
+            "network",
+         );
+      }
+   }
+   return addresses;
+}
+
+export interface SecureRequestInit {
+   method?: string;
+   headers?: Record<string, string>;
+   body?: string;
+   timeoutMs?: number;
+   signal?: AbortSignal;
+}
+
+export interface SecureResponse {
+   status: number;
+   ok: boolean;
+   text: () => Promise<string>;
+}
+
+export interface SecureTransportDeps {
+   lookupAll?: LookupAllFn;
+   requestImpl?: typeof https.request;
+}
+
+/**
+ * Perform one HTTPS request to a provider URL under the controls
+ * above. Returns a minimal fetch-shaped response ({ status, ok,
+ * text() }) — redirects are NOT followed.
+ */
+export async function secureCourierRequest(
+   provider: CourierProviderId,
+   url: string,
+   init: SecureRequestInit = {},
+   deps: SecureTransportDeps = {},
+): Promise<SecureResponse> {
+   const check = validateCourierRequestUrl(provider, url);
+   if (!check.ok) {
+      throw new CourierApiError(
+         provider,
+         null,
+         `Outbound ${provider} call blocked: ${check.reason}`,
+         "network",
+      );
+   }
+   const parsed = new URL(url);
+   const hostname = parsed.hostname.toLowerCase();
+   const addresses = await resolveValidatedAddresses(
+      provider,
+      hostname,
+      deps.lookupAll ?? defaultLookupAll,
+   );
+   const requestImpl = deps.requestImpl ?? https.request;
+   const timeoutMs = init.timeoutMs ?? 15_000;
+
+   return new Promise<SecureResponse>((resolve, reject) => {
+      let settled = false;
+      const fail = (error: Error) => {
+         if (!settled) {
+            settled = true;
+            reject(error);
+         }
+      };
+      const req = requestImpl(
+         {
+            protocol: "https:",
+            hostname,
+            servername: hostname, // SNI + certificate name = the real host
+            port: 443,
+            path: `${parsed.pathname}${parsed.search}`,
+            method: init.method ?? "GET",
+            headers: init.headers ?? {},
+            // Pinning: the connection may only use the addresses
+            // validated above. Node calls this instead of doing
+            // its own resolution, so DNS cannot change between
+            // validation and connection.
+            lookup: ((_host: string, options: any, callback: any) => {
+               const wantedFamily =
+                  typeof options === "object" && options ? options.family : 0;
+               const chosen =
+                  addresses.find((a) => !wantedFamily || a.family === wantedFamily) ??
+                  addresses[0];
+               if (options && options.all) {
+                  callback(null, [chosen]);
+               } else {
+                  callback(null, chosen.address, chosen.family);
+               }
+            }) as any,
+         },
+         (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () => {
+               if (settled) return;
+               settled = true;
+               const bodyText = Buffer.concat(chunks).toString("utf8");
+               const status = res.statusCode ?? 0;
+               resolve({
+                  status,
+                  ok: status >= 200 && status < 300,
+                  text: async () => bodyText,
+               });
+            });
+            res.on("error", () =>
+               fail(
+                  new CourierApiError(
+                     provider,
+                     null,
+                     `${provider} response stream failed.`,
+                     "network",
+                  ),
+               ),
+            );
+         },
+      );
+      req.setTimeout(timeoutMs, () => {
+         req.destroy(
+            new CourierApiError(
+               provider,
+               null,
+               `${provider} request timed out after ${timeoutMs} ms.`,
+               "timeout",
+            ),
+         );
+      });
+      req.on("error", (error: Error) => {
+         if (error instanceof CourierApiError) fail(error);
+         else
+            fail(
+               new CourierApiError(
+                  provider,
+                  null,
+                  `${provider} request failed before a response was received (network error).`,
+                  "network",
+               ),
+            );
+      });
+      if (init.signal) {
+         const abortError = () => {
+            const error = new Error("The operation was aborted.");
+            error.name = "AbortError";
+            return error;
+         };
+         if (init.signal.aborted) {
+            req.destroy(abortError());
+         } else {
+            init.signal.addEventListener("abort", () => req.destroy(abortError()), {
+               once: true,
+            });
+         }
+      }
+      if (init.body) req.write(init.body);
+      req.end();
+   });
+}
+
+/**
+ * A fetch-shaped adapter over secureCourierRequest, for the
+ * provider clients' injectable transport (http.ts). Header
+ * values are flattened to strings; the body must be a string
+ * (both provider clients send JSON strings only).
+ */
+export function createSecureCourierFetch(
+   provider: CourierProviderId,
+   deps: SecureTransportDeps = {},
+): (url: string, init?: any) => Promise<SecureResponse> {
+   return async (url: string, init: any = {}) => {
+      const headers: Record<string, string> = {};
+      const rawHeaders = init.headers ?? {};
+      if (typeof rawHeaders.forEach === "function") {
+         rawHeaders.forEach((value: string, key: string) => {
+            headers[key] = value;
+         });
+      } else if (Array.isArray(rawHeaders)) {
+         for (const [key, value] of rawHeaders) headers[String(key)] = String(value);
+      } else {
+         for (const [key, value] of Object.entries(rawHeaders)) {
+            headers[key] = String(value);
+         }
+      }
+      return secureCourierRequest(
+         provider,
+         url,
+         {
+            method: init.method ?? "GET",
+            headers,
+            body: typeof init.body === "string" ? init.body : undefined,
+            signal: init.signal,
+         },
+         deps,
+      );
+   };
+}

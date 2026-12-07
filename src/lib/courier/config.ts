@@ -1,9 +1,13 @@
 /**
  * Courier provider configuration (Phase 4, D4) — SERVER-SIDE ONLY.
  *
- * Credentials come from environment variables and nowhere else:
- * never from the database, never from request bodies, never from
- * code. This module is the only place that reads them.
+ * This module is the ENVIRONMENT layer: it reads credentials from
+ * environment variables only. Phase 2 added a second source —
+ * the encrypted CourierCredential store, resolved by
+ * credentials.ts, which prefers a complete database set and
+ * falls back to this module's env getters wholesale (the two
+ * sources are never mixed). Credentials never come from request
+ * bodies or code.
  *
  * What may leave the server: provider ids, `configured` booleans,
  * and the NAMES of missing env keys (see getProviderStatus — that

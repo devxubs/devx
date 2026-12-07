@@ -322,14 +322,22 @@ describe("typed courier failures + response parsers (D5 hardening)", () => {
       );
    });
 
-   it("registry binds providers and rejects unknown ids", () => {
-      expect(getCourierProvider("steadfast", STEADFAST_ENV).id).toBe(
-         "steadfast",
-      );
-      expect(getCourierProvider("pathao", PATHAO_ENV).id).toBe("pathao");
-      expect(() => getCourierProvider("unknown" as any, {})).toThrow(
-         /Unknown courier provider/,
-      );
+   it("registry binds providers and rejects unknown ids", async () => {
+      // Phase 2: the registry resolves credentials (database
+      // store first, env fallback) — a fake empty store keeps
+      // this hermetic, so both providers bind to the env config.
+      const emptyStore = {
+         courierCredential: { findUnique: async () => null },
+      };
+      expect(
+         (await getCourierProvider("steadfast", STEADFAST_ENV, emptyStore)).id,
+      ).toBe("steadfast");
+      expect(
+         (await getCourierProvider("pathao", PATHAO_ENV, emptyStore)).id,
+      ).toBe("pathao");
+      await expect(
+         getCourierProvider("unknown" as any, {}, emptyStore),
+      ).rejects.toThrow(/Unknown courier provider/);
    });
 });
 

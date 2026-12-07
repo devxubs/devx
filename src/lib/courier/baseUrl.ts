@@ -1,0 +1,144 @@
+/**
+ * Courier API base URL policy (Phase 2) — SERVER-SIDE ONLY.
+ *
+ * A provider base URL is trusted only when it names an official
+ * provider host over HTTPS with an allowed path. This is an
+ * exact-host ALLOWLIST, not a format check: arbitrary "custom"
+ * provider URLs do not exist in this system. If a provider
+ * officially moves domains, the fix is a code change to this
+ * allowlist — never a settings entry.
+ *
+ * The same validation applies to base URLs from EVERY source:
+ * the CourierCredential database payload and the STEADFAST_BASE_URL
+ * / PATHAO_BASE_URL environment overrides. Env is not a bypass.
+ *
+ * Rejected outright: non-HTTPS schemes, unapproved hostnames,
+ * URL username/password, query strings, fragments, explicit
+ * ports other than 443, IP literals, localhost, and any path
+ * outside the provider's allowed prefix.
+ */
+import { isIP } from "net";
+import type { CourierProviderId } from "./config";
+
+interface TrustedBaseSpec {
+   hosts: string[];
+   /** Normalized allowed paths (no trailing slash; "" = host root). */
+   allowedPaths: string[];
+}
+
+const TRUSTED_BASES: Record<CourierProviderId, TrustedBaseSpec> = {
+   steadfast: {
+      hosts: ["portal.packzy.com"],
+      allowedPaths: ["/api/v1"],
+   },
+   pathao: {
+      hosts: ["api-hermes.pathao.com", "courier-api-sandbox.pathao.com"],
+      allowedPaths: [""],
+   },
+};
+
+/** The trusted hosts for a provider (for UI helper text). */
+export function trustedCourierHosts(provider: CourierProviderId): string[] {
+   return [...TRUSTED_BASES[provider].hosts];
+}
+
+export type BaseUrlCheck =
+   | { ok: true; url: string }
+   | { ok: false; reason: string };
+
+function fail(reason: string): BaseUrlCheck {
+   return { ok: false, reason };
+}
+
+/**
+ * Validate a candidate BASE URL for a provider. On success the
+ * normalized URL is returned (no trailing slash).
+ */
+export function validateCourierBaseUrl(
+   provider: CourierProviderId,
+   raw: unknown,
+): BaseUrlCheck {
+   if (typeof raw !== "string" || !raw.trim()) {
+      return fail("Base URL is empty.");
+   }
+   let parsed: URL;
+   try {
+      parsed = new URL(raw.trim());
+   } catch {
+      return fail("Base URL is not a valid URL.");
+   }
+   return checkParsed(provider, parsed, true);
+}
+
+/**
+ * Validate a full REQUEST URL (base + code-supplied path) for a
+ * provider: same origin rules as a base URL; the path must stay
+ * under the provider's allowed prefix. Request paths come from
+ * provider client code, never from user input — this check is
+ * the fail-closed backstop that keeps a bad base URL (or a bad
+ * future call site) from reaching an untrusted host.
+ */
+export function validateCourierRequestUrl(
+   provider: CourierProviderId,
+   raw: string,
+): BaseUrlCheck {
+   let parsed: URL;
+   try {
+      parsed = new URL(raw);
+   } catch {
+      return fail("Request URL is not a valid URL.");
+   }
+   return checkParsed(provider, parsed, false);
+}
+
+function checkParsed(
+   provider: CourierProviderId,
+   parsed: URL,
+   isBase: boolean,
+): BaseUrlCheck {
+   const spec = TRUSTED_BASES[provider];
+   if (parsed.protocol !== "https:") {
+      return fail("Courier API URLs must use HTTPS.");
+   }
+   if (parsed.username || parsed.password) {
+      return fail("Courier API URLs must not contain credentials.");
+   }
+   if (parsed.search || parsed.hash) {
+      return fail("Courier API URLs must not contain a query string or fragment.");
+   }
+   if (parsed.port && parsed.port !== "443") {
+      return fail("Courier API URLs must not specify a non-standard port.");
+   }
+   const hostname = parsed.hostname.toLowerCase();
+   if (!hostname || isIP(hostname) !== 0) {
+      return fail("Courier API URLs must use a provider hostname, not an IP address.");
+   }
+   if (hostname === "localhost" || hostname.endsWith(".localhost")) {
+      return fail("Courier API URLs must not point at localhost.");
+   }
+   if (!spec.hosts.includes(hostname)) {
+      return fail(`"${hostname}" is not an approved ${provider} API host.`);
+   }
+   const path = parsed.pathname.replace(/\/+$/, "");
+   if (isBase) {
+      if (!spec.allowedPaths.includes(path)) {
+         return fail(`Path "${path || "/"}" is not an approved ${provider} API base path.`);
+      }
+   } else {
+      const allowed = spec.allowedPaths.some(
+         (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+      );
+      if (!allowed) {
+         return fail(`Path "${path || "/"}" is outside the approved ${provider} API path.`);
+      }
+   }
+   return { ok: true, url: `https://${hostname}${path}` };
+}
+
+/** Boolean convenience for health reporting. */
+export function isCourierBaseUrlTrusted(
+   provider: CourierProviderId,
+   raw: unknown,
+): boolean {
+   return validateCourierBaseUrl(provider, raw).ok;
+}

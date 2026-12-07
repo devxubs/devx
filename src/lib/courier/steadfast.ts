@@ -33,6 +33,7 @@ import {
    isRecord,
    providerMessage,
 } from "./http";
+import { createSecureCourierFetch } from "./outbound";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -166,7 +167,10 @@ export function parseSteadfastStatusResponse(data: unknown): {
 
 export function createSteadfastProvider(
    config: SteadfastConfig | null,
-   fetchImpl: FetchLike = fetch,
+   // Default transport is the Phase 2 secure outbound module
+   // (trusted-host allowlist + DNS validation + connection
+   // pinning, no redirects). Tests inject their own stub.
+   fetchImpl: FetchLike = createSecureCourierFetch("steadfast") as unknown as FetchLike,
 ): CourierProvider {
    const requireConfig = (): SteadfastConfig => {
       if (!config) {

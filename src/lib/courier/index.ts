@@ -11,11 +11,13 @@
  *     builder, ready for the future booking route.
  */
 import type { CourierProviderId } from "./config";
-import { getPathaoConfig, getSteadfastConfig } from "./config";
+import { COURIER_PROVIDER_IDS } from "./config";
 import type { CourierProvider, CreateConsignmentInput } from "./types";
 import { CourierAlreadyBookedError, CourierError } from "./errors";
 import { createSteadfastProvider } from "./steadfast";
 import { createPathaoProvider } from "./pathao";
+import { resolveProviderConfig } from "./credentials";
+import type { PathaoConfig, SteadfastConfig } from "./config";
 
 export * from "./config";
 export * from "./errors";
@@ -32,21 +34,30 @@ export {
    parsePathaoTokenResponse,
 } from "./pathao";
 
-/** The provider implementation for an id, bound to env config. */
-export function getCourierProvider(
+/**
+ * The provider implementation for an id, bound to the RESOLVED
+ * config (Phase 2): a complete database credential set when one
+ * is stored, otherwise the environment configuration — never a
+ * mix (see credentials.ts). Async because resolution reads the
+ * credential store. Still dormant: no route calls this yet.
+ */
+export async function getCourierProvider(
    id: CourierProviderId,
    env: Record<string, string | undefined> = process.env,
-): CourierProvider {
+   db?: any,
+): Promise<CourierProvider> {
+   if (!COURIER_PROVIDER_IDS.includes(id)) {
+      throw new CourierError(
+         "COURIER_UNKNOWN_PROVIDER",
+         `Unknown courier provider "${String(id)}".`,
+      );
+   }
+   const { config } = await resolveProviderConfig(id, db, env);
    switch (id) {
       case "steadfast":
-         return createSteadfastProvider(getSteadfastConfig(env));
+         return createSteadfastProvider(config as SteadfastConfig | null);
       case "pathao":
-         return createPathaoProvider(getPathaoConfig(env));
-      default:
-         throw new CourierError(
-            "COURIER_UNKNOWN_PROVIDER",
-            `Unknown courier provider "${String(id)}".`,
-         );
+         return createPathaoProvider(config as PathaoConfig | null);
    }
 }
 

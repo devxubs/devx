@@ -37,6 +37,7 @@ import {
    isRecord,
    providerMessage,
 } from "./http";
+import { createSecureCourierFetch } from "./outbound";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 // Documented token lifetime is 5 days; used when the response
@@ -87,7 +88,10 @@ export function parsePathaoTokenResponse(data: unknown): {
 
 export async function getPathaoAccessToken(
    config: PathaoConfig | null,
-   fetchImpl: FetchLike = fetch,
+   // Default transport is the Phase 2 secure outbound module
+   // (trusted-host allowlist + DNS validation + connection
+   // pinning, no redirects). Tests inject their own stub.
+   fetchImpl: FetchLike = createSecureCourierFetch("pathao") as unknown as FetchLike,
 ): Promise<string> {
    if (!config) {
       throw new CourierNotConfiguredError("pathao", missingEnvKeys("pathao"));

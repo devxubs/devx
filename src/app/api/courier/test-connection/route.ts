@@ -1,0 +1,145 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@src/lib/auth";
+import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
+import { prisma } from "@src/lib/prisma";
+import { COURIER_PROVIDER_IDS, type CourierProviderId, type PathaoConfig } from "@src/lib/courier/config";
+import {
+   maybeReencryptStored,
+   resolveProviderConfig,
+} from "@src/lib/courier/credentials";
+import { getPathaoAccessToken, resetPathaoTokenCache } from "@src/lib/courier/pathao";
+import { CourierApiError } from "@src/lib/courier/errors";
+
+// Courier connection test (Phase 2) — ADMINISTRATOR ONLY.
+//
+// The workflow is Save → Test: this endpoint accepts ONLY a
+// provider identifier and always tests the SAVED / effective
+// credentials, resolved server-side through the same resolver
+// the booking path will use. Unsaved form values can never be
+// tested — any credential field in the body is a 400.
+//
+// Pathao: the token cache is reset BEFORE the test, then the
+// existing OAuth issue-token request runs over the secure
+// outbound transport. The issued token is never persisted to
+// the database, never returned, and never logged; provider
+// error bodies are never forwarded — only the HTTP status and
+// a generic message reach the client.
+//
+// Steadfast: NO provider call is made. Its contract is
+// unverified (D5) and offers no health-check endpoint in the
+// researched documentation, so the honest answer is
+// VERIFICATION_UNAVAILABLE — never a fabricated success.
+
+export async function POST(request: NextRequest) {
+   const gate = await requireAdmin(request);
+   if (gate instanceof NextResponse) return gate;
+
+   let body: unknown;
+   try {
+      body = await request.json();
+   } catch {
+      return NextResponse.json({ error: "Request body must be JSON." }, { status: 400 });
+   }
+   if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Request body must be an object." }, { status: 400 });
+   }
+   const keys = Object.keys(body as Record<string, unknown>);
+   if (keys.some((key) => key !== "provider")) {
+      return NextResponse.json(
+         {
+            error:
+               "Test Connection accepts only a provider identifier. Save the credentials first — only saved credentials can be tested.",
+         },
+         { status: 400 },
+      );
+   }
+   const provider = (body as { provider?: unknown }).provider;
+   if (
+      typeof provider !== "string" ||
+      !COURIER_PROVIDER_IDS.includes(provider as CourierProviderId)
+   ) {
+      return NextResponse.json(
+         { error: "Unknown courier provider." },
+         { status: 400 },
+      );
+   }
+
+   if (provider === "steadfast") {
+      return NextResponse.json({
+         provider,
+         verified: false,
+         code: "VERIFICATION_UNAVAILABLE",
+         message:
+            "Credentials are saved, but Steadfast offers no verification endpoint in its unverified contract — live verification is pending contract confirmation (D5).",
+      });
+   }
+
+   // Pathao. Lazy rotation first (a successful decrypt under the
+   // previous key re-encrypts under the current key), then the
+   // token cache is reset so a token cached under previous
+   // credentials can never produce a false pass.
+   await maybeReencryptStored(
+      prisma,
+      "pathao",
+      auditActorFromContext(gate),
+      requestAuditContext(request),
+   );
+   resetPathaoTokenCache();
+
+   const resolved = await resolveProviderConfig("pathao", prisma);
+   if (!resolved.config) {
+      if (resolved.storedHealth === "not-stored") {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            code: "NOT_CONFIGURED",
+            message:
+               "No complete credential set is saved or configured for Pathao.",
+         });
+      }
+      return NextResponse.json({
+         provider,
+         verified: false,
+         code: "CREDENTIALS_UNAVAILABLE",
+         message:
+            "Stored Pathao credentials cannot be used and no complete environment configuration exists.",
+      });
+   }
+
+   try {
+      await getPathaoAccessToken(resolved.config as PathaoConfig);
+      return NextResponse.json({
+         provider,
+         verified: true,
+         source: resolved.source,
+         message:
+            "Pathao accepted the saved credentials — an access token was issued.",
+      });
+   } catch (error) {
+      // Only the HTTP status / failure kind is reported. The
+      // error's own message is deliberately NOT forwarded: it can
+      // embed provider response text.
+      if (error instanceof CourierApiError && error.status) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            source: resolved.source,
+            message: `Pathao rejected the saved credentials (HTTP ${error.status}).`,
+         });
+      }
+      if (error instanceof CourierApiError && error.kind === "timeout") {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            source: resolved.source,
+            message: "Pathao did not answer in time (request timed out).",
+         });
+      }
+      return NextResponse.json({
+         provider,
+         verified: false,
+         source: resolved.source,
+         message: "Pathao could not be reached from the server (network error).",
+      });
+   }
+}

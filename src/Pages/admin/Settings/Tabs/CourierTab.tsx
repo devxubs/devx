@@ -13,6 +13,9 @@ import {
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import SettingsField from "./SettingsField";
+import CourierCredentialModal, {
+   type CourierProviderHealthView,
+} from "./CourierCredentialModal";
 import {
    COURIER_NAMES,
    COURIER_STATUSES,
@@ -36,6 +39,7 @@ interface ProviderStatus {
    configured: boolean;
    missing: string[];
    required?: string[];
+   source?: "database" | "environment" | "none";
 }
 
 interface CourierStatusResponse {
@@ -43,6 +47,27 @@ interface CourierStatusResponse {
    liveBookingEnabled: boolean;
    note: string;
 }
+
+interface CourierCredentialsResponse {
+   encryption: {
+      keyConfigured: boolean;
+      keyValid: boolean;
+      previousKeyConfigured: boolean;
+      previousKeyValid: boolean;
+   };
+   providers: CourierProviderHealthView[];
+}
+
+interface TestResult {
+   verified: boolean;
+   message: string;
+}
+
+const SOURCE_CHIP: Record<string, string> = {
+   database: "Stored in app",
+   environment: "Server environment",
+   none: "Not stored",
+};
 
 // What each provider's server client can genuinely do today.
 // "Configured" means the credential keys exist on the server —
@@ -97,41 +122,108 @@ function StatBox({ value, label }: { value: string; label: string }) {
    );
 }
 
-// Courier Settings (Phase 1 redesign, 2026-12-06).
+// Courier Settings (Phase 1 redesign, 2026-12-06; Phase 2
+// credential management, 2026-12-06).
 //
 // One status fetch drives the whole tab: the Connection
 // Overview counts and the per-provider cards below render the
 // SAME response, so each provider appears exactly once.
-// Credentials remain server-environment-only in this phase —
-// the page reports which env keys are set/missing (names only)
-// and never collects or displays a secret. Delivery Defaults
-// keep their existing customConfig keys and behavior, and live
-// booking stays disabled (D5) — "Configured" here means the
-// keys exist on the server, not that a connection was verified.
+// Administrators additionally load the credentials health
+// projection (a second, admin-only fetch — non-admin settings
+// users get a 403 there and simply see this Phase 1 page).
+// Stored credentials are encrypted on the server; this page
+// only ever sees key names, booleans and timestamps — never a
+// secret value. Delivery Defaults keep their existing
+// customConfig keys and behavior, and live booking stays
+// disabled (D5) — "Configured" means a complete credential set
+// exists, not that a connection was verified.
 export default function CourierTab({ values, onConfigChange }: CourierTabProps) {
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
+   const [credentials, setCredentials] =
+      useState<CourierCredentialsResponse | null>(null);
+   const [configureProvider, setConfigureProvider] = useState<string | null>(null);
+   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+   const [testing, setTesting] = useState<string | null>(null);
+
+   const loadStatus = async () => {
+      try {
+         const res = await fetch("/api/courier/status");
+         if (!res.ok) throw new Error("status failed");
+         setStatus(await res.json());
+         setStatusFailed(false);
+      } catch {
+         setStatusFailed(true);
+      }
+   };
+
+   const loadCredentials = async () => {
+      try {
+         const res = await fetch("/api/courier/credentials");
+         if (!res.ok) {
+            // 403 for non-admin settings users: the admin-only
+            // controls simply never render.
+            setCredentials(null);
+            return;
+         }
+         setCredentials(await res.json());
+      } catch {
+         setCredentials(null);
+      }
+   };
 
    useEffect(() => {
-      let cancelled = false;
-      (async () => {
-         try {
-            const res = await fetch("/api/courier/status");
-            if (!res.ok) throw new Error("status failed");
-            const data = await res.json();
-            if (!cancelled) setStatus(data);
-         } catch {
-            if (!cancelled) setStatusFailed(true);
-         }
-      })();
-      return () => {
-         cancelled = true;
-      };
+      void loadStatus();
+      void loadCredentials();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, []);
+
+   const refreshAll = async () => {
+      await Promise.all([loadStatus(), loadCredentials()]);
+   };
+
+   const runTest = async (provider: string) => {
+      setTesting(provider);
+      try {
+         const res = await fetch("/api/courier/test-connection", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ provider }),
+         });
+         const data = await res.json().catch(() => ({}));
+         setTestResults((prev) => ({
+            ...prev,
+            [provider]: {
+               verified: Boolean(data?.verified),
+               message:
+                  data?.message ||
+                  data?.error ||
+                  "Connection test did not complete.",
+            },
+         }));
+      } catch {
+         setTestResults((prev) => ({
+            ...prev,
+            [provider]: {
+               verified: false,
+               message: "Connection test could not be run.",
+            },
+         }));
+      } finally {
+         setTesting(null);
+      }
+   };
 
    const defaultName = resolveDefaultCourierName(values.customConfig) || "";
    const providers = status?.providers ?? [];
    const configuredCount = providers.filter((p) => p.configured).length;
+   const healthByProvider = new Map(
+      (credentials?.providers ?? []).map((entry) => [entry.provider, entry]),
+   );
+   const encryptionReady = credentials?.encryption.keyValid === true;
+   const activeHealth = configureProvider
+      ? (healthByProvider.get(configureProvider) ?? null)
+      : null;
 
    return (
       <Stack spacing={3}>
@@ -139,7 +231,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
          <Stack spacing={2}>
             <SectionHeader
                title="Connection Overview"
-               description="Live status of the courier providers DevX POS integrates with. Credentials are configured on the server through environment variables — this page only reports whether they are present."
+               description="Live status of the courier providers DevX POS integrates with. Administrators can store credentials in the app (encrypted on the server) or configure them through server environment variables — this page reports whether a complete set is present, never the values."
             />
             {statusFailed ? (
                <Typography variant="body2" color="error.main">
@@ -239,6 +331,109 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                  {PROVIDER_CAPABILITY[p.provider]}
                               </Typography>
                            )}
+                           {(() => {
+                              const health = healthByProvider.get(p.provider);
+                              if (!credentials || !health) return null;
+                              const test = testResults[p.provider];
+                              return (
+                                 <Stack spacing={1}>
+                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                                       <Chip
+                                          size="small"
+                                          variant="outlined"
+                                          label={SOURCE_CHIP[health.effectiveSource]}
+                                          sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                                       />
+                                       {health.stored.keyVersion === "previous" && (
+                                          <Chip
+                                             size="small"
+                                             variant="outlined"
+                                             label="Previous encryption key"
+                                             sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+                                          />
+                                       )}
+                                    </Stack>
+                                    {health.stored.health === "undecryptable" && (
+                                       <Typography variant="body2" color="error.main">
+                                          The credentials stored in the app cannot be
+                                          read (the server encryption key may have
+                                          changed).
+                                          {health.effectiveSource === "environment"
+                                             ? " The server environment configuration is being used instead."
+                                             : ""}{" "}
+                                          Open Configure to replace them.
+                                       </Typography>
+                                    )}
+                                    {health.stored.health === "incomplete" && (
+                                       <Typography variant="body2" color="warning.main">
+                                          The credentials stored in the app are
+                                          incomplete — missing:{" "}
+                                          {health.stored.missingKeys.join(", ")}.
+                                          {health.effectiveSource === "environment"
+                                             ? " The server environment configuration is being used instead."
+                                             : ""}
+                                       </Typography>
+                                    )}
+                                    {health.stored.health === "encryption-unavailable" && (
+                                       <Typography variant="body2" color="warning.main">
+                                          Stored credentials cannot be checked
+                                          because the server encryption key is
+                                          missing or invalid.
+                                       </Typography>
+                                    )}
+                                    {!health.effectiveBaseUrlTrusted && (
+                                       <Typography variant="body2" color="error.main">
+                                          The configured API base URL (
+                                          {health.effectiveBaseUrl}) is not an
+                                          approved {p.label} host — outbound calls
+                                          are blocked.
+                                       </Typography>
+                                    )}
+                                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                                       <Button
+                                          size="small"
+                                          variant="outlined"
+                                          disabled={!encryptionReady}
+                                          onClick={() => setConfigureProvider(p.provider)}
+                                       >
+                                          Configure
+                                       </Button>
+                                       {p.provider === "pathao" && (
+                                          <Button
+                                             size="small"
+                                             variant="outlined"
+                                             disabled={testing === p.provider}
+                                             onClick={() => void runTest(p.provider)}
+                                          >
+                                             {testing === p.provider
+                                                ? "Testing…"
+                                                : "Test Connection"}
+                                          </Button>
+                                       )}
+                                    </Stack>
+                                    {!encryptionReady && (
+                                       <Typography variant="caption" color="text.secondary">
+                                          Set COURIER_ENCRYPTION_KEY on the server
+                                          to enable in-app credential storage.
+                                       </Typography>
+                                    )}
+                                    {p.provider === "pathao" && (
+                                       <Typography variant="caption" color="text.secondary">
+                                          Test Connection checks the saved
+                                          credentials — save first, then test.
+                                       </Typography>
+                                    )}
+                                    {test && (
+                                       <Typography
+                                          variant="body2"
+                                          color={test.verified ? "success.main" : "error.main"}
+                                       >
+                                          {test.message}
+                                       </Typography>
+                                    )}
+                                 </Stack>
+                              );
+                           })()}
                         </Stack>
                      </Box>
                   ))}
@@ -327,16 +522,21 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   </Typography>
                )}
                <Typography variant="body2" color="text.secondary">
-                  <strong>Credentials:</strong> server environment only in this
-                  phase. The status shown above returns key names and booleans —
-                  secret values never appear in any response, page, or log.
-                  API base URLs can be overridden on the server with
-                  STEADFAST_BASE_URL / PATHAO_BASE_URL.
+                  <strong>Credentials:</strong> administrators can store them in
+                  the app — encrypted on the server with COURIER_ENCRYPTION_KEY —
+                  or set them through server environment variables
+                  (STEADFAST_* / PATHAO_*). A complete stored set takes
+                  precedence; the environment is the fallback, and the two are
+                  never mixed. The status shown above returns key names and
+                  booleans only — secret values never appear in any response,
+                  page, or log. API base URLs are restricted to the official
+                  provider hosts; arbitrary URLs are rejected.
                </Typography>
                <Typography variant="body2" color="text.secondary">
-                  <strong>Test connection:</strong> not offered yet — it arrives
-                  with in-app credential management, after the provider
-                  contracts are verified (D5).
+                  <strong>Test connection:</strong> available for Pathao —
+                  save the credentials first, then test the saved set from the
+                  provider card. Steadfast has no verification endpoint in its
+                  unverified contract, so no live check is offered for it (D5).
                </Typography>
             </Stack>
             <Box>
@@ -365,6 +565,13 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                </Button>
             </Box>
          </Stack>
+
+         <CourierCredentialModal
+            open={configureProvider !== null}
+            health={activeHealth}
+            onClose={() => setConfigureProvider(null)}
+            onSaved={() => void refreshAll()}
+         />
       </Stack>
    );
 }

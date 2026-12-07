@@ -1,0 +1,617 @@
+/**
+ * Courier credential resolution (Phase 2) — SERVER-SIDE ONLY.
+ *
+ * Resolves each provider's effective credentials from two
+ * sources, in order:
+ *   1. a COMPLETE credential set stored in the CourierCredential
+ *      table (AES-256-GCM encrypted, see crypto.ts), whose base
+ *      URL passes the trusted-host policy (baseUrl.ts);
+ *   2. the existing environment configuration (config.ts).
+ * The two sources are NEVER mixed: a partial or unreadable
+ * database set is ignored as a whole rather than topped up from
+ * env, so the effective set is always honestly describable as
+ * coming from exactly one place.
+ *
+ * Health is reported on THREE separate axes (admin surface):
+ * the effective source, the effective required-key completeness,
+ * and the database stored health — an env fallback never hides
+ * a broken stored record.
+ *
+ * Secret VALUES leave this module only inside the typed config
+ * objects consumed by server-side provider calls. The health
+ * projection below contains names, booleans and timestamps only.
+ */
+import { prisma } from "../prisma";
+import {
+   getCourierBaseUrl,
+   getProviderStatus,
+   missingEnvKeys,
+   type CourierProviderId,
+   type PathaoConfig,
+   type SteadfastConfig,
+} from "./config";
+import {
+   CourierCryptoError,
+   decryptCourierPayload,
+   encryptCourierPayload,
+   getCourierEncryptionStatus,
+} from "./crypto";
+import { validateCourierBaseUrl } from "./baseUrl";
+import { resetPathaoTokenCache } from "./pathao";
+import {
+   logAudit,
+   logAuditStandalone,
+   type AuditActor,
+   type AuditRequestContext,
+} from "../audit";
+
+type EnvLike = Record<string, string | undefined>;
+type DbLike = any;
+
+export type StoredHealth =
+   | "not-stored"
+   | "ok"
+   | "incomplete"
+   | "undecryptable"
+   | "encryption-unavailable";
+
+export type EffectiveSource = "database" | "environment" | "none";
+
+export type AnyCourierConfig = SteadfastConfig | PathaoConfig;
+
+const BASE_URL_VALUE_KEY = "BASE_URL";
+const MAX_VALUE_LENGTH = 512;
+
+function baseUrlEnvKey(provider: CourierProviderId): string {
+   return provider === "steadfast" ? "STEADFAST_BASE_URL" : "PATHAO_BASE_URL";
+}
+
+function requiredKeys(provider: CourierProviderId): string[] {
+   return getProviderStatus(provider, {}).required;
+}
+
+function defaultBaseUrl(provider: CourierProviderId): string {
+   return getCourierBaseUrl(provider, {});
+}
+
+function envValues(
+   provider: CourierProviderId,
+   env: EnvLike,
+): Record<string, string> {
+   const values: Record<string, string> = {};
+   for (const key of requiredKeys(provider)) {
+      const raw = env[key];
+      if (typeof raw === "string" && raw.trim()) values[key] = raw.trim();
+   }
+   const base = env[baseUrlEnvKey(provider)];
+   if (typeof base === "string" && base.trim()) {
+      values[BASE_URL_VALUE_KEY] = base.trim().replace(/\/+$/, "");
+   }
+   return values;
+}
+
+function buildTypedConfig(
+   provider: CourierProviderId,
+   values: Record<string, string>,
+   baseUrl: string,
+): AnyCourierConfig {
+   if (provider === "steadfast") {
+      return {
+         apiKey: values.STEADFAST_API_KEY,
+         secretKey: values.STEADFAST_SECRET_KEY,
+         baseUrl,
+      };
+   }
+   return {
+      clientId: values.PATHAO_CLIENT_ID,
+      clientSecret: values.PATHAO_CLIENT_SECRET,
+      username: values.PATHAO_USERNAME,
+      password: values.PATHAO_PASSWORD,
+      storeId: values.PATHAO_STORE_ID,
+      baseUrl,
+   };
+}
+
+// ---------------------------------------------------------------------------
+// Stored record loading
+// ---------------------------------------------------------------------------
+
+interface StoredRecord {
+   present: boolean;
+   health: StoredHealth;
+   /** Decrypted values (required keys + optional BASE_URL). */
+   values: Record<string, string> | null;
+   missingKeys: string[];
+   keyVersion: "current" | "previous" | null;
+   underPreviousKey: boolean;
+   /** The base URL stored in the payload passed the trusted-host policy. */
+   baseUrlTrusted: boolean | null;
+   rawPayload: string | null;
+   updatedAt: Date | null;
+   updatedByLabel: string | null;
+}
+
+const NOT_STORED: StoredRecord = {
+   present: false,
+   health: "not-stored",
+   values: null,
+   missingKeys: [],
+   keyVersion: null,
+   underPreviousKey: false,
+   baseUrlTrusted: null,
+   rawPayload: null,
+   updatedAt: null,
+   updatedByLabel: null,
+};
+
+async function loadStored(
+   db: DbLike,
+   provider: CourierProviderId,
+   env: EnvLike,
+): Promise<StoredRecord> {
+   let row: any;
+   try {
+      row = await db.courierCredential.findUnique({
+         where: { provider },
+      });
+   } catch {
+      // The table does not exist yet (code deployed before the
+      // owner's `prisma db push`) or the store is unreachable:
+      // resolution degrades to the environment layer instead of
+      // breaking the caller. The admin health surface reports
+      // this as "not-stored" until the table exists.
+      return NOT_STORED;
+   }
+   if (!row) return NOT_STORED;
+   const base: StoredRecord = {
+      ...NOT_STORED,
+      present: true,
+      rawPayload: typeof row.payload === "string" ? row.payload : null,
+      updatedAt: row.updatedAt ?? null,
+      updatedByLabel: row.updatedByLabel ?? null,
+   };
+   const keyStatus = getCourierEncryptionStatus(env);
+   if (!keyStatus.keyValid) {
+      // Missing and invalid keys both land here; the GET surface
+      // distinguishes them via the encryption status block.
+      return { ...base, health: "encryption-unavailable" };
+   }
+   let plaintext: string;
+   let underPreviousKey = false;
+   try {
+      const decrypted = decryptCourierPayload(String(row.payload ?? ""), env);
+      plaintext = decrypted.plaintext;
+      underPreviousKey = decrypted.underPreviousKey;
+   } catch {
+      return { ...base, health: "undecryptable" };
+   }
+   let parsed: unknown;
+   try {
+      parsed = JSON.parse(plaintext);
+   } catch {
+      return { ...base, health: "undecryptable" };
+   }
+   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ...base, health: "undecryptable" };
+   }
+   const values: Record<string, string> = {};
+   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === "string" && value.trim()) values[key] = value;
+   }
+   const missing = requiredKeys(provider).filter((key) => !values[key]);
+   const storedBase = values[BASE_URL_VALUE_KEY];
+   return {
+      ...base,
+      health: missing.length > 0 ? "incomplete" : "ok",
+      values,
+      missingKeys: missing,
+      keyVersion: underPreviousKey ? "previous" : "current",
+      underPreviousKey,
+      baseUrlTrusted: storedBase
+         ? validateCourierBaseUrl(provider, storedBase).ok
+         : null,
+   };
+}
+
+function dbUsable(stored: StoredRecord): boolean {
+   return stored.health === "ok" && stored.baseUrlTrusted !== false;
+}
+
+// ---------------------------------------------------------------------------
+// Health projection (secret-free — safe for the admin API)
+// ---------------------------------------------------------------------------
+
+export interface ProviderCredentialHealth {
+   provider: CourierProviderId;
+   label: string;
+   effectiveSource: EffectiveSource;
+   effectiveConfigured: boolean;
+   effectiveMissingKeys: string[];
+   effectiveBaseUrl: string;
+   effectiveBaseUrlTrusted: boolean;
+   stored: {
+      present: boolean;
+      health: StoredHealth;
+      missingKeys: string[];
+      keyVersion: "current" | "previous" | null;
+      baseUrlTrusted: boolean | null;
+      updatedAt: string | null;
+      updatedByLabel: string | null;
+   };
+}
+
+export async function resolveProviderHealth(
+   provider: CourierProviderId,
+   db: DbLike = prisma,
+   env: EnvLike = process.env,
+): Promise<ProviderCredentialHealth> {
+   const stored = await loadStored(db, provider, env);
+   const envMissing = missingEnvKeys(provider, env);
+   const envBase = getCourierBaseUrl(provider, env);
+   const envBaseTrusted = validateCourierBaseUrl(provider, envBase).ok;
+   const envComplete = envMissing.length === 0;
+
+   let source: EffectiveSource = "none";
+   let effectiveBaseUrl = envBase;
+   let effectiveBaseUrlTrusted = envBaseTrusted;
+   let effectiveMissingKeys: string[] = envMissing;
+   if (dbUsable(stored) && stored.values) {
+      source = "database";
+      effectiveBaseUrl =
+         stored.values[BASE_URL_VALUE_KEY] ?? defaultBaseUrl(provider);
+      effectiveBaseUrlTrusted = true;
+      effectiveMissingKeys = [];
+   } else if (envComplete && envBaseTrusted) {
+      source = "environment";
+      effectiveMissingKeys = [];
+   } else if (envComplete && !envBaseTrusted) {
+      // Keys are complete but the env base URL is untrusted:
+      // there is no usable effective config, and the untrusted
+      // URL is the thing to show the admin.
+      source = "none";
+      effectiveMissingKeys = [];
+   }
+
+   return {
+      provider,
+      label: getProviderStatus(provider, env).label,
+      effectiveSource: source,
+      effectiveConfigured: source !== "none",
+      effectiveMissingKeys,
+      effectiveBaseUrl,
+      effectiveBaseUrlTrusted,
+      stored: {
+         present: stored.present,
+         health: stored.health,
+         missingKeys: stored.missingKeys,
+         keyVersion: stored.keyVersion,
+         baseUrlTrusted: stored.baseUrlTrusted,
+         updatedAt: stored.updatedAt
+            ? new Date(stored.updatedAt).toISOString()
+            : null,
+         updatedByLabel: stored.updatedByLabel,
+      },
+   };
+}
+
+export async function getAllProviderHealth(
+   db: DbLike = prisma,
+   env: EnvLike = process.env,
+): Promise<ProviderCredentialHealth[]> {
+   return Promise.all(
+      (["steadfast", "pathao"] as CourierProviderId[]).map((id) =>
+         resolveProviderHealth(id, db, env),
+      ),
+   );
+}
+
+// ---------------------------------------------------------------------------
+// Effective secret-bearing config (server-side provider calls only)
+// ---------------------------------------------------------------------------
+
+export interface ResolvedCourierConfig {
+   config: AnyCourierConfig | null;
+   source: EffectiveSource;
+   /** Set when a stored record exists but cannot be used. */
+   storedHealth: StoredHealth;
+}
+
+export async function resolveProviderConfig(
+   provider: CourierProviderId,
+   db: DbLike = prisma,
+   env: EnvLike = process.env,
+): Promise<ResolvedCourierConfig> {
+   const stored = await loadStored(db, provider, env);
+   if (dbUsable(stored) && stored.values) {
+      return {
+         config: buildTypedConfig(
+            provider,
+            stored.values,
+            stored.values[BASE_URL_VALUE_KEY] ?? defaultBaseUrl(provider),
+         ),
+         source: "database",
+         storedHealth: stored.health,
+      };
+   }
+   const values = envValues(provider, env);
+   const envBase = getCourierBaseUrl(provider, env);
+   const complete = requiredKeys(provider).every((key) => values[key]);
+   if (complete && validateCourierBaseUrl(provider, envBase).ok) {
+      return {
+         config: buildTypedConfig(provider, values, envBase),
+         source: "environment",
+         storedHealth: stored.health,
+      };
+   }
+   return { config: null, source: "none", storedHealth: stored.health };
+}
+
+// ---------------------------------------------------------------------------
+// Lazy re-encryption under the current key (rotation)
+// ---------------------------------------------------------------------------
+
+/**
+ * If the stored record decrypts under the PREVIOUS key, re-encrypt
+ * it under the current key — compare-and-swap on the exact
+ * ciphertext that was read, so a concurrent save is never
+ * overwritten (a missed swap simply leaves the row for the next
+ * read). Never touches an undecryptable record. Returns true when
+ * a re-encryption was written. Failures are swallowed: rotation
+ * can stall, never corrupt, and never break the read that
+ * triggered it.
+ */
+export async function maybeReencryptStored(
+   db: DbLike,
+   provider: CourierProviderId,
+   actor: AuditActor,
+   auditCtx?: AuditRequestContext,
+   env: EnvLike = process.env,
+): Promise<boolean> {
+   try {
+      const stored = await loadStored(db, provider, env);
+      if (!stored.present || !stored.underPreviousKey || !stored.values) {
+         return false;
+      }
+      const newPayload = encryptCourierPayload(
+         JSON.stringify(stored.values),
+         env,
+      );
+      const result = await db.courierCredential.updateMany({
+         where: { provider, payload: stored.rawPayload },
+         data: { payload: newPayload },
+      });
+      if (!result || result.count !== 1) return false;
+      await logAuditStandalone({
+         actor,
+         action: "UPDATE",
+         entityType: "COURIER_CREDENTIAL",
+         entityId: provider,
+         summary: `${getProviderStatus(provider, env).label} courier credentials re-encrypted under the current key`,
+         changes: {
+            provider,
+            operation: "credentials_reencrypted",
+            updatedKeys: [],
+         },
+         ipAddress: auditCtx?.ipAddress ?? null,
+         userAgent: auditCtx?.userAgent ?? null,
+      });
+      return true;
+   } catch {
+      return false;
+   }
+}
+
+// ---------------------------------------------------------------------------
+// Saving credentials (PUT)
+// ---------------------------------------------------------------------------
+
+export type SaveCredentialsResult =
+   | {
+        ok: true;
+        operation:
+           | "credentials_created"
+           | "credentials_updated"
+           | "credentials_replaced";
+        updatedKeys: string[];
+        health: ProviderCredentialHealth;
+     }
+   | {
+        ok: false;
+        status: number;
+        error: string;
+        code?: string;
+        missing?: string[];
+     };
+
+export interface SaveCredentialsInput {
+   values: Record<string, unknown>;
+   /** undefined = leave stored base URL alone; "" = clear to default. */
+   baseUrl?: string;
+}
+
+export async function saveProviderCredentials(
+   db: DbLike,
+   provider: CourierProviderId,
+   input: SaveCredentialsInput,
+   actor: AuditActor,
+   auditCtx?: AuditRequestContext,
+   env: EnvLike = process.env,
+): Promise<SaveCredentialsResult> {
+   const keyStatus = getCourierEncryptionStatus(env);
+   if (!keyStatus.keyValid) {
+      return {
+         ok: false,
+         status: 503,
+         code: "ENCRYPTION_UNAVAILABLE",
+         error:
+            "COURIER_ENCRYPTION_KEY is not set or is invalid on the server — in-app credential storage is unavailable.",
+      };
+   }
+   const required = requiredKeys(provider);
+   const submitted: Record<string, string> = {};
+   for (const [key, value] of Object.entries(input.values ?? {})) {
+      if (!required.includes(key)) {
+         return {
+            ok: false,
+            status: 400,
+            error: `Unknown credential key "${key}" for ${provider}.`,
+         };
+      }
+      if (typeof value !== "string") {
+         return {
+            ok: false,
+            status: 400,
+            error: `Credential "${key}" must be a string.`,
+         };
+      }
+      const trimmed = value.trim();
+      if (trimmed.length > MAX_VALUE_LENGTH) {
+         return {
+            ok: false,
+            status: 400,
+            error: `Credential "${key}" is too long (max ${MAX_VALUE_LENGTH} characters).`,
+         };
+      }
+      // Empty / whitespace-only means "preserve the existing
+      // value" — it is never stored and never listed as updated.
+      if (trimmed) submitted[key] = trimmed;
+   }
+
+   let baseUrlSubmitted = false;
+   let baseUrlValue: string | null = null; // null = clear to default
+   if (input.baseUrl !== undefined) {
+      if (typeof input.baseUrl !== "string") {
+         return { ok: false, status: 400, error: "Base URL must be a string." };
+      }
+      baseUrlSubmitted = true;
+      const trimmed = input.baseUrl.trim();
+      if (trimmed) {
+         const check = validateCourierBaseUrl(provider, trimmed);
+         if (!check.ok) {
+            return {
+               ok: false,
+               status: 400,
+               code: "UNTRUSTED_BASE_URL",
+               error: `Base URL rejected: ${check.reason}`,
+            };
+         }
+         baseUrlValue = check.url;
+      }
+   }
+
+   const stored = await loadStored(db, provider, env);
+   let operation: "credentials_created" | "credentials_updated" | "credentials_replaced";
+   let base: Record<string, string>;
+   if (!stored.present) {
+      operation = "credentials_created";
+      // First save: seed the merge from a complete env set so the
+      // admin does not have to re-type keys that already work.
+      const envVals = envValues(provider, env);
+      base = required.every((key) => envVals[key]) ? envVals : {};
+   } else if (stored.health === "undecryptable") {
+      // The stored values cannot be read, so nothing can be
+      // preserved: the admin must submit a complete set. This
+      // explicit save is the ONLY path that replaces an
+      // undecryptable record — it is never overwritten
+      // automatically.
+      operation = "credentials_replaced";
+      base = {};
+   } else if (stored.health === "encryption-unavailable") {
+      // Unreachable (key validity checked above) — fail closed.
+      return {
+         ok: false,
+         status: 503,
+         code: "ENCRYPTION_UNAVAILABLE",
+         error: "Stored courier credentials cannot be read right now.",
+      };
+   } else {
+      operation = "credentials_updated";
+      base = { ...(stored.values ?? {}) };
+   }
+
+   const merged: Record<string, string> = { ...base, ...submitted };
+   if (baseUrlSubmitted) {
+      if (baseUrlValue) merged[BASE_URL_VALUE_KEY] = baseUrlValue;
+      else delete merged[BASE_URL_VALUE_KEY];
+   }
+   const missing = required.filter((key) => !merged[key]);
+   if (missing.length > 0) {
+      return {
+         ok: false,
+         status: 400,
+         error: `Credential set is incomplete — missing: ${missing.join(", ")}.`,
+         missing,
+      };
+   }
+
+   const payloadValues: Record<string, string> = {};
+   for (const key of required) payloadValues[key] = merged[key];
+   if (merged[BASE_URL_VALUE_KEY]) {
+      payloadValues[BASE_URL_VALUE_KEY] = merged[BASE_URL_VALUE_KEY];
+   }
+
+   let payload: string;
+   try {
+      payload = encryptCourierPayload(JSON.stringify(payloadValues), env);
+   } catch (error) {
+      if (error instanceof CourierCryptoError) {
+         return {
+            ok: false,
+            status: 503,
+            code: "ENCRYPTION_UNAVAILABLE",
+            error: "Courier credential encryption is unavailable on the server.",
+         };
+      }
+      throw error;
+   }
+
+   const updatedKeys = [
+      ...Object.keys(submitted),
+      ...(baseUrlSubmitted ? [BASE_URL_VALUE_KEY] : []),
+   ].sort();
+
+   await db.$transaction(async (tx: DbLike) => {
+      await tx.courierCredential.upsert({
+         where: { provider },
+         create: {
+            provider,
+            payload,
+            updatedById: actor.id,
+            updatedByLabel: actor.label,
+         },
+         update: {
+            payload,
+            updatedById: actor.id,
+            updatedByLabel: actor.label,
+         },
+      });
+      await logAudit(tx, {
+         actor,
+         action: "UPDATE",
+         entityType: "COURIER_CREDENTIAL",
+         entityId: provider,
+         summary: `${getProviderStatus(provider, env).label} courier credentials ${operation === "credentials_created" ? "saved" : "updated"} from Settings`,
+         // Secret-free by construction: provider, operation and
+         // the NAMES of the keys that were set — never values,
+         // ciphertext, or per-key content of any kind.
+         changes: { provider, operation, updatedKeys },
+         ipAddress: auditCtx?.ipAddress ?? null,
+         userAgent: auditCtx?.userAgent ?? null,
+      });
+   });
+
+   if (provider === "pathao") {
+      // A token cached under the previous credentials must never
+      // mask the new ones.
+      resetPathaoTokenCache();
+   }
+
+   return {
+      ok: true,
+      operation,
+      updatedKeys,
+      health: await resolveProviderHealth(provider, db, env),
+   };
+}
+
+export { getCourierEncryptionStatus };

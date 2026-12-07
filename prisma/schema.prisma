@@ -53,6 +53,7 @@ model User {
   purchaseReturns PurchaseReturn[]
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
   twoFactorChallenges    TwoFactorChallenge[]
+  courierCredentialsUpdated CourierCredential[] @relation("CourierCredentialUpdater")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -92,6 +93,25 @@ model TwoFactorChallenge {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// Courier Phase 2: credentials configured from Settings → Courier.
+// One row per provider; `payload` is a single AES-256-GCM
+// ciphertext (src/lib/courier/crypto.ts, keyed by the independent
+// COURIER_ENCRYPTION_KEY) whose plaintext is a JSON object keyed
+// by the provider's env-key names plus an optional BASE_URL entry.
+// Plaintext credentials are never stored in the database, in
+// customConfig, or in any API response. @db.Text is required: a
+// full Pathao payload encrypts to ~900 base64 characters, which
+// overflows the default varchar(191).
+model CourierCredential {
+  provider       String   @id // "steadfast" | "pathao"
+  payload        String   @db.Text
+  updatedById    String?
+  updatedBy      User?    @relation("CourierCredentialUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedByLabel String? // actor display-name snapshot (AuditLog convention)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 enum UserStatus {

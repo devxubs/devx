@@ -78,6 +78,12 @@ export const AUDIT_ENTITY_TYPES = [
    // a soft-deleted warehouse restored / permanently deleted from
    // the Bin writes a WAREHOUSE row, mirroring CUSTOMER/SUPPLIER.
    "WAREHOUSE",
+   // Courier Phase 2: in-app courier credential management. The
+   // `changes` payload for these rows is NOT a from/to diff — it
+   // is exactly { provider, operation, updatedKeys } with key
+   // NAMES only (see src/lib/courier/credentials.ts). Secret
+   // values, ciphertext and credential contents are never audited.
+   "COURIER_CREDENTIAL",
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
@@ -222,7 +228,13 @@ export interface AuditEntry {
    entityId: string;
    entityCustomId?: string | null;
    summary: string;
-   changes?: Record<string, { from: ChangeValue; to: ChangeValue }> | null;
+   // Normally a { field: { from, to } } diff (buildChanges).
+   // COURIER_CREDENTIAL rows deliberately use a different,
+   // secret-free shape — { provider, operation, updatedKeys } —
+   // so the payload type is a general JSON record; each writer is
+   // responsible for its own shape (and for never putting secret
+   // material in it).
+   changes?: Record<string, unknown> | null;
    ipAddress?: string | null;
    userAgent?: string | null;
 }
