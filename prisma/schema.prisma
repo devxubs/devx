@@ -54,6 +54,7 @@ model User {
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
   twoFactorChallenges    TwoFactorChallenge[]
   courierCredentialsUpdated CourierCredential[] @relation("CourierCredentialUpdater")
+  courierShipmentsCreated CourierShipment[] @relation("CourierShipmentCreator")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -112,6 +113,74 @@ model CourierCredential {
   updatedByLabel String? // actor display-name snapshot (AuditLog convention)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+}
+
+// Phase C1: one row per API courier booking attempt. Manual
+// courier assignment never creates rows here. bookingState covers
+// only the booking attempt (REQUESTED | BOOKING | BOOKED | FAILED);
+// everything after a successful booking — including cancellation
+// and return — is a shipmentState outcome, never a bookingState.
+// activeOrderKey holds the orderId while the shipment is
+// non-terminal and is set NULL atomically with the terminal
+// transition (FAILED, or shipmentState Delivered/Returned/
+// Cancelled); its unique constraint makes a second active
+// shipment for the same order physically impossible, while
+// MySQL's multiple-NULL unique semantics preserve terminal
+// history. merchantRef is per-attempt (ORD_12, ORD_12-R2, ...)
+// because Steadfast invoice must be unique per merchant account.
+model CourierShipment {
+  id             String  @id @default(cuid())
+  orderId        String
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  provider       String  // "steadfast" | "pathao"
+  merchantRef    String  // per-attempt ref sent to provider
+  consignmentId  String? // provider id; null until BOOKED
+  trackingCode   String?
+  bookingState   String  // REQUESTED | BOOKING | BOOKED | FAILED
+  shipmentState  String? // Pending | In Courier | Delivered |
+                         // Returned | Cancelled | Hold | Exception
+  providerStatus String? // raw provider string, unmapped
+  codAmount      Decimal @db.Decimal(10, 2)
+  deliveryCharge Decimal? @db.Decimal(10, 2)
+  weightKg       Decimal? @db.Decimal(5, 2) // Pathao; default 1, range 0.5-10
+  recipientCityId Int?   // Pathao resolved location (null = auto-resolve)
+  recipientZoneId Int?
+  recipientAreaId Int?
+  idempotencyKey String  @unique
+  activeOrderKey String? @unique // = orderId while non-terminal, null when terminal
+  failureReason  String? @db.Text
+  attemptCount   Int     @default(0)
+  lastSyncAt     DateTime?
+  bookedAt       DateTime?
+  createdById    String?
+  createdBy      User?   @relation("CourierShipmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByLabel String? // actor snapshot (AuditLog convention)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  events CourierShipmentEvent[]
+
+  @@unique([provider, merchantRef])
+  @@unique([provider, consignmentId])
+  @@index([orderId, bookingState])
+  @@index([bookingState, shipmentState])
+}
+
+// Phase C1: append-only shipment history. Restrict (not Cascade)
+// so history with financial consequence can never disappear
+// through ordinary deletion — same class as AuditLog.
+model CourierShipmentEvent {
+  id             String   @id @default(cuid())
+  shipmentId     String
+  shipment       CourierShipment @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  type           String   // BOOKING_REQUESTED | BOOKED | BOOKING_FAILED |
+                          // STATUS_CHANGED | SYNC | RETURN_REQUESTED | CANCELLED
+  providerStatus String?
+  detail         Json?    // sanitized metadata only — never secrets,
+                          // tokens, or recipient PII beyond order data
+  createdAt      DateTime @default(now())
+
+  @@index([shipmentId, createdAt])
 }
 
 enum UserStatus {
@@ -497,6 +566,10 @@ model Order {
   courierTrackingCode   String?   // customer-facing tracking code (D3)
   courierProviderStatus String?   // provider's raw status, unmapped (D3)
   courierLastSyncAt     DateTime? // last successful provider status sync (D3)
+  // Phase C1: "steadfast" | "pathao" when the active shipment is
+  // API-booked; null = manual/legacy assignment. Mirror of the
+  // active CourierShipment, alongside the D3 fields above.
+  courierProvider       String?
 
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id])
@@ -504,6 +577,7 @@ model Order {
   employee   User?     @relation("OrderEmployee", fields: [employeeId], references: [id])
 
   items OrderItem[]
+  courierShipments CourierShipment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
