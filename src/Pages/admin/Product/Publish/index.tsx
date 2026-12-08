@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import {
-   Alert,
    Box,
    Button,
    CircularProgress,
@@ -520,37 +519,16 @@ export const Publish: React.FC = () => {
 
                {/* Draft Recovery Notification Banner */}
                {!isEdit && hasSavedDraft && !draftRestored && (
-                  <Alert
-                     severity="info"
-                     action={
-                        <Stack direction="row" spacing={1}>
-                           <Button
-                              size="small"
-                              color="inherit"
-                              onClick={restoreDraft}
-                              sx={{ fontWeight: 600 }}
-                           >
-                              Restore
-                           </Button>
-                           <Button
-                              size="small"
-                              color="inherit"
-                              onClick={discardDraft}
-                           >
-                              Dismiss
-                           </Button>
-                        </Stack>
-                     }
-                     sx={{
-                        borderRadius: 1.5,
-                        borderColor: "divider",
-                        bgcolor: "background.paper",
-                        border: "1px solid",
-                     }}
-                  >
-                     You have an auto-saved draft from {savedDraftTime}. Would
-                     you like to restore your progress?
-                  </Alert>
+                  <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.75, py: 1.25 }}>
+                     <Typography variant="body2" color="text.secondary">
+                        You have an auto-saved draft from {savedDraftTime}. Would
+                        you like to restore your progress?
+                     </Typography>
+                     <Stack direction="row" spacing={1}>
+                        <Button size="small" onClick={restoreDraft} sx={{ fontWeight: 600 }}>Restore</Button>
+                        <Button size="small" onClick={discardDraft}>Dismiss</Button>
+                     </Stack>
+                  </Stack>
                )}
 
                {/* 70% / 30% Modern SaaS Form Grid Layout */}

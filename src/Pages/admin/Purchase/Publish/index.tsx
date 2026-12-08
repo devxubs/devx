@@ -15,7 +15,6 @@
 
 import { yupResolver } from "@hookform/resolvers/yup";
 import {
-   Alert,
    Button,
    CircularProgress,
    Grid,
@@ -358,6 +357,8 @@ const Publish = () => {
    // items: [...] } — the form opens prefilled for MANUAL review; nothing
    // is created or submitted automatically.
    const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
+   React.useEffect(() => { if (errorMsg) showSnackbar(errorMsg, "error"); }, [errorMsg, showSnackbar]);
+   React.useEffect(() => { if (prefillNotice) showSnackbar(prefillNotice, "info"); }, [prefillNotice, showSnackbar]);
    React.useEffect(() => {
       const params = new URLSearchParams(window.location.search);
       if (params.get("id")) return; // edit mode wins
@@ -561,6 +562,7 @@ const Publish = () => {
             // and the Print Purchase Invoice action — instead of
             // navigating away instantly.
             setCreatedPurchase(saved);
+            showSnackbar(`Purchase ${saved.customId || ""} created successfully — stock has been updated.`, "success");
             window.scrollTo({ top: 0, behavior: "smooth" });
          }
       } catch (err: any) {
@@ -574,10 +576,10 @@ const Publish = () => {
    if (createdPurchase && !editId) {
       return (
          <Stack width="100%" maxWidth={720} mx="auto" spacing={3}>
-            <Alert severity="success">
+            <Typography variant="body2" color="textSecondary">
                Purchase {createdPurchase.customId || ""} created
                successfully — stock has been updated.
-            </Alert>
+            </Typography>
             <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 4 }}>
                <Stack spacing={2}>
                   <Typography variant="h6" fontWeight={700}>
@@ -695,8 +697,6 @@ const Publish = () => {
             )}
          </Stack>
 
-         {prefillNotice && <Alert severity="info">{prefillNotice}</Alert>}
-         {errorMsg && <Alert severity="error">{errorMsg}</Alert>}
 
          {/* No alignItems override: the default stretch makes the
              right-hand grid item as tall as the row, which is what

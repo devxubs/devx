@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from "react";
 import {
-   Alert,
    Box,
    Button,
    ButtonBase,
@@ -26,6 +25,7 @@ import type {
    AutomationGroupEntry,
    ChatAutomationsGroups,
 } from "@src/lib/chatAutomations";
+import { useSnackbar } from "@src/lib/snackbarContext";
 
 /**
  * Settings → Chat → Automation (Phase B, UI redesign).
@@ -101,6 +101,10 @@ export default function ChatAutomationsSection() {
    const [saving, setSaving] = useState(false);
    const [restoring, setRestoring] = useState(false);
    const [notice, setNotice] = useState<{ kind: "success" | "warning" | "error"; text: string } | null>(null);
+   const { showSnackbar } = useSnackbar();
+   React.useEffect(() => {
+      if (notice && notice.kind !== "success") showSnackbar(notice.text, notice.kind);
+   }, [notice, showSnackbar]);
    const [copiedId, setCopiedId] = useState<string | null>(null);
    // Short viewports get a shorter editor floor; the flex
    // layout grows it again when space allows.
@@ -643,11 +647,6 @@ export default function ChatAutomationsSection() {
             )}
 
             <Divider sx={{ mt: 1.25, mb: 1.25 }} />
-            {notice && notice.kind !== "success" && (
-               <Alert severity={notice.kind} onClose={() => setNotice(null)} sx={{ mb: 1.5 }}>
-                  {notice.text}
-               </Alert>
-            )}
             <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end">
                {notice?.kind === "success" ? (
                   <Typography variant="caption" sx={{ mr: "auto", color: "success.main", fontWeight: 600 }}>

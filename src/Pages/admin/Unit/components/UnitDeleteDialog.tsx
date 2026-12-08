@@ -6,7 +6,6 @@ import {
    Typography,
    Button,
    Box,
-   Alert,
    CircularProgress,
    useTheme,
    useMediaQuery,
@@ -90,9 +89,9 @@ export const UnitDeleteDialog: React.FC<UnitDeleteDialogProps> = ({
 
             {/* Product Reference Notice */}
             {hasReferencingProducts && (
-               <Alert severity="warning" sx={{ fontSize: "0.85rem" }}>
+               <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.85rem" }}>
                   <strong>{unit.productCount} product(s)</strong> currently reference this unit. Moving it to the Recycle Bin will preserve product data, but will hide this unit from new product selections.
-               </Alert>
+               </Typography>
             )}
 
             {/* Actions */}

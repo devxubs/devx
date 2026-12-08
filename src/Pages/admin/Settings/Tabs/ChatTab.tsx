@@ -41,7 +41,6 @@
 
 import React, { useState } from "react";
 import {
-   Alert,
    Box,
    Button,
    CircularProgress,
@@ -82,6 +81,7 @@ import {
    playNotificationSound,
    resolveNotificationPrefs,
 } from "@src/lib/notificationPrefs";
+import { useSnackbar } from "@src/lib/snackbarContext";
 
 /** Section heading — same hierarchy as the System tab. */
 function SectionHeader({
@@ -226,6 +226,8 @@ export default function ChatTab({
    const [formText, setFormText] = useState("");
    const [qrSaving, setQrSaving] = useState(false);
    const [qrFormError, setQrFormError] = useState<string | null>(null);
+   const { showSnackbar } = useSnackbar();
+   React.useEffect(() => { if (qrFormError) showSnackbar(qrFormError, "error"); }, [qrFormError, showSnackbar]);
 
    const resetForm = () => {
       setEditingId(null);
@@ -511,38 +513,25 @@ export default function ChatTab({
                )}
                {qrLoadError && (
                   <Box sx={{ py: 1 }}>
-                     <Alert
-                        severity="error"
-                        action={
-                           <Button color="inherit" size="small" onClick={() => void qrRefresh()}>
-                              Retry
-                           </Button>
-                        }
-                     >
-                        {qrLoadError}
-                     </Alert>
+<Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.75, py: 1.25 }}>
+                        <Typography variant="body2" color="error">{qrLoadError}</Typography>
+                        <Button size="small" onClick={() => void qrRefresh()}>Retry</Button>
+                     </Stack>
                   </Box>
                )}
                {showMigration && (
                   <Box sx={{ py: 1 }}>
-                     <Alert
-                        severity="info"
-                        action={
-                           <Button
-                              color="inherit"
-                              size="small"
-                              disabled={importing}
-                              onClick={() => void importLegacy()}
-                           >
-                              {importing ? "Importing…" : "Import"}
-                           </Button>
-                        }
-                     >
-                        {localLegacy.length} quick{" "}
-                        {localLegacy.length === 1 ? "reply is" : "replies are"} saved on
-                        this device only. Import them to the store so everyone can use
-                        them.
-                     </Alert>
+<Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.75, py: 1.25 }}>
+                        <Typography variant="body2" color="text.secondary">
+                           {localLegacy.length} quick{" "}
+                           {localLegacy.length === 1 ? "reply is" : "replies are"} saved on
+                           this device only. Import them to the store so everyone can use
+                           them.
+                        </Typography>
+                        <Button size="small" disabled={importing} onClick={() => void importLegacy()}>
+                           {importing ? "Importing…" : "Import"}
+                        </Button>
+                     </Stack>
                   </Box>
                )}
                {!qrLoading && !qrLoadError && quickReplies.length === 0 && !editingId && (
@@ -608,9 +597,6 @@ export default function ChatTab({
                {isAdmin && (quickReplies.length > 0 || editingId) && <Divider />}
                {isAdmin && (
                <Stack spacing={1.5} sx={{ py: 1.5 }}>
-                  {qrFormError && (
-                     <Alert severity="error">{qrFormError}</Alert>
-                  )}
                   <SettingsField label="Title (optional)">
                      <TextField
                         size="small"

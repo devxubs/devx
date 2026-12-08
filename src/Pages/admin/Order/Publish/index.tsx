@@ -6,7 +6,6 @@
 // behaviour of loading the order and updating it via PUT /api/orders/:id.
 // No other page, shared component or global style is modified by this page.
 import {
-   Alert,
    Button,
    CircularProgress,
    Container,
@@ -324,31 +323,17 @@ const Publish = () => {
             </Stack>
 
             {oc.restorableDraft && !editId && (
-               <Alert
-                  severity="info"
-                  action={
-                     <Stack direction="row" spacing={1}>
-                        <Button
-                           size="small"
-                           color="inherit"
-                           onClick={oc.restoreDraft}
-                        >
-                           Restore
-                        </Button>
-                        <Button
-                           size="small"
-                           color="inherit"
-                           onClick={oc.clearDraft}
-                        >
-                           Discard
-                        </Button>
-                     </Stack>
-                  }
-               >
-                  You have a saved draft from{" "}
-                  {new Date(oc.restorableDraft.savedAt).toLocaleString()}.
-                  Restore it?
-               </Alert>
+               <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.75, py: 1.25 }}>
+                  <Typography variant="body2" color="text.secondary">
+                     You have a saved draft from{" "}
+                     {new Date(oc.restorableDraft.savedAt).toLocaleString()}.
+                     Restore it?
+                  </Typography>
+                  <Stack direction="row" spacing={1}>
+                     <Button size="small" onClick={oc.restoreDraft}>Restore</Button>
+                     <Button size="small" onClick={oc.clearDraft}>Discard</Button>
+                  </Stack>
+               </Stack>
             )}
 
             <Grid container spacing={2} alignItems="flex-start">

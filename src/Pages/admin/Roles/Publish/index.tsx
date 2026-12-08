@@ -7,7 +7,6 @@ import {
    TextField,
    InputAdornment,
    useMediaQuery,
-   Alert,
    Chip,
    Typography,
 } from "@mui/material";
@@ -629,7 +628,7 @@ const Publish = () => {
                 all. They are now listed, read-only, so what will be
                 preserved on save is visible before saving. */}
             {Object.keys(extraPermissions).length > 0 && (
-               <Alert severity="info" sx={{ alignItems: "flex-start" }}>
+               <Stack spacing={0.5}>
                   <Typography variant="body2" fontWeight={600} gutterBottom>
                      Additional permissions kept on save
                   </Typography>
@@ -645,7 +644,7 @@ const Publish = () => {
                            <Chip key={key} label={key} size="small" variant="outlined" />
                         ))}
                   </Stack>
-               </Alert>
+               </Stack>
             )}
 
             <Stack

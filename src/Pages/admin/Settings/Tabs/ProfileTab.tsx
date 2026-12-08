@@ -23,7 +23,6 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
-   Alert,
    Avatar,
    Box,
    Button,
@@ -35,6 +34,7 @@ import {
    Typography,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
+import { useSnackbar } from "@src/lib/snackbarContext";
 import SettingsField from "./SettingsField";
 
 // Compact treatment (same approach and measurements as the
@@ -55,11 +55,6 @@ const profileCompactSx = {
    "&.profile-compact .MuiTypography-caption": {
       fontSize: 11,
       lineHeight: 1.4,
-   },
-   "&.profile-compact .MuiAlert-root": {
-      paddingTop: "4px",
-      paddingBottom: "4px",
-      fontSize: "0.8125rem",
    },
 };
 
@@ -208,6 +203,11 @@ export default function ProfileTab() {
       }
    };
 
+   const { showSnackbar } = useSnackbar();
+   useEffect(() => { if (loadFailed) showSnackbar("Could not load your profile.", "error"); }, [loadFailed, showSnackbar]);
+   useEffect(() => { if (pictureError) showSnackbar(pictureError, "error"); }, [pictureError, showSnackbar]);
+   useEffect(() => { if (pwError) showSnackbar(pwError, "error"); }, [pwError, showSnackbar]);
+   useEffect(() => { if (pwSuccess) showSnackbar(pwSuccess, "success"); }, [pwSuccess, showSnackbar]);
    const displayName = me?.name || me?.email || "Your account";
 
    return (
@@ -221,7 +221,7 @@ export default function ProfileTab() {
                change it.
             </Typography>
             {loadFailed ? (
-               <Alert severity="error">Could not load your profile.</Alert>
+               <Typography variant="body2" color="error">Could not load your profile.</Typography>
             ) : (
                <Stack direction="row" spacing={1.5} alignItems="center">
                   {/* The picture itself is the upload control
@@ -337,11 +337,6 @@ export default function ProfileTab() {
                   if (file) void handleFile(file);
                }}
             />
-            {pictureError && (
-               <Alert severity="error" sx={{ mt: 1.25 }}>
-                  {pictureError}
-               </Alert>
-            )}
          </Box>
 
          <Box>
@@ -427,16 +422,6 @@ export default function ProfileTab() {
                      />
                   </SettingsField>
                </Stack>
-               {pwError && (
-                  <Alert severity="error" sx={{ mt: 1.25 }}>
-                     {pwError}
-                  </Alert>
-               )}
-               {pwSuccess && (
-                  <Alert severity="success" sx={{ mt: 1.25 }}>
-                     {pwSuccess}
-                  </Alert>
-               )}
                <Box sx={{ mt: 1.5 }}>
                   <Button
                      variant="contained"

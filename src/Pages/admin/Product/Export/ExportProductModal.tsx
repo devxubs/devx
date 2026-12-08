@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Stack, Alert, Box, Typography, Paper } from "@mui/material";
+import { Stack, Box, Typography, Paper } from "@mui/material";
 import CustomModal from "@src/components/Modal";
 import { ExportProductModalProps } from "./types/export.types";
 import { useProductExport } from "./hooks/useProductExport";
@@ -107,7 +107,7 @@ export default function ExportProductModal({
                </Typography>
 
                {format === "csv" ? (
-                  <Alert severity="info">
+                  <Stack spacing={0.5}>
                      <Typography variant="body2" fontWeight={600}>
                         CSV Plain Tabular Format
                      </Typography>
@@ -117,7 +117,7 @@ export default function ExportProductModal({
                         be exported directly as structured comma-separated
                         values with formula injection protection.
                      </Typography>
-                  </Alert>
+                  </Stack>
                ) : (
                   <Box>
                      <ExportDesignSettings

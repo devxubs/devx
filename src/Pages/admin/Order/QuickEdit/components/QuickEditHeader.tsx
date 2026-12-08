@@ -1,6 +1,5 @@
 import React from "react";
 import {
-   Alert,
    Chip,
    CircularProgress,
    Stack,
@@ -13,6 +12,7 @@ import {
    resolveStatusInput,
    statusColorFor,
 } from "@src/lib/orderStatusRegistry";
+import { useSnackbar } from "@src/lib/snackbarContext";
 
 interface QuickEditHeaderProps {
    effectiveOrderId?: string;
@@ -32,6 +32,13 @@ export const QuickEditHeader: React.FC<QuickEditHeaderProps> = ({
    onClearError,
 }) => {
    const theme = useTheme();
+   const { showSnackbar } = useSnackbar();
+   React.useEffect(() => {
+      if (errorMessage) {
+         showSnackbar(errorMessage, "error");
+         onClearError?.();
+      }
+   }, [errorMessage, onClearError, showSnackbar]);
 
    // BUG-C1 follow-through (Full Live QA Audit fix round): save
    // errors — including the server's "An order in status CANCELLED
@@ -67,11 +74,6 @@ export const QuickEditHeader: React.FC<QuickEditHeaderProps> = ({
 
    return (
       <Stack spacing={1.5}>
-         {errorMessage && (
-            <Alert severity="error" onClose={onClearError}>
-               {errorMessage}
-            </Alert>
-         )}
          {/* Order Badges Header Banner */}
          {effectiveOrderId && (
             <Stack
