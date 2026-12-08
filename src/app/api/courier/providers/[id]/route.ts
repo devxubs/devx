@@ -40,13 +40,25 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
    const { id } = await params;
    const existing = await find(id);
    if (!existing) return NextResponse.json({ error: "Courier provider not found." }, { status: 404 });
-   const refs = await providerReferenceCount(prisma, existing);
-   if (refs > 0) {
+   try {
+      const refs = await providerReferenceCount(prisma, existing);
+      if (refs > 0) {
+         return NextResponse.json(
+            { error: `This courier is referenced by ${refs} order/shipment record(s) and cannot be deleted. Deactivate it instead.` },
+            { status: 409 },
+         );
+      }
+      await prisma.courierProvider.delete({ where: { id } });
+      return NextResponse.json({ ok: true });
+   } catch (err: any) {
+      // Surface a clear error instead of an opaque 500 (e.g. the
+      // CourierProvider table missing in the connected database).
+      const missingTable = String(err?.message ?? "").includes("does not exist");
       return NextResponse.json(
-         { error: `This courier is referenced by ${refs} order/shipment record(s) and cannot be deleted. Deactivate it instead.` },
-         { status: 409 },
+         { error: missingTable
+            ? "Courier provider table is missing in the connected database. Run prisma db push against the app database."
+            : "Could not delete courier provider." },
+         { status: missingTable ? 503 : 500 },
       );
    }
-   await prisma.courierProvider.delete({ where: { id } });
-   return NextResponse.json({ ok: true });
 }

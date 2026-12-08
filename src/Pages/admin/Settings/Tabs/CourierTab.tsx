@@ -261,6 +261,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    const [providerModal, setProviderModal] = useState<{ provider: CourierProviderView | null; readOnly: boolean } | null>(null);
    const [providerError, setProviderError] = useState<string | null>(null);
    const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
+   const [togglingProvider, setTogglingProvider] = useState<string | null>(null);
 
    const loadStatus = async () => {
       try {
@@ -309,13 +310,32 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    };
 
    const toggleProviderActive = async (provider: CourierProviderView) => {
-      setProviderError(null);
-      const res = await fetch(`/api/courier/providers/${provider.id}`, {
-         method: "PUT", headers: { "Content-Type": "application/json" },
-         body: JSON.stringify({ isActive: !provider.isActive }),
-      });
-      if (!res.ok) { const d = await res.json().catch(() => ({})); showSnackbar(d?.error || "Could not update courier.", "error"); return; }
-      void loadProviders();
+      if (togglingProvider) return;
+      setTogglingProvider(provider.id);
+      // Optimistic switch; restored on failure.
+      setDynamicProviders((prev) => prev.map((p) =>
+         p.id === provider.id ? { ...p, isActive: !provider.isActive } : p));
+      try {
+         const res = await fetch(`/api/courier/providers/${provider.id}`, {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ isActive: !provider.isActive }),
+         });
+         if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            setDynamicProviders((prev) => prev.map((p) =>
+               p.id === provider.id ? { ...p, isActive: provider.isActive } : p));
+            showSnackbar(d?.error || "Could not update courier status.", "error");
+            return;
+         }
+         showSnackbar(`${provider.name} ${provider.isActive ? "deactivated" : "activated"}.`, "success");
+         void loadProviders();
+      } catch {
+         setDynamicProviders((prev) => prev.map((p) =>
+            p.id === provider.id ? { ...p, isActive: provider.isActive } : p));
+         showSnackbar("Could not update courier status.", "error");
+      } finally {
+         setTogglingProvider(null);
+      }
    };
 
    const deleteProvider = async (provider: CourierProviderView) => {
@@ -429,7 +449,18 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                     label={providers.find((p) => p.provider === provider.adapterId)?.configured ? "Configured" : "Not configured"} />
                               )}
                            </Stack>
-                           <Icon icon={expanded ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"} size="small" />
+                           <Stack direction="row" spacing={1} alignItems="center">
+                              {credentials && (
+                                 <span onClick={(e) => e.stopPropagation()}>
+                                    <CustomSwitch
+                                       checked={provider.isActive}
+                                       disabled={togglingProvider === provider.id}
+                                       onChange={() => void toggleProviderActive(provider)}
+                                    />
+                                 </span>
+                              )}
+                              <Icon icon={expanded ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"} size="small" />
+                           </Stack>
                         </Stack>
                         <Collapse in={expanded}>
                            <Stack spacing={1} sx={{ px: 1.75, pb: 1.5 }}>
@@ -454,10 +485,6 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                           {testing === provider.adapterId ? "Testing…" : "Test Connection"}
                                        </Button>
                                     )}
-                                    <Button size="small" variant="outlined" sx={actionButtonSx}
-                                       onClick={() => void toggleProviderActive(provider)}>
-                                       {provider.isActive ? "Deactivate" : "Activate"}
-                                    </Button>
                                     <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
                                        onClick={() => setDeleteTarget(provider)}>Delete</Button>
                                  </Stack>
