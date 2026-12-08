@@ -72,6 +72,7 @@ export const QuickEditCustomerSection: React.FC<
    const courierOptionsState = useCourierOptions();
    const courierGroups = buildCourierOptions(
       courierOptionsState.apiProviders.map((p) => p.label),
+      courierOptionsState.manualCouriers,
    );
    const COURIER_OPTIONS = [
       "None",

@@ -7,6 +7,7 @@ import {
    resolveBookingSwitches,
    type CourierProviderId,
 } from "@src/lib/courier/config";
+import { activeManualProviderNames } from "@src/lib/courier/providers";
 import {
    MANUAL_COURIER_NAMES,
    resolveDefaultCourierName,
@@ -89,9 +90,17 @@ export async function GET(request: NextRequest) {
       )
       .map((p) => p.provider);
 
+   // Dynamic providers: active manual couriers from the database
+   // (plus generic delivery options). Falls back to the static
+   // list only when the provider table is unavailable.
+   const dynamicManual = await activeManualProviderNames();
+   const manualCouriers = dynamicManual
+      ? [...dynamicManual, "Manual/Direct", "Home Delivery", "Store Pickup", "In-House Delivery"]
+      : [...MANUAL_COURIER_NAMES];
+
    return NextResponse.json({
       apiProviders,
-      manualCouriers: [...MANUAL_COURIER_NAMES],
+      manualCouriers,
       defaultCourierName,
       defaultCourierStatus,
       liveBookingEnabled: switches.globalEnabled,

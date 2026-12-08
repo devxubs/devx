@@ -30,7 +30,7 @@ import { CourierApiError } from "@src/lib/courier/errors";
 // Steadfast: GET /get_balance — documented non-mutating
 // authenticated endpoint; creates nothing.
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
 
@@ -168,4 +168,23 @@ export async function POST(request: NextRequest) {
          message: "Pathao could not be reached from the server (network error).",
       });
    }
+}
+
+export async function POST(request: NextRequest) {
+   const response = await handlePost(request);
+   // Persist last test result on the provider row (best-effort).
+   try {
+      const data = await response.clone().json().catch(() => null);
+      if (data?.provider && typeof data.verified === "boolean") {
+         await prisma.courierProvider.updateMany({
+            where: { adapterId: data.provider },
+            data: {
+               lastTestAt: new Date(),
+               lastTestOk: data.verified,
+               lastTestMessage: typeof data.message === "string" ? data.message.slice(0, 300) : null,
+            },
+         });
+      }
+   } catch { /* provider table may not exist yet */ }
+   return response;
 }

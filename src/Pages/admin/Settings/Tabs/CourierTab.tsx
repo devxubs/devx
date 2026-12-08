@@ -25,7 +25,7 @@ import {
    resolveDefaultCourierName,
    resolveDefaultCourierStatus,
 } from "@src/lib/courierSubmission";
-import { COURIER_REGISTRY } from "@src/lib/courierRegistry";
+import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
 
 interface CourierTabProps {
    values: any;
@@ -253,6 +253,9 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
    const [testing, setTesting] = useState<string | null>(null);
    const [advancedOpen, setAdvancedOpen] = useState(false);
+   const [dynamicProviders, setDynamicProviders] = useState<CourierProviderView[]>([]);
+   const [providerModal, setProviderModal] = useState<{ provider: CourierProviderView | null; readOnly: boolean } | null>(null);
+   const [providerError, setProviderError] = useState<string | null>(null);
 
    const loadStatus = async () => {
       try {
@@ -280,14 +283,41 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
       }
    };
 
+   const loadProviders = async () => {
+      try {
+         const res = await fetch("/api/courier/providers");
+         if (!res.ok) { setDynamicProviders([]); return; }
+         const data = await res.json();
+         setDynamicProviders(Array.isArray(data?.providers) ? data.providers : []);
+      } catch { setDynamicProviders([]); }
+   };
+
    useEffect(() => {
       void loadStatus();
       void loadCredentials();
+      void loadProviders();
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, []);
 
    const refreshAll = async () => {
-      await Promise.all([loadStatus(), loadCredentials()]);
+      await Promise.all([loadStatus(), loadCredentials(), loadProviders()]);
+   };
+
+   const toggleProviderActive = async (provider: CourierProviderView) => {
+      setProviderError(null);
+      const res = await fetch(`/api/courier/providers/${provider.id}`, {
+         method: "PUT", headers: { "Content-Type": "application/json" },
+         body: JSON.stringify({ isActive: !provider.isActive }),
+      });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); setProviderError(d?.error || "Could not update courier."); return; }
+      void loadProviders();
+   };
+
+   const deleteProvider = async (provider: CourierProviderView) => {
+      setProviderError(null);
+      const res = await fetch(`/api/courier/providers/${provider.id}`, { method: "DELETE" });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); setProviderError(d?.error || "Could not delete courier."); return; }
+      void loadProviders();
    };
 
    const runTest = async (provider: string) => {
@@ -328,8 +358,12 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    // providers first, then manual names. Free text stays
    // allowed, so a stored default naming an unconfigured
    // provider remains valid and editable.
+   const activeManualNames = dynamicProviders
+      .filter((p) => p.isActive && p.integrationType === "MANUAL")
+      .map((p) => p.name);
    const defaultCourierGroups = buildCourierOptions(
       providers.filter((p) => p.configured).map((p) => p.label),
+      activeManualNames.length > 0 ? [...activeManualNames, "Manual/Direct", "Home Delivery", "Store Pickup", "In-House Delivery"] : undefined,
    );
    const defaultCourierOptions = [
       ...defaultCourierGroups.api,
@@ -492,6 +526,71 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
 
          <Divider />
 
+         {/* ── Dynamic Courier Providers ─────────────────────── */}
+         <Stack spacing={1.5}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+               <SectionHeader title="All Courier Providers" description="Add and manage manual and API couriers. Inactive couriers are hidden from new assignments." />
+               {credentials && (
+                  <Button variant="contained" size="small" sx={actionButtonSx}
+                     onClick={() => setProviderModal({ provider: null, readOnly: false })}>
+                     + Add Courier
+                  </Button>
+               )}
+            </Stack>
+            {providerError && <Typography variant="caption" color="error.main">{providerError}</Typography>}
+            {dynamicProviders.length === 0 ? (
+               <Typography variant="body2" color="text.secondary">
+                  No couriers yet.{credentials ? " Use + Add Courier to create one." : ""}
+               </Typography>
+            ) : (
+               <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
+                  {dynamicProviders.map((provider, index) => (
+                     <Stack key={provider.id} direction="row" spacing={1} alignItems="center"
+                        justifyContent="space-between" flexWrap="wrap" useFlexGap
+                        sx={{ px: 1.75, py: 1.25, ...(index > 0 && { borderTop: "1px solid", borderColor: "divider" }) }}>
+                        <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                              <Icon icon="solar:delivery-bold" size="18px" />
+                              <Typography variant="subtitle2" fontWeight={600}>{provider.displayName || provider.name}</Typography>
+                              <Chip size="small" variant="outlined" sx={chipSx}
+                                 label={provider.integrationType === "API" ? `API · ${provider.adapterId}` : "Manual"} />
+                              <Chip size="small" variant="outlined" sx={chipSx}
+                                 label={provider.isActive ? "Active" : "Inactive"} />
+                           </Stack>
+                           <Typography variant="caption" color="text.secondary">
+                              Updated {new Date(provider.updatedAt).toLocaleDateString()}
+                              {provider.lastTestAt ? ` · Last test ${provider.lastTestOk ? "passed" : "failed"} ${new Date(provider.lastTestAt).toLocaleDateString()}` : ""}
+                           </Typography>
+                        </Stack>
+                        {credentials && (
+                           <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                              <Button size="small" variant="outlined" sx={actionButtonSx}
+                                 onClick={() => setProviderModal({ provider, readOnly: true })}>View</Button>
+                              <Button size="small" variant="outlined" sx={actionButtonSx}
+                                 onClick={() => setProviderModal({ provider, readOnly: false })}>Edit</Button>
+                              {provider.integrationType === "API" && provider.adapterId && (
+                                 <Button size="small" variant="outlined" sx={actionButtonSx}
+                                    disabled={testing === provider.adapterId}
+                                    onClick={() => void runTest(provider.adapterId as string)}>
+                                    {testing === provider.adapterId ? "Testing…" : "Test Connection"}
+                                 </Button>
+                              )}
+                              <Button size="small" variant="outlined" sx={actionButtonSx}
+                                 onClick={() => void toggleProviderActive(provider)}>
+                                 {provider.isActive ? "Deactivate" : "Activate"}
+                              </Button>
+                              <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
+                                 onClick={() => void deleteProvider(provider)}>Delete</Button>
+                           </Stack>
+                        )}
+                     </Stack>
+                  ))}
+               </Box>
+            )}
+         </Stack>
+
+         <Divider />
+
          {/* ── Delivery Defaults ─────────────────────────────── */}
          <Stack spacing={1.5}>
             <SectionHeader
@@ -597,53 +696,6 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
 
          <Divider />
 
-         {/* ── Bangladesh Courier Registry ───────────────────── */}
-         <Stack spacing={1.5}>
-            <Typography variant="subtitle1" fontWeight={700}>
-               Bangladesh Courier Registry
-            </Typography>
-            <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1 }}>
-               {COURIER_REGISTRY.map((entry, index) => (
-                  <Stack
-                     key={entry.id}
-                     direction="row"
-                     spacing={1}
-                     alignItems="center"
-                     justifyContent="space-between"
-                     sx={{
-                        px: 1.75,
-                        py: 1,
-                        borderTop: index === 0 ? 0 : 1,
-                        borderColor: "divider",
-                     }}
-                  >
-                     <Stack spacing={0}>
-                        <Typography variant="body2" fontWeight={600}>
-                           {entry.label}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                           {entry.authNote}
-                        </Typography>
-                     </Stack>
-                     <Chip
-                        size="small"
-                        variant="outlined"
-                        label={
-                           entry.apiStatus === "integrated"
-                              ? "API integrated"
-                              : entry.apiStatus === "api-available-not-integrated"
-                                ? "Manual · API not integrated"
-                                : "Manual"
-                        }
-                        sx={chipSx}
-                     />
-                  </Stack>
-               ))}
-            </Box>
-         </Stack>
-
-         <Divider />
-
          {/* ── Advanced Configuration (collapsed) ────────────── */}
          <Stack spacing={1}>
             <Stack
@@ -740,6 +792,13 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             </Collapse>
          </Stack>
 
+         <CourierProviderModal
+            open={providerModal !== null}
+            provider={providerModal?.provider ?? null}
+            readOnly={providerModal?.readOnly}
+            onClose={() => setProviderModal(null)}
+            onSaved={() => void loadProviders()}
+         />
          <CourierCredentialModal
             open={configureProvider !== null}
             health={activeHealth}

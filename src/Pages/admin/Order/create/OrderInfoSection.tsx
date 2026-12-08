@@ -49,6 +49,7 @@ const OrderInfoSection = ({ orderSource, status, courier, onChange }: OrderInfoS
    const courierOptionsState = useCourierOptions();
    const courierGroups = buildCourierOptions(
       courierOptionsState.apiProviders.map((p) => p.label),
+      courierOptionsState.manualCouriers,
    );
    const courierOptions = [
       "",

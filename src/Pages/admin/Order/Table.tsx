@@ -189,6 +189,7 @@ const OrderTable = () => {
    const courierOptions = useCourierOptions();
    const courierGroups = buildCourierOptions(
       courierOptions.apiProviders.map((p) => p.label),
+      courierOptions.manualCouriers,
    );
    const bulkCourierOptions = [
       ...courierGroups.api.map((label) => ({

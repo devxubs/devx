@@ -55,6 +55,7 @@ model User {
   twoFactorChallenges    TwoFactorChallenge[]
   courierCredentialsUpdated CourierCredential[] @relation("CourierCredentialUpdater")
   courierShipmentsCreated CourierShipment[] @relation("CourierShipmentCreator")
+  courierProvidersCreated CourierProvider[] @relation("CourierProviderCreator")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -181,6 +182,49 @@ model CourierShipmentEvent {
   createdAt      DateTime @default(now())
 
   @@index([shipmentId, createdAt])
+}
+
+// Dynamic Courier Management: one row per admin-managed courier
+// provider. Manual providers are unlimited; API providers must
+// name a supported adapter ("steadfast" | "pathao") — arbitrary
+// API configs are never treated as functional integrations.
+// Credentials are NEVER stored here: they stay in the encrypted
+// CourierCredential store, referenced by credentialKey (defaults
+// to the adapter id; a distinct key allows multiple accounts for
+// the same courier later without schema change). name is the
+// assignment string written to Order.courier and is unique for
+// duplicate protection; historical Order.courier values are
+// never rewritten. Deletion is blocked in the API layer when
+// orders/shipments reference the provider (deactivate instead).
+model CourierProvider {
+  id                  String   @id @default(cuid())
+  name                String   @unique // assignment name, e.g. "Steadfast", "RedX"
+  displayName         String?
+  description         String?  @db.Text
+  logoUrl             String?
+  websiteUrl          String?
+  supportPhone        String?
+  supportEmail        String?
+  supportAddress      String?  @db.Text
+  integrationType     String   // "API" | "MANUAL"
+  adapterId           String?  // supported adapter when API, else null
+  credentialKey       String?  // CourierCredential.provider key when API
+  isActive            Boolean  @default(true)
+  trackingEnabled     Boolean  @default(true)
+  trackingUrlTemplate String?  // may contain {trackingId}
+  deliveryConfig      Json?    // charges/COD/return/ETA in BDT (validated in API)
+  sortOrder           Int      @default(0)
+  lastTestAt          DateTime?
+  lastTestOk          Boolean?
+  lastTestMessage     String?
+  createdById         String?
+  createdBy           User?    @relation("CourierProviderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByLabel      String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@index([adapterId])
 }
 
 enum UserStatus {

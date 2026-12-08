@@ -52,10 +52,11 @@ export type CourierStatus = (typeof COURIER_STATUSES)[number];
  */
 export const API_COURIER_NAMES = ["Steadfast", "Pathao"] as const;
 
-import { MANUAL_REGISTRY_NAMES } from "./courierRegistry";
-
+// Fallback only, used when the dynamic provider table is
+// unavailable; active providers normally come from the database.
 export const MANUAL_COURIER_NAMES = [
-   ...MANUAL_REGISTRY_NAMES,
+   "RedX", "E-Courier", "Paperfly", "CarryBee", "Delivery Tiger",
+   "Sundarban", "SA Paribahan", "Janani Express", "Karatoa Courier", "PandaGo",
    "Manual/Direct",
    "Home Delivery",
    "Store Pickup",
@@ -89,12 +90,14 @@ export interface CourierOptionGroups {
  */
 export function buildCourierOptions(
    configuredApiLabels: readonly string[] | null | undefined,
+   manualNames?: readonly string[] | null,
 ): CourierOptionGroups {
    const configured = new Set(
       (configuredApiLabels || []).map((label) => String(label).trim()),
    );
    const api = API_COURIER_NAMES.filter((label) => configured.has(label));
-   const manual = MANUAL_COURIER_NAMES.filter(
+   const manualSource = manualNames && manualNames.length > 0 ? manualNames : MANUAL_COURIER_NAMES;
+   const manual = [...new Set(manualSource.map((n) => String(n).trim()).filter(Boolean))].filter(
       (name) => !(API_COURIER_NAMES as readonly string[]).includes(name),
    );
    return { api: [...api], manual: [...manual] };

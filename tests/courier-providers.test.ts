@@ -1,0 +1,52 @@
+import { describe, it, expect, vi } from "vitest";
+vi.mock("@src/lib/prisma", () => ({ prisma: {} }));
+import {
+   validateProviderInput, validateDeliveryConfig, ensureSeedProviders,
+   activeManualProviderNames, providerReferenceCount,
+} from "@src/lib/courier/providers";
+
+describe("dynamic courier providers", () => {
+   it("manual provider needs only a name", () => {
+      const r = validateProviderInput({ name: "My Courier", integrationType: "MANUAL" });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.data.adapterId).toBeNull();
+   });
+   it("API provider requires a supported adapter", () => {
+      expect(validateProviderInput({ name: "X", integrationType: "API", adapterId: "redx" }).ok).toBe(false);
+      const r = validateProviderInput({ name: "X", integrationType: "API", adapterId: "pathao" });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.data.credentialKey).toBe("pathao");
+   });
+   it("rejects missing name and bad email", () => {
+      expect(validateProviderInput({ integrationType: "MANUAL" }).ok).toBe(false);
+      expect(validateProviderInput({ name: "X", integrationType: "MANUAL", supportEmail: "nope" }).ok).toBe(false);
+   });
+   it("delivery config validates BDT amounts", () => {
+      expect(validateDeliveryConfig({ insideDhakaCharge: -5 }).ok).toBe(false);
+      expect(validateDeliveryConfig({ codPercentage: 101 }).ok).toBe(false);
+      const r = validateDeliveryConfig({ insideDhakaCharge: 60, codSupported: true });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.value?.insideDhakaCharge).toBe(60);
+   });
+   it("seeding is create-only and idempotent", async () => {
+      const upsert = vi.fn(async () => ({}));
+      await ensureSeedProviders({ courierProvider: { upsert } });
+      expect(upsert).toHaveBeenCalledTimes(2);
+      for (const call of upsert.mock.calls) expect((call as any)[0].update).toEqual({});
+   });
+   it("active manual names come from the database", async () => {
+      const db = { courierProvider: {
+         upsert: vi.fn(async () => ({})),
+         findMany: vi.fn(async () => [{ name: "Alpha" }, { name: "Beta" }]),
+      } };
+      expect(await activeManualProviderNames(db)).toEqual(["Alpha", "Beta"]);
+   });
+   it("reference count covers orders and shipments", async () => {
+      const db = {
+         order: { count: vi.fn(async () => 3) },
+         courierShipment: { count: vi.fn(async () => 2) },
+      };
+      expect(await providerReferenceCount(db, { name: "Steadfast", adapterId: "steadfast" })).toBe(5);
+      expect(await providerReferenceCount(db, { name: "Manual X", adapterId: null })).toBe(3);
+   });
+});
