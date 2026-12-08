@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-   Alert,
    Box,
    Button,
    Chip,
@@ -12,6 +11,7 @@ import {
    Typography,
 } from "@mui/material";
 import CustomModal from "@src/components/Modal";
+import { useSnackbar } from "@src/lib/snackbarContext";
 
 // Phase C2: shipment details + actions for one order. Actions
 // are server-gated (order_update); this panel only presents
@@ -29,6 +29,7 @@ export default function CourierShipmentPanel({
    const [shipments, setShipments] = React.useState<any[]>([]);
    const [loading, setLoading] = React.useState(false);
    const [error, setError] = React.useState<string | null>(null);
+   const { showSnackbar } = useSnackbar();
    const [workingId, setWorkingId] = React.useState<string | null>(null);
    const [adoptId, setAdoptId] = React.useState<Record<string, string>>({});
    const [returnReason, setReturnReason] = React.useState<
@@ -47,11 +48,11 @@ export default function CourierShipmentPanel({
          if (!res.ok) throw new Error(data?.error || "Failed to load shipments.");
          setShipments(data.shipments || []);
       } catch (err) {
-         setError(err instanceof Error ? err.message : "Failed to load.");
+         showSnackbar(err instanceof Error ? err.message : "Failed to load.", "error");
       } finally {
          setLoading(false);
       }
-   }, [order]);
+   }, [order, showSnackbar]);
 
    React.useEffect(() => {
       load();
@@ -75,7 +76,7 @@ export default function CourierShipmentPanel({
          if (!res.ok) throw new Error(data?.error || "Action failed.");
          await load();
       } catch (err) {
-         setError(err instanceof Error ? err.message : "Action failed.");
+         showSnackbar(err instanceof Error ? err.message : "Action failed.", "error");
          await load();
       } finally {
          setWorkingId(null);
@@ -91,13 +92,13 @@ export default function CourierShipmentPanel({
          title={`Courier shipments — ${order.orderId}`}
       >
          <Stack spacing={2}>
-            {error && <Alert severity="error">{error}</Alert>}
+
             {loading && <Typography variant="body2">Loading…</Typography>}
             {!loading && shipments.length === 0 && (
-               <Alert severity="info">
+               <Typography variant="body2" color="text.secondary">
                   No API shipments for this order. Manual courier
                   assignment does not create shipments here.
-               </Alert>
+               </Typography>
             )}
             {shipments.map((s) => {
                const returnRequested = (s.events || []).some(
@@ -168,7 +169,7 @@ export default function CourierShipmentPanel({
                            · Attempts: {s.attemptCount}
                         </Typography>
                         {s.failureReason && (
-                           <Alert severity="warning">{s.failureReason}</Alert>
+                           <Typography variant="body2" color="text.secondary">{s.failureReason}</Typography>
                         )}
 
                         <Stack direction="row" spacing={1} flexWrap="wrap">
@@ -214,11 +215,11 @@ export default function CourierShipmentPanel({
 
                         {s.bookingState === "BOOKING" && (
                            <Stack spacing={1}>
-                              <Alert severity="warning">
+                              <Typography variant="body2" color="text.secondary">
                                  Booking outcome uncertain. Check the{" "}
                                  {s.provider} merchant panel before
                                  confirming — never retry blindly.
-                              </Alert>
+                              </Typography>
                               <Stack direction="row" spacing={1}>
                                  <TextField
                                     size="small"

@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-   Alert,
    Button,
    Checkbox,
    FormControlLabel,
@@ -12,6 +11,7 @@ import {
    Typography,
 } from "@mui/material";
 import CustomModal from "@src/components/Modal";
+import { useSnackbar } from "@src/lib/snackbarContext";
 import { useCourierOptions } from "@src/lib/useCourierOptions";
 
 // Phase C2: explicit API booking confirmation. Selecting a
@@ -46,6 +46,7 @@ export default function CourierBookingModal({
    const [note, setNote] = React.useState("");
    const [working, setWorking] = React.useState(false);
    const [error, setError] = React.useState<string | null>(null);
+   const { showSnackbar } = useSnackbar();
    const [result, setResult] = React.useState<any>(null);
    const [needsDeliveredConfirm, setNeedsDeliveredConfirm] =
       React.useState(false);
@@ -108,7 +109,7 @@ export default function CourierBookingModal({
          setResult(data.shipment);
          onBooked?.();
       } catch (err) {
-         setError(err instanceof Error ? err.message : "Booking failed.");
+         showSnackbar(err instanceof Error ? err.message : "Booking failed.", "error");
       } finally {
          setWorking(false);
       }
@@ -143,20 +144,20 @@ export default function CourierBookingModal({
             </Stack>
 
             {result ? (
-               <Alert severity={result.bookingState === "BOOKED" ? "success" : "warning"}>
+               <Typography variant="body2">
                   {result.bookingState === "BOOKED"
                      ? `Booked with ${result.provider}. Consignment ${result.consignmentId}.`
                      : result.bookingState === "BOOKING"
                        ? "The provider outcome is uncertain. Do not retry — reconcile from Courier Shipments."
                        : `Booking failed: ${result.failureReason || "provider rejected the request."}`}
-               </Alert>
+               </Typography>
             ) : bookable.length === 0 ? (
-               <Alert severity="info">
+               <Typography variant="body2" color="text.secondary">
                   Live API booking is not enabled. An administrator must
                   configure provider credentials and turn on the booking
                   switches in Settings → Courier. Manual courier
                   assignment remains available.
-               </Alert>
+               </Typography>
             ) : (
                <>
                   <TextField
@@ -194,7 +195,7 @@ export default function CourierBookingModal({
                      inputProps={{ maxLength: 480 }}
                   />
                   {needsDeliveredConfirm && (
-                     <Alert severity="warning">
+                     <Typography variant="body2" color="text.secondary">
                         This order was already delivered by courier.
                         Rebooking creates a new consignment and requires
                         Admin confirmation.
@@ -209,12 +210,12 @@ export default function CourierBookingModal({
                            }
                            label="I am an Admin and confirm creating a new consignment"
                         />
-                     </Alert>
+                     </Typography>
                   )}
                </>
             )}
 
-            {error && <Alert severity="error">{error}</Alert>}
+
 
             <Stack direction="row" spacing={1} justifyContent="flex-end">
                <Button onClick={onClose} disabled={working}>
