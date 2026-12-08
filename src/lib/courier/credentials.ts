@@ -704,4 +704,29 @@ export async function saveProviderCredentials(
    };
 }
 
+/** Keys whose decrypted values must NEVER leave the server. */
+export const SENSITIVE_CREDENTIAL_KEYS = new Set([
+   "STEADFAST_SECRET_KEY",
+   "PATHAO_CLIENT_SECRET",
+   "PATHAO_PASSWORD",
+]);
+
+/** Admin-only reveal of NON-SENSITIVE stored values for the Configure
+ * modal. Secret keys/passwords are excluded — they stay encrypted at
+ * rest and are only ever used server-side. Env values never revealed. */
+export async function getStoredCredentialValues(
+   provider: CourierProviderId,
+   db: DbLike = prisma,
+   env: EnvLike = process.env,
+): Promise<Record<string, string>> {
+   const stored = await loadStored(db, provider, env);
+   if (!stored.values) return {};
+   const out: Record<string, string> = {};
+   for (const key of requiredKeys(provider)) {
+      if (SENSITIVE_CREDENTIAL_KEYS.has(key)) continue;
+      if (stored.values[key]) out[key] = stored.values[key];
+   }
+   return out;
+}
+
 export { getCourierEncryptionStatus };

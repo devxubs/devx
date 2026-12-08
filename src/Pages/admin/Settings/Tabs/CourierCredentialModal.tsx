@@ -60,22 +60,23 @@ export interface CourierProviderHealthView {
 interface FieldSpec {
    key: string;
    label: string;
-   placeholder: string;
+   /** Secret fields are never prefilled; blank preserves the stored value. */
+   secret?: boolean;
 }
 
 // Key NAMES are public (documented in .env.example); values are
 // never present in the browser.
 const PROVIDER_FIELDS: Record<string, FieldSpec[]> = {
    steadfast: [
-      { key: "STEADFAST_API_KEY", label: "API Key", placeholder: "Steadfast API key" },
-      { key: "STEADFAST_SECRET_KEY", label: "Secret Key", placeholder: "Steadfast secret key" },
+      { key: "STEADFAST_API_KEY", label: "API Key" },
+      { key: "STEADFAST_SECRET_KEY", label: "Secret Key", secret: true },
    ],
    pathao: [
-      { key: "PATHAO_CLIENT_ID", label: "Client ID", placeholder: "Pathao client ID" },
-      { key: "PATHAO_CLIENT_SECRET", label: "Client Secret", placeholder: "Pathao client secret" },
-      { key: "PATHAO_USERNAME", label: "Username", placeholder: "Merchant account username" },
-      { key: "PATHAO_PASSWORD", label: "Password", placeholder: "Merchant account password" },
-      { key: "PATHAO_STORE_ID", label: "Store ID", placeholder: "Approved store ID" },
+      { key: "PATHAO_CLIENT_ID", label: "Client ID" },
+      { key: "PATHAO_CLIENT_SECRET", label: "Client Secret", secret: true },
+      { key: "PATHAO_USERNAME", label: "Username" },
+      { key: "PATHAO_PASSWORD", label: "Password", secret: true },
+      { key: "PATHAO_STORE_ID", label: "Store ID" },
    ],
 };
 
@@ -99,18 +100,30 @@ export default function CourierCredentialModal({
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
    const [savedNote, setSavedNote] = useState<string | null>(null);
+   const [initialValues, setInitialValues] = useState<Record<string, string>>({});
 
    // Fresh, empty form on every open — no value is ever carried
    // over or prefilled, and Advanced starts collapsed.
    useEffect(() => {
-      if (open) {
+      if (open && health?.provider) {
          setValues({});
+         setInitialValues({});
          setBaseUrl("");
          setVisible({});
          setAdvancedOpen(false);
          setError(null);
          setSavedNote(null);
          setSaving(false);
+         // Load previously saved credentials into their fields
+         // (admin-only endpoint; stored values only).
+         fetch(`/api/courier/credentials?reveal=${health.provider}`)
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+               const loaded = (data?.values ?? {}) as Record<string, string>;
+               setValues(loaded);
+               setInitialValues(loaded);
+            })
+            .catch(() => {});
       }
    }, [open, health?.provider]);
 
@@ -149,7 +162,11 @@ export default function CourierCredentialModal({
       const submitted: Record<string, string> = {};
       for (const field of fields) {
          const value = (values[field.key] ?? "").trim();
-         if (value) submitted[field.key] = value;
+         // Only changed values are submitted; unchanged saved
+         // values are preserved exactly as stored.
+         if (value && value !== (initialValues[field.key] ?? "")) {
+            submitted[field.key] = value;
+         }
       }
       setSaving(true);
       try {
@@ -174,7 +191,7 @@ export default function CourierCredentialModal({
             setSavedNote(
                "Credentials validated with the provider and saved.",
             );
-            setValues({});
+            setInitialValues(values);
          } else {
             onClose();
          }
@@ -201,9 +218,7 @@ export default function CourierCredentialModal({
          <Box sx={{ overflowY: "auto", minHeight: 0 }}>
             <Stack spacing={2} sx={{ py: 1 }}>
                <Typography variant="body2" color="text.secondary">
-                  {editMode
-                     ? "Encrypted on the server before storage. Leave a field blank to keep its current value."
-                     : "Encrypted on the server before storage."}
+                  {"Encrypted on the server before storage."}
                </Typography>
                {savedNote && <Alert severity="success">{savedNote}</Alert>}
                {undecryptable && (
@@ -226,15 +241,18 @@ export default function CourierCredentialModal({
                      width="full"
                      label={field.label}
                      helper={
-                        keyIsSet(field.key)
-                           ? `Configured (${health.maskedHints?.[field.key] ?? "••••••••"}) — leave blank to keep it, or type a replacement. New values are validated with the provider before saving.`
-                           : "Not set — required. Validated with the provider before saving."
+                        field.secret
+                           ? keyIsSet(field.key)
+                              ? "Configured. Leave blank to keep it, or enter a new value to replace it."
+                              : "Required. Validated with the provider before saving."
+                           : keyIsSet(field.key)
+                             ? "Saved value loaded. Edit to replace it; new values are validated with the provider before saving."
+                             : "Required. Validated with the provider before saving."
                      }
                   >
                      <TextField
                         size="small"
                         fullWidth
-                        placeholder={health.maskedHints?.[field.key] ?? field.placeholder}
                         value={values[field.key] ?? ""}
                         onChange={(e) =>
                            setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
@@ -302,7 +320,6 @@ export default function CourierCredentialModal({
                            <TextField
                               size="small"
                               fullWidth
-                              placeholder={health.effectiveBaseUrl}
                               value={baseUrl}
                               onChange={(e) => setBaseUrl(e.target.value)}
                               autoComplete="off"

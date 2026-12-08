@@ -25,6 +25,7 @@ import {
    resolveDefaultCourierName,
    resolveDefaultCourierStatus,
 } from "@src/lib/courierSubmission";
+import { COURIER_REGISTRY } from "@src/lib/courierRegistry";
 
 interface CourierTabProps {
    values: any;
@@ -592,6 +593,53 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   </Typography>
                </Stack>
             )}
+         </Stack>
+
+         <Divider />
+
+         {/* ── Bangladesh Courier Registry ───────────────────── */}
+         <Stack spacing={1.5}>
+            <Typography variant="subtitle1" fontWeight={700}>
+               Bangladesh Courier Registry
+            </Typography>
+            <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1 }}>
+               {COURIER_REGISTRY.map((entry, index) => (
+                  <Stack
+                     key={entry.id}
+                     direction="row"
+                     spacing={1}
+                     alignItems="center"
+                     justifyContent="space-between"
+                     sx={{
+                        px: 1.75,
+                        py: 1,
+                        borderTop: index === 0 ? 0 : 1,
+                        borderColor: "divider",
+                     }}
+                  >
+                     <Stack spacing={0}>
+                        <Typography variant="body2" fontWeight={600}>
+                           {entry.label}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                           {entry.authNote}
+                        </Typography>
+                     </Stack>
+                     <Chip
+                        size="small"
+                        variant="outlined"
+                        label={
+                           entry.apiStatus === "integrated"
+                              ? "API integrated"
+                              : entry.apiStatus === "api-available-not-integrated"
+                                ? "Manual · API not integrated"
+                                : "Manual"
+                        }
+                        sx={chipSx}
+                     />
+                  </Stack>
+               ))}
+            </Box>
          </Stack>
 
          <Divider />

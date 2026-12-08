@@ -5,6 +5,7 @@ import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
 import { COURIER_PROVIDER_IDS, type CourierProviderId } from "@src/lib/courier/config";
 import {
    getAllProviderHealth,
+   getStoredCredentialValues,
    getCourierEncryptionStatus,
    maybeReencryptStored,
    saveProviderCredentials,
@@ -33,6 +34,11 @@ export async function GET(request: NextRequest) {
    // (compare-and-swap — see credentials.ts). Best-effort.
    for (const provider of COURIER_PROVIDER_IDS) {
       await maybeReencryptStored(prisma, provider, actor, auditCtx);
+   }
+   const reveal = request.nextUrl.searchParams.get("reveal");
+   if (reveal && COURIER_PROVIDER_IDS.includes(reveal as CourierProviderId)) {
+      const values = await getStoredCredentialValues(reveal as CourierProviderId);
+      return NextResponse.json({ provider: reveal, values });
    }
    const providers = await getAllProviderHealth();
    return NextResponse.json({

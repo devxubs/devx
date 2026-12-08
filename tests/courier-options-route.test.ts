@@ -90,10 +90,15 @@ describe("GET /api/courier/options payload", () => {
          apiProviders: [{ provider: "pathao", label: "Pathao" }],
          manualCouriers: [
             "RedX",
+            "E-Courier",
             "Paperfly",
+            "CarryBee",
+            "Delivery Tiger",
             "Sundarban",
             "SA Paribahan",
-            "E-Courier",
+            "Janani Express",
+            "Karatoa Courier",
+            "PandaGo",
             "Manual/Direct",
             "Home Delivery",
             "Store Pickup",
@@ -133,7 +138,7 @@ describe("GET /api/courier/options payload", () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.apiProviders).toEqual([]);
-      expect(body.manualCouriers.length).toBe(9);
+      expect(body.manualCouriers.length).toBe(14);
       expect(body.liveBookingEnabled).toBe(false);
    });
 

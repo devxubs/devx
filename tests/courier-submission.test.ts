@@ -245,7 +245,7 @@ describe("default courier name (Courier Center)", () => {
       expect(COURIER_NAMES).toContain("Steadfast");
       expect(COURIER_NAMES).toContain("Pathao");
       // Phase B: 2 API labels + 9 manual names, unified.
-      expect(COURIER_NAMES.length).toBe(11);
+      expect(COURIER_NAMES.length).toBe(16);
    });
 
    it("resolves the stored name, trimmed, or null when unset/invalid", () => {
@@ -277,10 +277,15 @@ describe("unified courier names and options (Phase B)", () => {
    it("manual names are complete, deduplicated, and API-free", () => {
       expect([...MANUAL_COURIER_NAMES]).toEqual([
          "RedX",
+         "E-Courier",
          "Paperfly",
+         "CarryBee",
+         "Delivery Tiger",
          "Sundarban",
          "SA Paribahan",
-         "E-Courier",
+         "Janani Express",
+         "Karatoa Courier",
+         "PandaGo",
          "Manual/Direct",
          "Home Delivery",
          "Store Pickup",

@@ -52,12 +52,10 @@ export type CourierStatus = (typeof COURIER_STATUSES)[number];
  */
 export const API_COURIER_NAMES = ["Steadfast", "Pathao"] as const;
 
+import { MANUAL_REGISTRY_NAMES } from "./courierRegistry";
+
 export const MANUAL_COURIER_NAMES = [
-   "RedX",
-   "Paperfly",
-   "Sundarban",
-   "SA Paribahan",
-   "E-Courier",
+   ...MANUAL_REGISTRY_NAMES,
    "Manual/Direct",
    "Home Delivery",
    "Store Pickup",

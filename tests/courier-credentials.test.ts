@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+   getStoredCredentialValues,
    maskCredentialHint,
    maybeReencryptStored,
    resolveProviderConfig,
@@ -494,5 +495,47 @@ describe("validate-before-save + masked hints", () => {
    it("mask hint never exposes short values", () => {
       expect(maskCredentialHint("abc")).toBe("••••••••");
       expect(maskCredentialHint("abcdefgh")).toBe("••••••••efgh");
+   });
+});
+
+describe("secret key protection (hardening)", () => {
+   it("reveal never returns secret keys, only non-sensitive values", async () => {
+      const db = makeDb();
+      await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-visible-1234", STEADFAST_SECRET_KEY: "top-secret-value" } },
+         ACTOR, undefined, ENC_ENV);
+      const revealed = await getStoredCredentialValues("steadfast", db, ENC_ENV);
+      expect(revealed).toEqual({ STEADFAST_API_KEY: "api-visible-1234" });
+      expect(JSON.stringify(revealed)).not.toContain("top-secret-value");
+      await saveProviderCredentials(db, "pathao", { values: PATHAO_VALUES }, ACTOR, undefined, ENC_ENV);
+      const pathao = await getStoredCredentialValues("pathao", db, ENC_ENV);
+      expect(Object.keys(pathao).sort()).toEqual(["PATHAO_CLIENT_ID", "PATHAO_STORE_ID", "PATHAO_USERNAME"]);
+      expect(JSON.stringify(pathao)).not.toContain(PATHAO_VALUES.PATHAO_CLIENT_SECRET);
+      expect(JSON.stringify(pathao)).not.toContain(PATHAO_VALUES.PATHAO_PASSWORD);
+   });
+
+   it("omitted or empty secret preserves the stored secret", async () => {
+      const db = makeDb();
+      await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-1", STEADFAST_SECRET_KEY: "keep-me-secret" } },
+         ACTOR, undefined, ENC_ENV);
+      await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-2", STEADFAST_SECRET_KEY: "" } },
+         ACTOR, undefined, ENC_ENV);
+      const resolved = await resolveProviderConfig("steadfast", db, ENC_ENV);
+      expect(resolved?.config).toMatchObject({ apiKey: "api-2", secretKey: "keep-me-secret" });
+   });
+
+   it("new secret is encrypted at rest and resolves correctly", async () => {
+      const db = makeDb();
+      await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-1", STEADFAST_SECRET_KEY: "brand-new-secret" } },
+         ACTOR, undefined, ENC_ENV);
+      const row = db.rows.get("steadfast");
+      expect(row.payload).not.toContain("brand-new-secret");
+      expect(row.payload.startsWith("v1.")).toBe(true);
+      const resolved = await resolveProviderConfig("steadfast", db, ENC_ENV);
+      expect(resolved?.config).toMatchObject({ secretKey: "brand-new-secret" });
+      expect(JSON.stringify(db.audits)).not.toContain("brand-new-secret");
    });
 });
