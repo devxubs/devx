@@ -8,9 +8,10 @@ interface SettingsFieldProps {
    helper?: string;
    error?: string | null;
    /** "wide" (560px) is reserved for controls that genuinely
-    * need more room — textareas. Everything else uses the
-    * standard compact width. */
-   width?: "standard" | "wide";
+    * need more room — textareas. "full" removes the cap for
+    * modal forms whose fields span the whole dialog. Everything
+    * else uses the standard compact width. */
+   width?: "standard" | "wide" | "full";
    children: React.ReactNode;
 }
 
@@ -45,9 +46,11 @@ export default function SettingsField({
          sx={{
             width: "100%",
             maxWidth:
-               width === "wide"
-                  ? SETTINGS_FIELD_WIDE_MAX_WIDTH
-                  : SETTINGS_FIELD_MAX_WIDTH,
+               width === "full"
+                  ? "none"
+                  : width === "wide"
+                    ? SETTINGS_FIELD_WIDE_MAX_WIDTH
+                    : SETTINGS_FIELD_MAX_WIDTH,
          }}
       >
          <Typography

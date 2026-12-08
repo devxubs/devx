@@ -97,7 +97,6 @@ export default function CourierCredentialModal({
    const [advancedOpen, setAdvancedOpen] = useState(false);
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
-   const [savedNote, setSavedNote] = useState<string | null>(null);
 
    // Fresh, empty form on every open — no value is ever carried
    // over or prefilled, and Advanced starts collapsed.
@@ -108,7 +107,6 @@ export default function CourierCredentialModal({
          setVisible({});
          setAdvancedOpen(false);
          setError(null);
-         setSavedNote(null);
          setSaving(false);
       }
    }, [open, health?.provider]);
@@ -117,6 +115,11 @@ export default function CourierCredentialModal({
    const provider = health.provider;
    const fields = PROVIDER_FIELDS[provider] ?? [];
    const undecryptable = health.stored.health === "undecryptable";
+   // Edit mode = a credential set is already stored in the app.
+   // Environment-only configuration still opens first-time
+   // Configure (saving creates the stored set). Inputs stay
+   // blank either way; blank preserves the stored value.
+   const editMode = health.stored.present;
    const hosts = TRUSTED_HOSTS[provider] ?? [];
 
    const keyIsSet = (key: string): boolean => {
@@ -131,7 +134,6 @@ export default function CourierCredentialModal({
 
    const handleSave = async () => {
       setError(null);
-      setSavedNote(null);
       if (undecryptable) {
          const missing = fields.filter((f) => !(values[f.key] ?? "").trim());
          if (missing.length > 0) {
@@ -164,10 +166,10 @@ export default function CourierCredentialModal({
                : "";
             throw new Error(`${data?.error || "Could not save credentials."}${missingNote}`);
          }
-         setSavedNote(
-            "Credentials saved. You can now test the saved credentials from the provider row.",
-         );
+         // Persisted — refresh the provider rows and close. No
+         // success alert; the updated status chip is the feedback.
          onSaved();
+         onClose();
       } catch (err) {
          setError(err instanceof Error ? err.message : "Could not save credentials.");
       } finally {
@@ -179,7 +181,11 @@ export default function CourierCredentialModal({
       <CustomModal
          open={open}
          onClose={onClose}
-         title={`Configure ${health.label} credentials`}
+         title={
+            editMode
+               ? `Edit ${health.label} Credentials`
+               : `Configure ${health.label}`
+         }
          closeIcon
          size="md"
          sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}
@@ -187,8 +193,9 @@ export default function CourierCredentialModal({
          <Box sx={{ overflowY: "auto", minHeight: 0 }}>
             <Stack spacing={2} sx={{ py: 1 }}>
                <Typography variant="body2" color="text.secondary">
-                  Encrypted on the server before storage. Leave a field
-                  blank to keep its current value.
+                  {editMode
+                     ? "Encrypted on the server before storage. Leave a field blank to keep its current value."
+                     : "Encrypted on the server before storage."}
                </Typography>
                {undecryptable && (
                   <Alert severity="warning">
@@ -207,6 +214,7 @@ export default function CourierCredentialModal({
                {fields.map((field) => (
                   <SettingsField
                      key={field.key}
+                     width="full"
                      label={field.label}
                      helper={
                         keyIsSet(field.key)
@@ -278,6 +286,7 @@ export default function CourierCredentialModal({
                   <Collapse in={advancedOpen}>
                      <Box sx={{ pt: 1 }}>
                         <SettingsField
+                           width="full"
                            label="API Base URL (optional)"
                            helper={`Official hosts only: ${hosts.join(", ")}. Current: ${health.effectiveBaseUrl}. Blank keeps it.`}
                         >
@@ -306,7 +315,6 @@ export default function CourierCredentialModal({
                   </Typography>
                )}
                {error && <Alert severity="error">{error}</Alert>}
-               {savedNote && <Alert severity="success">{savedNote}</Alert>}
             </Stack>
          </Box>
          <Stack
