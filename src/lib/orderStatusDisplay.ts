@@ -233,6 +233,7 @@ export const ORDER_TABLE_CONFIGURABLE_FIELDS: Array<{ field: string; label: stri
    { field: "date", label: "Date" },
    { field: "orderSource", label: "Source" },
    { field: "subtotal", label: "Subtotal" },
+   { field: "courier", label: "Courier" },
    { field: "status", label: "Status" },
 ];
 

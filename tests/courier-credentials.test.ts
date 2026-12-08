@@ -1,10 +1,22 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+   maskCredentialHint,
    maybeReencryptStored,
    resolveProviderConfig,
    resolveProviderHealth,
-   saveProviderCredentials,
+   saveProviderCredentials as saveWithValidation,
 } from "@src/lib/courier/credentials";
+
+// Existing Phase 2 tests exercise storage semantics; credential
+// validation is stubbed to pass here and tested separately below.
+const saveProviderCredentials: typeof saveWithValidation = (
+   db,
+   provider,
+   input,
+   actor,
+   auditCtx,
+   env,
+) => saveWithValidation(db, provider, input, actor, auditCtx, env, async () => {});
 import { encryptCourierPayload } from "@src/lib/courier/crypto";
 import type { PathaoConfig } from "@src/lib/courier/config";
 
@@ -435,5 +447,52 @@ describe("key rotation with compare-and-swap re-encryption", () => {
       const done = await maybeReencryptStored(db, "pathao", ACTOR, undefined, ENC_ENV);
       expect(done).toBe(false);
       expect(db.rows.get("pathao").payload).toBe(payload);
+   });
+});
+
+describe("validate-before-save + masked hints", () => {
+   it("invalid replacement credentials do not overwrite existing", async () => {
+      const db = makeDb();
+      await saveProviderCredentials(
+         db, "steadfast",
+         { values: { STEADFAST_API_KEY: "key-old-1234", STEADFAST_SECRET_KEY: "secret-old" } },
+         ACTOR, undefined, ENC_ENV,
+      );
+      const before = db.rows.get("steadfast").payload;
+      const result = await saveWithValidation(
+         db, "steadfast",
+         { values: { STEADFAST_API_KEY: "key-bad-9999" } },
+         ACTOR, undefined, ENC_ENV,
+         async () => { throw new Error("rejected"); },
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe("CREDENTIAL_VALIDATION_FAILED");
+      expect(db.rows.get("steadfast").payload).toBe(before);
+   });
+
+   it("valid credentials save; blank fields preserve and skip validation", async () => {
+      const db = makeDb();
+      const verify = vi.fn(async () => {});
+      const created = await saveWithValidation(
+         db, "steadfast",
+         { values: { STEADFAST_API_KEY: "key-new-5678", STEADFAST_SECRET_KEY: "secret-new" } },
+         ACTOR, undefined, ENC_ENV, verify,
+      );
+      expect(created.ok).toBe(true);
+      expect(verify).toHaveBeenCalledTimes(1);
+      const blank = await saveWithValidation(
+         db, "steadfast", { values: {} }, ACTOR, undefined, ENC_ENV, verify,
+      );
+      expect(blank.ok).toBe(true);
+      expect(verify).toHaveBeenCalledTimes(1);
+      const health = await resolveProviderHealth("steadfast", db, ENC_ENV);
+      expect(health.maskedHints.STEADFAST_API_KEY).toBe("••••••••5678");
+      expect(JSON.stringify(health)).not.toContain("key-new-5678");
+      expect(JSON.stringify(health)).not.toContain("secret-new");
+   });
+
+   it("mask hint never exposes short values", () => {
+      expect(maskCredentialHint("abc")).toBe("••••••••");
+      expect(maskCredentialHint("abcdefgh")).toBe("••••••••efgh");
    });
 });

@@ -8,6 +8,8 @@ import {
    resolveProviderConfig,
 } from "@src/lib/courier/credentials";
 import { getPathaoAccessToken, resetPathaoTokenCache } from "@src/lib/courier/pathao";
+import { verifySteadfastCredentials } from "@src/lib/courier/steadfast";
+import type { SteadfastConfig } from "@src/lib/courier/config";
 import { CourierApiError } from "@src/lib/courier/errors";
 
 // Courier connection test (Phase 2) — ADMINISTRATOR ONLY.
@@ -25,10 +27,8 @@ import { CourierApiError } from "@src/lib/courier/errors";
 // error bodies are never forwarded — only the HTTP status and
 // a generic message reach the client.
 //
-// Steadfast: NO provider call is made. Its contract is
-// unverified (D5) and offers no health-check endpoint in the
-// researched documentation, so the honest answer is
-// VERIFICATION_UNAVAILABLE — never a fabricated success.
+// Steadfast: GET /get_balance — documented non-mutating
+// authenticated endpoint; creates nothing.
 
 export async function POST(request: NextRequest) {
    const gate = await requireAdmin(request);
@@ -65,13 +65,39 @@ export async function POST(request: NextRequest) {
    }
 
    if (provider === "steadfast") {
-      return NextResponse.json({
-         provider,
-         verified: false,
-         code: "VERIFICATION_UNAVAILABLE",
-         message:
-            "Credentials are saved, but Steadfast offers no verification endpoint in its unverified contract — live verification is pending contract confirmation (D5).",
-      });
+      // Safe non-mutating check: GET /get_balance.
+      const resolvedSf = await resolveProviderConfig("steadfast", prisma);
+      if (!resolvedSf.config) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            code: "NOT_CONFIGURED",
+            message:
+               "No complete credential set is saved or configured for Steadfast.",
+         });
+      }
+      try {
+         await verifySteadfastCredentials(
+            resolvedSf.config as SteadfastConfig,
+         );
+         return NextResponse.json({
+            provider,
+            verified: true,
+            source: resolvedSf.source,
+            message:
+               "Steadfast accepted the saved credentials (balance check).",
+         });
+      } catch (error) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            source: resolvedSf.source,
+            message:
+               error instanceof CourierApiError && error.status
+                  ? `Steadfast rejected the saved credentials (HTTP ${error.status}).`
+                  : "Steadfast verification could not be completed.",
+         });
+      }
    }
 
    // Pathao. Lazy rotation first (a successful decrypt under the

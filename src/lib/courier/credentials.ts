@@ -37,7 +37,9 @@ import {
    getCourierEncryptionStatus,
 } from "./crypto";
 import { validateCourierBaseUrl } from "./baseUrl";
-import { resetPathaoTokenCache } from "./pathao";
+import { resetPathaoTokenCache, verifyPathaoCredentials } from "./pathao";
+import { verifySteadfastCredentials } from "./steadfast";
+import { CourierApiError } from "./errors";
 import {
    logAudit,
    logAuditStandalone,
@@ -229,6 +231,8 @@ export interface ProviderCredentialHealth {
    effectiveMissingKeys: string[];
    effectiveBaseUrl: string;
    effectiveBaseUrlTrusted: boolean;
+   /** Per-key masked hint (last 4 chars) for admin UI; never the value. */
+   maskedHints: Record<string, string>;
    stored: {
       present: boolean;
       health: StoredHealth;
@@ -272,9 +276,22 @@ export async function resolveProviderHealth(
       effectiveMissingKeys = [];
    }
 
+   const effectiveValues =
+      source === "database" && stored.values
+         ? stored.values
+         : source === "environment"
+           ? envValues(provider, env)
+           : {};
+   const maskedHints: Record<string, string> = {};
+   for (const key of requiredKeys(provider)) {
+      const value = effectiveValues[key];
+      if (value) maskedHints[key] = maskCredentialHint(value);
+   }
+
    return {
       provider,
       label: getProviderStatus(provider, env).label,
+      maskedHints,
       effectiveSource: source,
       effectiveConfigured: source !== "none",
       effectiveMissingKeys,
@@ -430,6 +447,25 @@ export async function maybeReencryptStored(
 // Saving credentials (PUT)
 // ---------------------------------------------------------------------------
 
+/** "••••••••ABCD" — last 4 chars only; short values fully masked. */
+export function maskCredentialHint(value: string): string {
+   if (value.length <= 4) return "••••••••";
+   return `••••••••${value.slice(-4)}`;
+}
+
+export type CredentialVerifier = (
+   provider: CourierProviderId,
+   config: AnyCourierConfig,
+) => Promise<void>;
+
+const defaultVerifier: CredentialVerifier = async (provider, config) => {
+   if (provider === "steadfast") {
+      await verifySteadfastCredentials(config as SteadfastConfig);
+   } else {
+      await verifyPathaoCredentials(config as PathaoConfig);
+   }
+};
+
 export type SaveCredentialsResult =
    | {
         ok: true;
@@ -461,6 +497,7 @@ export async function saveProviderCredentials(
    actor: AuditActor,
    auditCtx?: AuditRequestContext,
    env: EnvLike = process.env,
+   verify: CredentialVerifier = defaultVerifier,
 ): Promise<SaveCredentialsResult> {
    const keyStatus = getCourierEncryptionStatus(env);
    if (!keyStatus.keyValid) {
@@ -567,6 +604,34 @@ export async function saveProviderCredentials(
          error: `Credential set is incomplete — missing: ${missing.join(", ")}.`,
          missing,
       };
+   }
+
+   // Validate-before-save: any newly submitted credential value
+   // must pass a safe non-mutating provider check (Steadfast
+   // GET /get_balance; Pathao OAuth issue-token) BEFORE the
+   // stored record is touched. Blank-only saves preserve
+   // existing values and need no provider call. Failure keeps
+   // existing credentials unchanged.
+   if (Object.keys(submitted).length > 0) {
+      const config = buildTypedConfig(
+         provider,
+         merged,
+         merged[BASE_URL_VALUE_KEY] ?? defaultBaseUrl(provider),
+      );
+      try {
+         await verify(provider, config);
+      } catch (error) {
+         const detail =
+            error instanceof CourierApiError
+               ? error.message
+               : "Provider validation could not be completed.";
+         return {
+            ok: false,
+            status: 400,
+            code: "CREDENTIAL_VALIDATION_FAILED",
+            error: `Credentials were not saved — provider validation failed: ${detail}`,
+         };
+      }
    }
 
    const payloadValues: Record<string, string> = {};

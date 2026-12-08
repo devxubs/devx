@@ -45,6 +45,7 @@ export interface CourierProviderHealthView {
    effectiveMissingKeys: string[];
    effectiveBaseUrl: string;
    effectiveBaseUrlTrusted: boolean;
+   maskedHints?: Record<string, string>;
    stored: {
       present: boolean;
       health: string;
@@ -97,6 +98,7 @@ export default function CourierCredentialModal({
    const [advancedOpen, setAdvancedOpen] = useState(false);
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
+   const [savedNote, setSavedNote] = useState<string | null>(null);
 
    // Fresh, empty form on every open — no value is ever carried
    // over or prefilled, and Advanced starts collapsed.
@@ -107,6 +109,7 @@ export default function CourierCredentialModal({
          setVisible({});
          setAdvancedOpen(false);
          setError(null);
+         setSavedNote(null);
          setSaving(false);
       }
    }, [open, health?.provider]);
@@ -166,10 +169,15 @@ export default function CourierCredentialModal({
                : "";
             throw new Error(`${data?.error || "Could not save credentials."}${missingNote}`);
          }
-         // Persisted — refresh the provider rows and close. No
-         // success alert; the updated status chip is the feedback.
          onSaved();
-         onClose();
+         if (Object.keys(submitted).length > 0) {
+            setSavedNote(
+               "Credentials validated with the provider and saved.",
+            );
+            setValues({});
+         } else {
+            onClose();
+         }
       } catch (err) {
          setError(err instanceof Error ? err.message : "Could not save credentials.");
       } finally {
@@ -197,6 +205,7 @@ export default function CourierCredentialModal({
                      ? "Encrypted on the server before storage. Leave a field blank to keep its current value."
                      : "Encrypted on the server before storage."}
                </Typography>
+               {savedNote && <Alert severity="success">{savedNote}</Alert>}
                {undecryptable && (
                   <Alert severity="warning">
                      The stored credentials for {health.label} cannot be read
@@ -218,14 +227,14 @@ export default function CourierCredentialModal({
                      label={field.label}
                      helper={
                         keyIsSet(field.key)
-                           ? "Currently set — leave blank to keep it."
-                           : "Not set — required."
+                           ? `Configured (${health.maskedHints?.[field.key] ?? "••••••••"}) — leave blank to keep it, or type a replacement. New values are validated with the provider before saving.`
+                           : "Not set — required. Validated with the provider before saving."
                      }
                   >
                      <TextField
                         size="small"
                         fullWidth
-                        placeholder={field.placeholder}
+                        placeholder={health.maskedHints?.[field.key] ?? field.placeholder}
                         value={values[field.key] ?? ""}
                         onChange={(e) =>
                            setValues((prev) => ({ ...prev, [field.key]: e.target.value }))

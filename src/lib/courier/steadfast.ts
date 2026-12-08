@@ -341,3 +341,18 @@ export function createSteadfastProvider(
       },
    };
 }
+
+/**
+ * Safe credential validation: GET /get_balance is a documented
+ * non-mutating authenticated endpoint (merchant balance). It
+ * creates nothing. Body-level rejection (HTTP 200 with error
+ * status) is treated as failure via assertNoBodyRejection.
+ */
+export async function verifySteadfastCredentials(
+   config: SteadfastConfig,
+   fetchImpl: FetchLike = createSecureCourierFetch("steadfast") as unknown as FetchLike,
+): Promise<void> {
+   await steadfastRequest(config, fetchImpl, "/get_balance", {
+      method: "GET",
+   });
+}

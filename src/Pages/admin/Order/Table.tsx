@@ -802,6 +802,20 @@ const OrderTable = () => {
          },
       },
       {
+         // Courier visibility: assignment/booking results must be
+         // visible in the list immediately (name + courier status),
+         // not only inside Quick Edit.
+         field: "courier",
+         headerName: "Courier",
+         renderCell: (params) => {
+            const name = params.row.courier;
+            if (!name) return "—";
+            return params.row.courierStatus
+               ? `${name} · ${params.row.courierStatus}`
+               : name;
+         },
+      },
+      {
          field: "status",
          headerName: "Status",
          flex: 1,
@@ -1295,6 +1309,11 @@ const OrderTable = () => {
                               `Courier submitted for ${succeeded.length} order(s); ${failed.length} failed: ${formatFailedOrdersSummary(failed)}`,
                               "error",
                            );
+                        } else {
+                           showSnackbar(
+                              `Courier submitted for ${succeeded.length} order(s)`,
+                              "success",
+                           );
                         }
                         handleBatchInvoicePrint(
                            selectCourierPrintRows(
@@ -1586,6 +1605,7 @@ const OrderTable = () => {
          <CourierBookingModal
             order={bookingOrder}
             onClose={() => setBookingOrder(null)}
+            onBooked={() => loadOrders()}
          />
          <CourierShipmentPanel
             order={shipmentOrder}

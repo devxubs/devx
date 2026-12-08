@@ -461,3 +461,22 @@ export function createPathaoProvider(
       },
    };
 }
+
+/**
+ * Safe credential validation: OAuth password grant against
+ * issue-token. Non-mutating (no shipment), token never returned
+ * or logged. Note: this validates client/username/password;
+ * the store ID is not proven by token issuance.
+ */
+export async function verifyPathaoCredentials(
+   config: PathaoConfig,
+   fetchImpl: FetchLike = createSecureCourierFetch("pathao") as unknown as FetchLike,
+): Promise<void> {
+   await requestToken(config, fetchImpl, {
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      username: config.username,
+      password: config.password,
+      grant_type: "password",
+   });
+}
