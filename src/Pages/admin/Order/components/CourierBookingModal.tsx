@@ -1,0 +1,240 @@
+"use client";
+
+import * as React from "react";
+import {
+   Alert,
+   Button,
+   Checkbox,
+   FormControlLabel,
+   MenuItem,
+   Stack,
+   TextField,
+   Typography,
+} from "@mui/material";
+import CustomModal from "@src/components/Modal";
+import { useCourierOptions } from "@src/lib/useCourierOptions";
+
+// Phase C2: explicit API booking confirmation. Selecting a
+// courier name elsewhere never books — this modal is the only
+// booking entry point, and it requires an explicit confirm
+// click. Providers appear only when the server reports them
+// bookable (configured + admin switches on); otherwise the
+// modal explains why booking is unavailable. Manual assignment
+// remains the separate bulk dialog.
+
+export interface BookingOrder {
+   id: string;
+   orderId: string;
+   customerName: string;
+   customerPhone: string;
+   customerAddress: string;
+   dueAmount: number;
+}
+
+export default function CourierBookingModal({
+   order,
+   onClose,
+   onBooked,
+}: {
+   order: BookingOrder | null;
+   onClose: () => void;
+   onBooked?: () => void;
+}) {
+   const options = useCourierOptions();
+   const [provider, setProvider] = React.useState("");
+   const [weightKg, setWeightKg] = React.useState("1");
+   const [note, setNote] = React.useState("");
+   const [working, setWorking] = React.useState(false);
+   const [error, setError] = React.useState<string | null>(null);
+   const [result, setResult] = React.useState<any>(null);
+   const [needsDeliveredConfirm, setNeedsDeliveredConfirm] =
+      React.useState(false);
+   const [deliveredConfirmed, setDeliveredConfirmed] = React.useState(false);
+   const idempotencyKey = React.useRef<string>("");
+
+   React.useEffect(() => {
+      if (order) {
+         idempotencyKey.current =
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+               ? crypto.randomUUID()
+               : `book-${order.id}-${Date.now()}`;
+         setError(null);
+         setResult(null);
+         setNeedsDeliveredConfirm(false);
+         setDeliveredConfirmed(false);
+         setWeightKg("1");
+         setNote("");
+      }
+   }, [order]);
+
+   React.useEffect(() => {
+      if (!provider && options.bookableProviders.length > 0) {
+         setProvider(options.bookableProviders[0]);
+      }
+   }, [options.bookableProviders, provider]);
+
+   if (!order) return null;
+   const cod = Math.max(0, Math.round(Number(order.dueAmount) || 0));
+   const bookable = options.apiProviders.filter((p) =>
+      options.bookableProviders.includes(p.provider),
+   );
+
+   const submit = async () => {
+      setWorking(true);
+      setError(null);
+      try {
+         const res = await fetch("/api/courier/book", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+               orderId: order.id,
+               provider,
+               idempotencyKey: idempotencyKey.current,
+               weightKg: provider === "pathao" ? Number(weightKg) : null,
+               note: note.trim() || null,
+               adminConfirmedRebook: deliveredConfirmed,
+            }),
+         });
+         const data = await res.json().catch(() => ({}));
+         if (!res.ok) {
+            if (
+               data?.code ===
+               "COURIER_DELIVERED_REBOOK_CONFIRMATION_REQUIRED"
+            ) {
+               setNeedsDeliveredConfirm(true);
+            }
+            throw new Error(data?.error || "Booking failed.");
+         }
+         setResult(data.shipment);
+         onBooked?.();
+      } catch (err) {
+         setError(err instanceof Error ? err.message : "Booking failed.");
+      } finally {
+         setWorking(false);
+      }
+   };
+
+   return (
+      <CustomModal
+         open={!!order}
+         onClose={onClose}
+         size="sm"
+         sx={{ borderRadius: 1 }}
+         title={`Book courier (API) — ${order.orderId}`}
+      >
+         <Stack spacing={2}>
+            <Stack spacing={0.5}>
+               <Typography variant="body2">
+                  <strong>Recipient:</strong> {order.customerName}
+               </Typography>
+               <Typography variant="body2">
+                  <strong>Phone:</strong> {order.customerPhone || "—"}
+               </Typography>
+               <Typography variant="body2">
+                  <strong>Address:</strong> {order.customerAddress || "—"}
+               </Typography>
+               <Typography variant="body2">
+                  <strong>COD to collect:</strong> ৳{cod.toLocaleString()}
+               </Typography>
+               <Typography variant="caption" color="text.secondary">
+                  COD includes the customer-facing delivery charge and
+                  excludes any advance already paid.
+               </Typography>
+            </Stack>
+
+            {result ? (
+               <Alert severity={result.bookingState === "BOOKED" ? "success" : "warning"}>
+                  {result.bookingState === "BOOKED"
+                     ? `Booked with ${result.provider}. Consignment ${result.consignmentId}.`
+                     : result.bookingState === "BOOKING"
+                       ? "The provider outcome is uncertain. Do not retry — reconcile from Courier Shipments."
+                       : `Booking failed: ${result.failureReason || "provider rejected the request."}`}
+               </Alert>
+            ) : bookable.length === 0 ? (
+               <Alert severity="info">
+                  Live API booking is not enabled. An administrator must
+                  configure provider credentials and turn on the booking
+                  switches in Settings → Courier. Manual courier
+                  assignment remains available.
+               </Alert>
+            ) : (
+               <>
+                  <TextField
+                     select
+                     label="API courier"
+                     value={provider}
+                     onChange={(e) => setProvider(e.target.value)}
+                     size="small"
+                     fullWidth
+                  >
+                     {bookable.map((p) => (
+                        <MenuItem key={p.provider} value={p.provider}>
+                           {p.label}
+                        </MenuItem>
+                     ))}
+                  </TextField>
+                  {provider === "pathao" && (
+                     <TextField
+                        label="Parcel weight (kg)"
+                        type="number"
+                        value={weightKg}
+                        onChange={(e) => setWeightKg(e.target.value)}
+                        size="small"
+                        fullWidth
+                        inputProps={{ min: 0.5, max: 10, step: 0.1 }}
+                        helperText="Default 1 kg. Allowed range 0.5–10 kg."
+                     />
+                  )}
+                  <TextField
+                     label="Note (optional)"
+                     value={note}
+                     onChange={(e) => setNote(e.target.value)}
+                     size="small"
+                     fullWidth
+                     inputProps={{ maxLength: 480 }}
+                  />
+                  {needsDeliveredConfirm && (
+                     <Alert severity="warning">
+                        This order was already delivered by courier.
+                        Rebooking creates a new consignment and requires
+                        Admin confirmation.
+                        <FormControlLabel
+                           control={
+                              <Checkbox
+                                 checked={deliveredConfirmed}
+                                 onChange={(e) =>
+                                    setDeliveredConfirmed(e.target.checked)
+                                 }
+                              />
+                           }
+                           label="I am an Admin and confirm creating a new consignment"
+                        />
+                     </Alert>
+                  )}
+               </>
+            )}
+
+            {error && <Alert severity="error">{error}</Alert>}
+
+            <Stack direction="row" spacing={1} justifyContent="flex-end">
+               <Button onClick={onClose} disabled={working}>
+                  Close
+               </Button>
+               {!result && bookable.length > 0 && (
+                  <Button
+                     variant="contained"
+                     onClick={submit}
+                     disabled={
+                        working ||
+                        !provider ||
+                        (needsDeliveredConfirm && !deliveredConfirmed)
+                     }
+                  >
+                     {working ? "Booking…" : "Confirm booking"}
+                  </Button>
+               )}
+            </Stack>
+         </Stack>
+      </CustomModal>
+   );
+}

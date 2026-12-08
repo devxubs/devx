@@ -15,6 +15,7 @@ import {
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import SettingsField from "./SettingsField";
+import CustomSwitch from "@src/components/CustomSwitch";
 import CourierCredentialModal, {
    type CourierProviderHealthView,
 } from "./CourierCredentialModal";
@@ -538,6 +539,59 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   }}
                />
             </SettingsField>
+         </Stack>
+
+         <Divider />
+
+         {/* ── Live Booking switches (Phase C2, admin only) ── */}
+         <Stack spacing={1.5}>
+            <SectionHeader
+               title="Live API Booking"
+               description="Booking is explicit per order and never happens on courier selection. All switches default off; only an administrator can change them."
+            />
+            {credentials === null ? (
+               <Typography variant="caption" color="text.secondary">
+                  Only an administrator can view or change live booking
+                  switches.
+               </Typography>
+            ) : (
+               <Stack spacing={1}>
+                  {[
+                     ["courierLiveBookingEnabled", "Global live booking", "Master switch for all API courier booking."],
+                     ["courierBookingEnabledSteadfast", "Steadfast booking", "Allow live Steadfast bookings (requires configured credentials)."],
+                     ["courierBookingEnabledPathao", "Pathao booking", "Allow live Pathao bookings (requires configured credentials)."],
+                  ].map(([key, label, helper]) => (
+                     <Stack
+                        key={key}
+                        direction="row"
+                        spacing={1.5}
+                        alignItems="center"
+                        justifyContent="space-between"
+                        sx={{ maxWidth: 440 }}
+                     >
+                        <Box>
+                           <Typography variant="body2" fontWeight={600}>
+                              {label}
+                           </Typography>
+                           <Typography variant="caption" color="text.secondary">
+                              {helper}
+                           </Typography>
+                        </Box>
+                        <CustomSwitch
+                           checked={values.customConfig?.[key] === true}
+                           onChange={(e: any) =>
+                              onConfigChange(key, e.target.checked)
+                           }
+                        />
+                     </Stack>
+                  ))}
+                  <Typography variant="caption" color="text.secondary">
+                     Changes apply when Settings are saved. Enabling
+                     booking creates real parcels and charges — verify
+                     credentials and provider contracts first.
+                  </Typography>
+               </Stack>
+            )}
          </Stack>
 
          <Divider />

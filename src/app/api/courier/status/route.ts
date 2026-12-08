@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, requirePermission } from "@src/lib/auth";
-import { getProviderStatus } from "@src/lib/courier/config";
+import {
+   getProviderStatus,
+   resolveBookingSwitches,
+} from "@src/lib/courier/config";
 import { getAllProviderHealth } from "@src/lib/courier/credentials";
+import { prisma } from "@src/lib/prisma";
 
 // Courier provider configuration status (Phase 4, D4; Phase 2:
 // effective source).
@@ -44,6 +48,16 @@ export async function GET(request: NextRequest) {
 
 async function statusResponse() {
    const health = await getAllProviderHealth();
+   let switches = resolveBookingSwitches(null);
+   try {
+      const settings = await prisma.storeSetting.findUnique({
+         where: { id: "default" },
+         select: { customConfig: true },
+      });
+      switches = resolveBookingSwitches(settings?.customConfig);
+   } catch {
+      switches = resolveBookingSwitches(null);
+   }
    return NextResponse.json({
       providers: health.map((entry) => ({
          provider: entry.provider,
@@ -52,8 +66,9 @@ async function statusResponse() {
          missing: entry.effectiveMissingKeys,
          required: getProviderStatus(entry.provider, {}).required,
          source: entry.effectiveSource,
+         bookingEnabled: switches.providerEnabled[entry.provider],
       })),
-      liveBookingEnabled: false,
-      note: "Live courier booking stays disabled until merchant credentials are set and the provider contracts are verified (Phase 4, D4/D5).",
+      liveBookingEnabled: switches.globalEnabled,
+      note: "Live courier booking requires configured credentials plus the admin-controlled global and per-provider switches (Phase C1). Both default off.",
    });
 }

@@ -1,0 +1,1094 @@
+/**
+ * Courier booking service (Phase C1) — SERVER-SIDE ONLY.
+ *
+ * Orchestrates explicit API booking on top of CourierShipment:
+ * eligibility validation, idempotent shipment creation, provider
+ * call, state transitions with activeOrderKey held/released
+ * atomically, D3 Order mirror updates, shipment events, and
+ * audit rows. Manual courier assignment never touches this code.
+ *
+ * Safety rules (approved architecture):
+ *  - Booking is always explicitly requested; selecting a courier
+ *    name never books.
+ *  - Global master switch + per-provider switch + configured
+ *    credentials are all required; defaults are OFF.
+ *  - Idempotency: client key (unique) -> activeOrderKey (unique)
+ *    -> per-attempt merchantRef (unique per provider). Pathao
+ *    duplicate merchant_order_id behavior is never relied upon.
+ *  - Ambiguous provider outcomes (timeout / network / 5xx during
+ *    create) NEVER blind-retry: the shipment stays BOOKING with
+ *    activeOrderKey held until reconciliation.
+ *  - Order.status is never read for lifecycle control and never
+ *    written. COD = max(0, round(dueAmount)) — includes the
+ *    customer-facing delivery charge (approved, unchanged).
+ */
+import { prisma } from "@src/lib/prisma";
+import { logAudit, type AuditActor } from "@src/lib/audit";
+import {
+   isProviderBookable,
+   resolveBookingSwitches,
+   type CourierBookingSwitches,
+   type CourierProviderId,
+} from "./config";
+import { getAllProviderHealth } from "./credentials";
+import { CourierApiError, CourierError } from "./errors";
+import { getCourierProvider, type AnyCourierProvider } from "./index";
+import { mapToShipmentState } from "./statusMap";
+import {
+   isTerminalShipment,
+   merchantRefForAttempt,
+   nextShipmentState,
+   normalizeBdPhone,
+   resolvePathaoWeightKg,
+} from "./shipmentState";
+import type { CreateConsignmentInput } from "./types";
+
+export interface BookingDeps {
+   db?: any;
+   providerFactory?: (id: CourierProviderId) => Promise<AnyCourierProvider>;
+   switches?: CourierBookingSwitches;
+   configuredProviders?: CourierProviderId[];
+}
+
+export interface BookShipmentInput {
+   orderId: string; // Order.id (cuid)
+   provider: CourierProviderId;
+   idempotencyKey: string;
+   weightKg?: number | null;
+   recipientCityId?: number | null;
+   recipientZoneId?: number | null;
+   recipientAreaId?: number | null;
+   note?: string | null;
+   /** Required when rebooking after a Delivered shipment. */
+   adminConfirmedRebook?: boolean;
+   actor: AuditActor;
+   actorIsAdmin: boolean;
+}
+
+const PROVIDER_LABELS: Record<CourierProviderId, string> = {
+   steadfast: "Steadfast",
+   pathao: "Pathao",
+};
+
+// Provider address limits from documented contracts.
+const ADDRESS_MAX: Record<CourierProviderId, number> = {
+   steadfast: 250,
+   pathao: 220,
+};
+
+function bookingError(code: string, message: string): CourierError {
+   return new CourierError(code, message, "unknown", false);
+}
+
+async function loadSwitches(db: any): Promise<CourierBookingSwitches> {
+   const settings = await db.storeSetting.findUnique({
+      where: { id: "default" },
+      select: { customConfig: true },
+   });
+   return resolveBookingSwitches(settings?.customConfig);
+}
+
+async function assertBookable(
+   db: any,
+   provider: CourierProviderId,
+   deps: BookingDeps,
+): Promise<void> {
+   const switches = deps.switches ?? (await loadSwitches(db));
+   let configured: boolean;
+   if (deps.configuredProviders) {
+      configured = deps.configuredProviders.includes(provider);
+   } else {
+      const health = await getAllProviderHealth(db);
+      configured =
+         health.find((entry) => entry.provider === provider)
+            ?.effectiveConfigured === true;
+   }
+   if (!isProviderBookable(provider, configured, switches)) {
+      throw bookingError(
+         "COURIER_BOOKING_DISABLED",
+         `Live booking with ${PROVIDER_LABELS[provider]} is not enabled. An administrator must configure credentials and enable live booking first.`,
+      );
+   }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+   return (
+      typeof err === "object" &&
+      err !== null &&
+      (err as { code?: string }).code === "P2002"
+   );
+}
+
+/**
+ * Ambiguous = the provider may have created the parcel (H1).
+ * Only a definitive provider rejection (4xx / body-level error)
+ * or a pre-send configuration failure is safe to mark FAILED.
+ * Timeout, network, 5xx, malformed/incomplete 200 responses
+ * (invalid_response), and unknown post-send errors all leave
+ * provider acceptance uncertain — the lock stays held.
+ */
+export function isAmbiguousBookingError(err: unknown): boolean {
+   if (err instanceof CourierApiError) {
+      if (err.kind === "timeout" || err.kind === "network") return true;
+      if (err.kind === "invalid_response") return true;
+      // M3: 401 on create is never auto-retried and its outcome
+      // is treated as uncertain until panel reconciliation.
+      if (err.status === 401) return true;
+      if (typeof err.status === "number" && err.status >= 500) return true;
+      return false;
+   }
+   if (err instanceof CourierError) {
+      // Typed pre-send failures (not configured, not implemented)
+      // never reached the provider.
+      return false;
+   }
+   // Unknown error after the request was sent: uncertain.
+   return true;
+}
+
+function stateConflictError(): CourierError {
+   return bookingError(
+      "COURIER_STATE_CONFLICT",
+      "This shipment changed state while the action was in progress. Re-read the shipment and try again.",
+   );
+}
+
+/**
+ * Atomic compare-and-set transition (H3). Returns the updated
+ * row, or null when the expected state no longer matches —
+ * callers must report a conflict, never force an overwrite.
+ */
+async function transitionShipment(
+   tx: any,
+   shipmentId: string,
+   expected: Record<string, unknown>,
+   data: Record<string, unknown>,
+): Promise<any | null> {
+   const { count } = await tx.courierShipment.updateMany({
+      where: { id: shipmentId, ...expected },
+      data,
+   });
+   if (count === 0) return null;
+   return tx.courierShipment.findUnique({ where: { id: shipmentId } });
+}
+
+async function appendEvent(
+   tx: any,
+   shipmentId: string,
+   type: string,
+   providerStatus?: string | null,
+   detail?: Record<string, unknown> | null,
+): Promise<void> {
+   await tx.courierShipmentEvent.create({
+      data: {
+         shipmentId,
+         type,
+         providerStatus: providerStatus ?? null,
+         ...(detail ? { detail } : {}),
+      },
+   });
+}
+
+async function auditShipment(
+   tx: any,
+   actor: AuditActor,
+   shipment: any,
+   operation: string,
+   summary: string,
+): Promise<void> {
+   await logAudit(tx, {
+      actor,
+      action: "UPDATE",
+      entityType: "COURIER_SHIPMENT",
+      entityId: shipment.id,
+      entityCustomId: shipment.merchantRef,
+      summary,
+      changes: {
+         provider: shipment.provider,
+         operation,
+         merchantRef: shipment.merchantRef,
+         consignmentId: shipment.consignmentId ?? null,
+      },
+   });
+}
+
+/** Mirror the active shipment onto the Order D3 fields. */
+async function mirrorToOrder(tx: any, shipment: any): Promise<void> {
+   await tx.order.update({
+      where: { id: shipment.orderId },
+      data: {
+         courier: PROVIDER_LABELS[shipment.provider as CourierProviderId],
+         courierProvider: shipment.provider,
+         courierConsignmentId: shipment.consignmentId ?? null,
+         courierTrackingCode: shipment.trackingCode ?? null,
+         courierProviderStatus: shipment.providerStatus ?? null,
+         courierStatus: shipment.shipmentState ?? "Pending",
+         courierCharge: shipment.deliveryCharge ?? undefined,
+         courierSubmittedAt: shipment.bookedAt ?? undefined,
+         courierLastSyncAt: shipment.lastSyncAt ?? undefined,
+      },
+   });
+}
+
+interface ValidatedOrder {
+   order: any;
+   recipientName: string;
+   recipientPhone: string;
+   recipientAddress: string;
+   codAmount: number;
+   weightKg: number | null;
+}
+
+function validateOrderForBooking(
+   order: any,
+   provider: CourierProviderId,
+   input: BookShipmentInput,
+): ValidatedOrder {
+   if (!order || order.isDeleted) {
+      throw bookingError("COURIER_ORDER_NOT_FOUND", "Order not found.");
+   }
+   const name = String(order.customer?.name || "").trim();
+   const phone = normalizeBdPhone(String(order.customer?.phone || ""));
+   const address = String(order.customer?.address || "").trim();
+   const missing: string[] = [];
+   if (!name) missing.push("recipient name");
+   if (!phone) missing.push("valid Bangladesh recipient phone (11 digits)");
+   if (!address) missing.push("recipient address");
+   if (missing.length > 0) {
+      throw bookingError(
+         "COURIER_ORDER_INCOMPLETE",
+         `Cannot book this order — missing ${missing.join(", ")}.`,
+      );
+   }
+   if (address.length > ADDRESS_MAX[provider]) {
+      throw bookingError(
+         "COURIER_ADDRESS_TOO_LONG",
+         `Recipient address is ${address.length} characters; ${PROVIDER_LABELS[provider]} accepts at most ${ADDRESS_MAX[provider]}. Shorten the address before booking.`,
+      );
+   }
+   if (name.length > 100) {
+      throw bookingError(
+         "COURIER_NAME_TOO_LONG",
+         "Recipient name exceeds the provider limit of 100 characters.",
+      );
+   }
+   if (input.note && input.note.trim().length > 480) {
+      throw bookingError(
+         "COURIER_NOTE_TOO_LONG",
+         "Booking note exceeds the provider limit of 480 characters.",
+      );
+   }
+   let weightKg: number | null = null;
+   if (provider === "pathao") {
+      weightKg = resolvePathaoWeightKg(input.weightKg);
+      if (weightKg === null) {
+         throw bookingError(
+            "COURIER_WEIGHT_INVALID",
+            "Pathao parcel weight must be between 0.5 and 10 kg.",
+         );
+      }
+      for (const [label, value] of [
+         ["city", input.recipientCityId],
+         ["zone", input.recipientZoneId],
+         ["area", input.recipientAreaId],
+      ] as const) {
+         if (
+            value !== null &&
+            value !== undefined &&
+            (!Number.isInteger(value) || value <= 0)
+         ) {
+            throw bookingError(
+               "COURIER_LOCATION_INVALID",
+               `Pathao recipient ${label} ID is invalid.`,
+            );
+         }
+      }
+   }
+   return {
+      order,
+      recipientName: name,
+      recipientPhone: phone as string,
+      recipientAddress: address,
+      // Approved COD: outstanding due, includes customer-facing
+      // delivery charge, excludes advance already paid.
+      codAmount: Math.max(0, Math.round(Number(order.dueAmount) || 0)),
+      weightKg,
+   };
+}
+
+async function loadOrder(db: any, orderId: string): Promise<any> {
+   return db.order.findUnique({
+      where: { id: orderId },
+      include: { customer: true },
+   });
+}
+
+/**
+ * Execute the provider create call for a BOOKING shipment and
+ * persist the outcome. Shared by book + retry.
+ */
+async function executeBooking(
+   db: any,
+   shipment: any,
+   validated: ValidatedOrder,
+   input: BookShipmentInput,
+   deps: BookingDeps,
+): Promise<any> {
+   const provider = shipment.provider as CourierProviderId;
+   const factory =
+      deps.providerFactory ?? ((id) => getCourierProvider(id, process.env, db));
+   const client = await factory(provider);
+   const consignmentInput: CreateConsignmentInput = {
+      invoice: shipment.merchantRef,
+      recipientName: validated.recipientName,
+      recipientPhone: validated.recipientPhone,
+      recipientAddress: validated.recipientAddress,
+      codAmount: validated.codAmount,
+      note: input.note?.trim() || undefined,
+      weightKg: validated.weightKg ?? undefined,
+      recipientCityId: input.recipientCityId ?? undefined,
+      recipientZoneId: input.recipientZoneId ?? undefined,
+      recipientAreaId: input.recipientAreaId ?? undefined,
+   };
+
+   let result;
+   try {
+      result = await client.createConsignment(consignmentInput);
+   } catch (err) {
+      const message =
+         err instanceof Error ? err.message : "Provider booking failed.";
+      if (isAmbiguousBookingError(err)) {
+         // Stay BOOKING, activeOrderKey held. Never blind-retry.
+         const updated = await db.$transaction(async (tx: any) => {
+            const row = await transitionShipment(
+               tx,
+               shipment.id,
+               { bookingState: "BOOKING" },
+               {
+                  failureReason: `Ambiguous provider outcome — the parcel may already exist. Reconciliation required before any retry. (${message})`,
+               },
+            );
+            if (!row) throw stateConflictError();
+            await appendEvent(tx, shipment.id, "BOOKING_AMBIGUOUS", null, {
+               error: message,
+            });
+            await auditShipment(
+               tx,
+               input.actor,
+               row,
+               "booking_ambiguous",
+               `Ambiguous ${PROVIDER_LABELS[provider]} booking for ${shipment.merchantRef} — reconciliation required`,
+            );
+            return row;
+         });
+         return updated;
+      }
+      // Definitive rejection: FAILED, release activeOrderKey atomically.
+      const updated = await db.$transaction(async (tx: any) => {
+         const row = await transitionShipment(
+            tx,
+            shipment.id,
+            { bookingState: "BOOKING" },
+            {
+               bookingState: "FAILED",
+               activeOrderKey: null,
+               failureReason: message,
+            },
+         );
+         if (!row) throw stateConflictError();
+         await appendEvent(tx, shipment.id, "BOOKING_FAILED", null, {
+            error: message,
+         });
+         await auditShipment(
+            tx,
+            input.actor,
+            row,
+            "booking_failed",
+            `${PROVIDER_LABELS[provider]} booking failed for ${shipment.merchantRef}`,
+         );
+         return row;
+      });
+      return updated;
+   }
+
+   const bookedAt = new Date();
+   const updated = await db.$transaction(async (tx: any) => {
+      // H3: only a still-BOOKING row may become BOOKED. If staff
+      // reconciled it away mid-call, report conflict instead of
+      // resurrecting a terminal shipment.
+      const row = await transitionShipment(
+         tx,
+         shipment.id,
+         { bookingState: "BOOKING" },
+         {
+            bookingState: "BOOKED",
+            shipmentState: "Pending",
+            consignmentId: result.consignmentId,
+            trackingCode: result.trackingCode || null,
+            providerStatus: result.providerStatus ?? null,
+            deliveryCharge: result.deliveryCharge ?? null,
+            failureReason: null,
+            bookedAt,
+            lastSyncAt: bookedAt,
+         },
+      );
+      if (!row) throw stateConflictError();
+      await appendEvent(
+         tx,
+         shipment.id,
+         "BOOKED",
+         result.providerStatus ?? null,
+         { consignmentId: result.consignmentId },
+      );
+      await mirrorToOrder(tx, row);
+      await auditShipment(
+         tx,
+         input.actor,
+         row,
+         "booked",
+         `Booked ${PROVIDER_LABELS[provider]} shipment ${shipment.merchantRef} (consignment ${result.consignmentId})`,
+      );
+      return row;
+   });
+   return updated;
+}
+
+export async function bookShipment(
+   input: BookShipmentInput,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   if (!input.idempotencyKey?.trim()) {
+      throw bookingError(
+         "COURIER_IDEMPOTENCY_KEY_REQUIRED",
+         "An idempotency key is required to book a shipment.",
+      );
+   }
+   // Repeated idempotency key returns the original shipment —
+   // but only for the same order + provider (M1). A key reused
+   // for a different booking is a client bug, never a silent
+   // wrong-order success.
+   const existing = await db.courierShipment.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+   });
+   if (existing) {
+      if (
+         existing.orderId !== input.orderId ||
+         existing.provider !== input.provider
+      ) {
+         throw bookingError(
+            "COURIER_IDEMPOTENCY_KEY_MISMATCH",
+            "This idempotency key was already used for a different order or provider.",
+         );
+      }
+      return existing;
+   }
+
+   await assertBookable(db, input.provider, deps);
+   const order = await loadOrder(db, input.orderId);
+   const validated = validateOrderForBooking(order, input.provider, input);
+
+   const prior = await db.courierShipment.findMany({
+      where: { orderId: input.orderId },
+      orderBy: { createdAt: "desc" },
+   });
+   const active = prior.find(
+      (row: any) => !isTerminalShipment(row.bookingState, row.shipmentState),
+   );
+   if (active) {
+      throw bookingError(
+         "COURIER_ALREADY_ACTIVE",
+         `This order already has an active ${PROVIDER_LABELS[active.provider as CourierProviderId]} shipment (${active.merchantRef}). It cannot be booked again until that shipment is terminal.`,
+      );
+   }
+   const lastDelivered = prior.find(
+      (row: any) => row.shipmentState === "Delivered",
+   );
+   if (lastDelivered && !(input.actorIsAdmin && input.adminConfirmedRebook)) {
+      throw bookingError(
+         "COURIER_DELIVERED_REBOOK_CONFIRMATION_REQUIRED",
+         "This order was already delivered by courier. Rebooking creates a new consignment and requires explicit Admin confirmation.",
+      );
+   }
+
+   const merchantRef = merchantRefForAttempt(order.orderId, prior.length);
+   let shipment: any;
+   try {
+      shipment = await db.$transaction(async (tx: any) => {
+         const row = await tx.courierShipment.create({
+            data: {
+               orderId: input.orderId,
+               provider: input.provider,
+               merchantRef,
+               bookingState: "BOOKING",
+               codAmount: validated.codAmount,
+               weightKg: validated.weightKg,
+               recipientCityId: input.recipientCityId ?? null,
+               recipientZoneId: input.recipientZoneId ?? null,
+               recipientAreaId: input.recipientAreaId ?? null,
+               idempotencyKey: input.idempotencyKey,
+               activeOrderKey: input.orderId,
+               attemptCount: 1,
+               createdById: input.actor.id,
+               createdByLabel: input.actor.label,
+            },
+         });
+         await appendEvent(tx, row.id, "BOOKING_REQUESTED");
+         await auditShipment(
+            tx,
+            input.actor,
+            row,
+            "booking_requested",
+            `Booking requested with ${PROVIDER_LABELS[input.provider]} for ${merchantRef}`,
+         );
+         return row;
+      });
+   } catch (err) {
+      if (isUniqueViolation(err)) {
+         // Lost a race: either the same idempotency key or another
+         // active shipment for this order. Return/reject honestly.
+         const byKey = await db.courierShipment.findUnique({
+            where: { idempotencyKey: input.idempotencyKey },
+         });
+         if (byKey) {
+            if (
+               byKey.orderId !== input.orderId ||
+               byKey.provider !== input.provider
+            ) {
+               throw bookingError(
+                  "COURIER_IDEMPOTENCY_KEY_MISMATCH",
+                  "This idempotency key was already used for a different order or provider.",
+               );
+            }
+            return byKey;
+         }
+         throw bookingError(
+            "COURIER_ALREADY_ACTIVE",
+            "This order already has an active courier shipment. It cannot be booked again until that shipment is terminal.",
+         );
+      }
+      throw err;
+   }
+
+   return executeBooking(db, shipment, validated, input, deps);
+}
+
+export async function retryShipment(
+   shipmentId: string,
+   actor: AuditActor,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+   });
+   if (!shipment) {
+      throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   }
+   if (shipment.bookingState !== "FAILED") {
+      throw bookingError(
+         "COURIER_RETRY_NOT_ELIGIBLE",
+         shipment.bookingState === "BOOKING"
+            ? "This booking outcome is ambiguous and must be reconciled before any retry."
+            : `Only a failed booking can be retried (current state: ${shipment.bookingState}).`,
+      );
+   }
+   await assertBookable(db, shipment.provider, deps);
+   const order = await loadOrder(db, shipment.orderId);
+   const input: BookShipmentInput = {
+      orderId: shipment.orderId,
+      provider: shipment.provider,
+      idempotencyKey: shipment.idempotencyKey,
+      weightKg:
+         shipment.weightKg === null ? null : Number(shipment.weightKg),
+      recipientCityId: shipment.recipientCityId,
+      recipientZoneId: shipment.recipientZoneId,
+      recipientAreaId: shipment.recipientAreaId,
+      actor,
+      actorIsAdmin: false,
+   };
+   const validated = validateOrderForBooking(order, shipment.provider, input);
+   // M2: retry sends the originally persisted COD, never a
+   // silently recalculated amount.
+   validated.codAmount = Number(shipment.codAmount);
+
+   // Re-acquire activeOrderKey atomically with the transition.
+   let claimed: any;
+   try {
+      claimed = await db.$transaction(async (tx: any) => {
+         const { count } = await tx.courierShipment.updateMany({
+            where: { id: shipmentId, bookingState: "FAILED" },
+            data: {
+               bookingState: "BOOKING",
+               activeOrderKey: shipment.orderId,
+               attemptCount: { increment: 1 },
+               failureReason: null,
+            },
+         });
+         if (count === 0) {
+            throw bookingError(
+               "COURIER_RETRY_NOT_ELIGIBLE",
+               "This shipment is no longer in a retryable state.",
+            );
+         }
+         await appendEvent(tx, shipmentId, "BOOKING_REQUESTED", null, {
+            retry: true,
+         });
+         return tx.courierShipment.findUnique({ where: { id: shipmentId } });
+      });
+   } catch (err) {
+      if (isUniqueViolation(err)) {
+         throw bookingError(
+            "COURIER_ALREADY_ACTIVE",
+            "Another active shipment exists for this order; this failed booking cannot be retried until it is terminal.",
+         );
+      }
+      throw err;
+   }
+   return executeBooking(db, claimed, validated, input, deps);
+}
+
+/**
+ * Apply a provider status observation transactionally: monotonic
+ * guard, raw status preserved, terminal release of
+ * activeOrderKey, D3 mirror, event. Late notifications on
+ * terminal shipments are recorded without resurrecting them.
+ */
+export async function applyProviderStatus(
+   db: any,
+   shipment: any,
+   rawStatus: string,
+   actor: AuditActor,
+   eventType = "STATUS_CHANGED",
+): Promise<any> {
+   const provider = shipment.provider as CourierProviderId;
+   const mapped = mapToShipmentState(provider, rawStatus);
+   const next = mapped
+      ? nextShipmentState(shipment.shipmentState, mapped)
+      : null;
+   const now = new Date();
+   return db.$transaction(async (tx: any) => {
+      const data: Record<string, unknown> = {
+         providerStatus: rawStatus,
+         lastSyncAt: now,
+      };
+      if (next) {
+         data.shipmentState = next;
+         if (isTerminalShipment(shipment.bookingState, next)) {
+            data.activeOrderKey = null;
+         }
+      }
+      // H3: compare-and-set on the state we read. A concurrent
+      // transition (e.g. terminal) makes this a conflict instead
+      // of a stale overwrite / terminal regression.
+      const row = await transitionShipment(
+         tx,
+         shipment.id,
+         {
+            bookingState: shipment.bookingState,
+            shipmentState: shipment.shipmentState ?? null,
+         },
+         data,
+      );
+      if (!row) throw stateConflictError();
+      await appendEvent(tx, shipment.id, eventType, rawStatus, {
+         mappedState: mapped,
+         appliedState: next,
+      });
+      if (next) {
+         await mirrorToOrder(tx, row);
+         await auditShipment(
+            tx,
+            actor,
+            row,
+            "status_changed",
+            `${PROVIDER_LABELS[provider]} shipment ${shipment.merchantRef} status: ${next}`,
+         );
+      }
+      return row;
+   });
+}
+
+export async function refreshShipment(
+   shipmentId: string,
+   actor: AuditActor,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+   });
+   if (!shipment) {
+      throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   }
+   if (shipment.bookingState !== "BOOKED" || !shipment.consignmentId) {
+      throw bookingError(
+         "COURIER_REFRESH_NOT_ELIGIBLE",
+         "Only a booked shipment with a consignment ID can be refreshed.",
+      );
+   }
+   const factory =
+      deps.providerFactory ??
+      ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
+   const client = await factory(shipment.provider);
+   const status = await client.getStatus(shipment.consignmentId);
+   return applyProviderStatus(db, shipment, status.providerStatus, actor, "SYNC");
+}
+
+/**
+ * Reconcile an ambiguous BOOKING shipment. Steadfast: query by
+ * invoice — found means adopt, not-found (provider rejection)
+ * means safe to mark FAILED. Pathao: no lookup endpoint exists,
+ * so staff confirm the panel result explicitly (order_update).
+ */
+export async function reconcileAmbiguousShipment(
+   shipmentId: string,
+   actor: AuditActor,
+   resolution:
+      | { kind: "auto" }
+      | { kind: "panel_confirmed_exists"; consignmentId: string }
+      | { kind: "panel_confirmed_missing" },
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+   });
+   if (!shipment) {
+      throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   }
+   if (shipment.bookingState !== "BOOKING") {
+      throw bookingError(
+         "COURIER_RECONCILE_NOT_ELIGIBLE",
+         "Only an ambiguous in-progress booking can be reconciled.",
+      );
+   }
+   const provider = shipment.provider as CourierProviderId;
+
+   if (resolution.kind === "auto") {
+      if (provider !== "steadfast") {
+         throw bookingError(
+            "COURIER_RECONCILE_MANUAL_REQUIRED",
+            "Pathao has no lookup-by-reference endpoint. Check the Pathao merchant panel and confirm whether the consignment exists.",
+         );
+      }
+      const factory =
+         deps.providerFactory ??
+         ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
+      const client = (await factory(provider)) as any;
+      let status;
+      try {
+         status = await client.getStatusByInvoice(shipment.merchantRef);
+      } catch (err) {
+         if (
+            err instanceof CourierApiError &&
+            (err.kind === "provider_rejected" || err.status === 404)
+         ) {
+            // H2: advisory only. Eventual consistency / delayed
+            // indexing (and the unverified not-found shape) mean
+            // one Not Found can never release the lock. Staff
+            // must confirm in the panel before FAILED.
+            await db.$transaction(async (tx: any) => {
+               await appendEvent(
+                  tx,
+                  shipment.id,
+                  "RECONCILIATION_NOT_FOUND",
+                  null,
+                  { advisory: true },
+               );
+            });
+            throw bookingError(
+               "COURIER_RECONCILE_CONFIRM_REQUIRED",
+               `Steadfast has no parcel for invoice ${shipment.merchantRef} yet. This may be delayed indexing — check the Steadfast panel, and only confirm "not created" there if the parcel truly does not exist. The shipment stays locked until staff confirmation.`,
+            );
+         }
+         throw err;
+      }
+      // Parcel exists, but status_by_invoice returns no
+      // consignment ID — staff adopt the ID from the panel.
+      await db.$transaction(async (tx: any) => {
+         await appendEvent(tx, shipment.id, "RECONCILIATION_FOUND", status.providerStatus);
+      });
+      throw bookingError(
+         "COURIER_RECONCILE_ADOPT_REQUIRED",
+         `Steadfast confirms parcel ${shipment.merchantRef} exists (status: ${status.providerStatus}), but the status endpoint does not return its consignment ID. Enter the consignment ID from the Steadfast panel to adopt it.`,
+      );
+   }
+
+   if (resolution.kind === "panel_confirmed_missing") {
+      return markAmbiguousFailed(db, shipment, actor, "panel_confirmed_missing");
+   }
+
+   const consignmentId = resolution.consignmentId.trim();
+   if (!consignmentId) {
+      throw bookingError(
+         "COURIER_CONSIGNMENT_ID_REQUIRED",
+         "Enter the consignment ID from the provider panel to adopt this booking.",
+      );
+   }
+   const bookedAt = new Date();
+   try {
+      return await db.$transaction(async (tx: any) => {
+         const row = await transitionShipment(
+            tx,
+            shipment.id,
+            { bookingState: "BOOKING" },
+            {
+               bookingState: "BOOKED",
+               shipmentState: "Pending",
+               consignmentId,
+               trackingCode: consignmentId,
+               failureReason: null,
+               bookedAt,
+               lastSyncAt: bookedAt,
+            },
+         );
+         if (!row) throw stateConflictError();
+      await appendEvent(tx, shipment.id, "RECONCILED_ADOPTED", null, {
+         consignmentId,
+      });
+      await mirrorToOrder(tx, row);
+         await auditShipment(
+            tx,
+            actor,
+            row,
+            "reconciled_adopted",
+            `Ambiguous ${PROVIDER_LABELS[provider]} booking ${shipment.merchantRef} adopted with consignment ${consignmentId}`,
+         );
+         return row;
+      });
+   } catch (err) {
+      if (isUniqueViolation(err)) {
+         throw bookingError(
+            "COURIER_CONSIGNMENT_CONFLICT",
+            `Consignment ${consignmentId} is already attached to another shipment. Check the ID in the provider panel.`,
+         );
+      }
+      throw err;
+   }
+}
+
+async function markAmbiguousFailed(
+   db: any,
+   shipment: any,
+   actor: AuditActor,
+   source: string,
+): Promise<any> {
+   return db.$transaction(async (tx: any) => {
+      const row = await transitionShipment(
+         tx,
+         shipment.id,
+         { bookingState: "BOOKING" },
+         {
+            bookingState: "FAILED",
+            activeOrderKey: null,
+            failureReason:
+               "Reconciled: staff confirmed in the provider panel that no consignment was created. Safe to retry.",
+         },
+      );
+      if (!row) throw stateConflictError();
+      await appendEvent(tx, shipment.id, "RECONCILED_NOT_CREATED", null, {
+         source,
+      });
+      await auditShipment(
+         tx,
+         actor,
+         row,
+         "reconciled_not_created",
+         `Ambiguous booking ${shipment.merchantRef} reconciled as not created; retry is safe`,
+      );
+      return row;
+   });
+}
+
+/**
+ * Steadfast return request. Required free-text reason. Records
+ * RETURN_REQUESTED only — never marks Cancelled/Returned; the
+ * provider-confirmed outcome arrives via status sync.
+ */
+export async function requestSteadfastReturn(
+   shipmentId: string,
+   reason: string,
+   actor: AuditActor,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   if (!reason?.trim()) {
+      throw bookingError(
+         "COURIER_RETURN_REASON_REQUIRED",
+         "A return reason is required.",
+      );
+   }
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+   });
+   if (!shipment) {
+      throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   }
+   if (shipment.provider !== "steadfast") {
+      throw bookingError(
+         "COURIER_RETURN_UNSUPPORTED",
+         "Pathao has no documented return-request API. Request the return in the Pathao merchant panel; the outcome will sync from provider status.",
+      );
+   }
+   if (shipment.bookingState !== "BOOKED" || !shipment.consignmentId) {
+      throw bookingError(
+         "COURIER_RETURN_NOT_ELIGIBLE",
+         "Only a booked shipment can have a return requested.",
+      );
+   }
+   if (isTerminalShipment(shipment.bookingState, shipment.shipmentState)) {
+      throw bookingError(
+         "COURIER_RETURN_NOT_ELIGIBLE",
+         "This shipment is already terminal; a return cannot be requested.",
+      );
+   }
+   // M6: return-request is a provider write — same enable
+   // switches as booking. (Read-only refresh stays allowed.)
+   await assertBookable(db, "steadfast", deps);
+   // M4: one return request per non-terminal shipment.
+   const existingReturn = await db.courierShipmentEvent.findFirst({
+      where: { shipmentId: shipment.id, type: "RETURN_REQUESTED" },
+   });
+   if (existingReturn) {
+      throw bookingError(
+         "COURIER_RETURN_ALREADY_REQUESTED",
+         "A return has already been requested for this shipment — awaiting provider confirmation.",
+      );
+   }
+   const factory =
+      deps.providerFactory ??
+      ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
+   const client = (await factory("steadfast")) as any;
+   const result = await client.createReturnRequest({
+      consignmentId: shipment.consignmentId,
+      reason: reason.trim(),
+   });
+   return db.$transaction(async (tx: any) => {
+      await appendEvent(tx, shipment.id, "RETURN_REQUESTED", null, {
+         returnRequestId: result.returnRequestId,
+         requestStatus: result.requestStatus,
+         reason: reason.trim(),
+      });
+      const row = await tx.courierShipment.findUnique({
+         where: { id: shipment.id },
+      });
+      await auditShipment(
+         tx,
+         actor,
+         row,
+         "return_requested",
+         `Return requested for Steadfast shipment ${shipment.merchantRef} — awaiting provider confirmation`,
+      );
+      return { ...row, returnRequest: result };
+   });
+}
+
+
+/** Decimal fields -> numbers for JSON responses. */
+export function serializeShipment(shipment: any) {
+   if (!shipment) return shipment;
+   const num = (v: any) =>
+      v === null || v === undefined ? v : Number(v);
+   return {
+      ...shipment,
+      codAmount: num(shipment.codAmount),
+      deliveryCharge: num(shipment.deliveryCharge),
+      weightKg: num(shipment.weightKg),
+   };
+}
+
+/**
+ * Distributed reconciliation lock (Phase C3/C4): atomic
+ * compare-and-set on the StoreSetting singleton's customConfig
+ * JSON — no schema change, safe across multiple server
+ * instances sharing one database. Acquire succeeds only when
+ * no lock exists or the existing lock expired (crash safety:
+ * 10-minute expiry, far above a bounded batch's duration).
+ * Release only removes the caller's own lock (owner token).
+ * Note: an admin Settings save mid-run rewrites customConfig
+ * and could drop the lock; worst case is a bounded duplicate
+ * batch of idempotent status reads, never duplicate bookings.
+ */
+export async function acquireReconcileLock(
+   db: any = prisma,
+   owner: string = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+   ttlMs = 10 * 60_000,
+): Promise<string | null> {
+   const now = Date.now();
+   const affected = await db.$executeRaw`
+      UPDATE StoreSetting
+      SET customConfig = JSON_SET(
+         COALESCE(NULLIF(customConfig, ''), '{}'),
+         '$.courierReconcileLock',
+         JSON_OBJECT('owner', ${owner}, 'expiresAt', ${now + ttlMs})
+      )
+      WHERE id = 'default'
+        AND (
+           JSON_EXTRACT(
+              COALESCE(NULLIF(customConfig, ''), '{}'),
+              '$.courierReconcileLock.expiresAt'
+           ) IS NULL
+           OR CAST(
+                JSON_UNQUOTE(
+                   JSON_EXTRACT(customConfig, '$.courierReconcileLock.expiresAt')
+                ) AS UNSIGNED
+              ) < ${now}
+        )`;
+   return affected === 1 ? owner : null;
+}
+
+export async function releaseReconcileLock(
+   owner: string,
+   db: any = prisma,
+): Promise<void> {
+   await db.$executeRaw`
+      UPDATE StoreSetting
+      SET customConfig = JSON_REMOVE(customConfig, '$.courierReconcileLock')
+      WHERE id = 'default'
+        AND JSON_UNQUOTE(
+              JSON_EXTRACT(customConfig, '$.courierReconcileLock.owner')
+            ) = ${owner}`;
+}
+
+/**
+ * Scheduled reconciliation (Phase C3): refresh a bounded batch
+ * of active BOOKED shipments, oldest sync first. Sequential with
+ * per-shipment error isolation — one provider failure never
+ * blocks the batch, and ambiguous BOOKING rows are never
+ * auto-retried here. Idempotent: monotonic state application
+ * makes overlapping runs safe; the route additionally guards
+ * against concurrent invocations. Intended cadence 15–30 min
+ * via external cron hitting POST /api/courier/reconcile.
+ */
+export async function reconcileActiveShipments(
+   deps: BookingDeps & { batchSize?: number } = {},
+): Promise<{ checked: number; updated: number; failed: number }> {
+   const db = deps.db ?? prisma;
+   const batchSize = Math.min(Math.max(deps.batchSize ?? 50, 1), 100);
+   const active = await db.courierShipment.findMany({
+      where: {
+         bookingState: "BOOKED",
+         activeOrderKey: { not: null },
+         consignmentId: { not: null },
+      },
+      orderBy: { lastSyncAt: "asc" },
+      take: batchSize,
+   });
+   let updated = 0;
+   let failed = 0;
+   for (const shipment of active) {
+      const beforeState = shipment.shipmentState;
+      try {
+         const row = await refreshShipment(
+            shipment.id,
+            { id: null, label: "Scheduled reconciliation" },
+            deps,
+         );
+         if (row.shipmentState !== beforeState) updated++;
+      } catch {
+         failed++;
+      }
+   }
+   return { checked: active.length, updated, failed };
+}

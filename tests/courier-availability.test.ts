@@ -3,8 +3,8 @@ import { getConfiguredApiProviders } from "@src/lib/courier/credentials";
 import { encryptCourierPayload } from "@src/lib/courier/crypto";
 import {
    COURIER_PROVIDER_CAPABILITIES,
-   LIVE_BOOKING_ENABLED,
    isProviderBookable,
+   resolveBookingSwitches,
 } from "@src/lib/courier/config";
 
 // Phase B availability: tier 1 "configured" comes from the
@@ -149,20 +149,35 @@ describe("configured API providers (Phase B availability)", () => {
    });
 });
 
-describe("provider capabilities and bookable tier (Phase B)", () => {
+describe("provider capabilities and bookable tier (Phase B/C1)", () => {
    it("keeps configured, verified and bookable separate", () => {
       expect(COURIER_PROVIDER_CAPABILITIES.pathao.testSupported).toBe(true);
       expect(COURIER_PROVIDER_CAPABILITIES.steadfast.testSupported).toBe(false);
-      expect(COURIER_PROVIDER_CAPABILITIES.pathao.bookingImplemented).toBe(false);
+      // Phase C1 implemented the Pathao booking client.
+      expect(COURIER_PROVIDER_CAPABILITIES.pathao.bookingImplemented).toBe(true);
    });
 
-   it("live booking stays disabled for every provider", () => {
-      expect(LIVE_BOOKING_ENABLED).toBe(false);
-      // Even a configured provider with an implemented client is
-      // not bookable while the enable flag is off.
-      expect(isProviderBookable("steadfast", true)).toBe(false);
-      expect(isProviderBookable("pathao", true)).toBe(false);
-      expect(isProviderBookable("steadfast", false, true)).toBe(false);
-      expect(isProviderBookable("pathao", true, true)).toBe(false);
+   it("live booking stays disabled until admin switches enable it", () => {
+      const off = resolveBookingSwitches(null);
+      expect(off.globalEnabled).toBe(false);
+      expect(isProviderBookable("steadfast", true, off)).toBe(false);
+      expect(isProviderBookable("pathao", true, off)).toBe(false);
+      const globalOnly = resolveBookingSwitches({
+         courierLiveBookingEnabled: true,
+      });
+      expect(isProviderBookable("steadfast", true, globalOnly)).toBe(false);
+      const both = resolveBookingSwitches({
+         courierLiveBookingEnabled: true,
+         courierBookingEnabledSteadfast: true,
+      });
+      expect(isProviderBookable("steadfast", true, both)).toBe(true);
+      expect(isProviderBookable("pathao", true, both)).toBe(false);
+      expect(isProviderBookable("steadfast", false, both)).toBe(false);
+      // Non-boolean values never enable booking.
+      const junk = resolveBookingSwitches({
+         courierLiveBookingEnabled: "yes",
+         courierBookingEnabledSteadfast: 1,
+      });
+      expect(isProviderBookable("steadfast", true, junk)).toBe(false);
    });
 });

@@ -25,6 +25,7 @@ import type {
    CreateConsignmentInput,
    CreateConsignmentResult,
    ConsignmentStatusResult,
+   ReturnRequestResult,
 } from "./types";
 import { CourierApiError, CourierNotConfiguredError } from "./errors";
 import {
@@ -165,13 +166,46 @@ export function parseSteadfastStatusResponse(data: unknown): {
    return { providerStatus: status };
 }
 
+/** Pure parser for the documented return-request response shape. */
+export function parseSteadfastReturnRequestResponse(
+   data: unknown,
+): ReturnRequestResult {
+   const body = assertNoBodyRejection(data);
+   const rawId = body.id;
+   if (
+      (typeof rawId !== "string" && typeof rawId !== "number") ||
+      !String(rawId).trim()
+   ) {
+      throw new CourierApiError(
+         "steadfast",
+         200,
+         "Steadfast return-request response carried no id — the contract may have changed (D5 verification pending).",
+         "invalid_response",
+      );
+   }
+   return {
+      returnRequestId: String(rawId),
+      requestStatus:
+         typeof body.status === "string" ? body.status : "pending",
+      raw: data,
+   };
+}
+
 export function createSteadfastProvider(
    config: SteadfastConfig | null,
    // Default transport is the Phase 2 secure outbound module
    // (trusted-host allowlist + DNS validation + connection
    // pinning, no redirects). Tests inject their own stub.
    fetchImpl: FetchLike = createSecureCourierFetch("steadfast") as unknown as FetchLike,
-): CourierProvider {
+): CourierProvider & {
+   getStatusByInvoice(invoice: string): Promise<ConsignmentStatusResult>;
+   getReturnStatus(consignmentId: string): Promise<ConsignmentStatusResult>;
+   createReturnRequest(input: {
+      consignmentId: string;
+      reason: string;
+   }): Promise<ReturnRequestResult>;
+   getReturnRequest(id: string): Promise<ReturnRequestResult>;
+} {
    const requireConfig = (): SteadfastConfig => {
       if (!config) {
          throw new CourierNotConfiguredError(
@@ -198,10 +232,23 @@ export function createSteadfastProvider(
                recipient_address: input.recipientAddress,
                cod_amount: Math.max(0, Math.round(Number(input.codAmount) || 0)),
                ...(input.note ? { note: input.note } : {}),
+               ...(input.alternativePhone
+                  ? { alternative_phone: input.alternativePhone }
+                  : {}),
+               ...(input.itemDescription
+                  ? { item_description: input.itemDescription }
+                  : {}),
             }),
          });
+         const parsed = parseSteadfastCreateResponse(data);
+         const consignment = (data as Record<string, any>).consignment;
          return {
-            ...parseSteadfastCreateResponse(data),
+            ...parsed,
+            deliveryCharge: null, // reported only at settlement
+            providerStatus:
+               typeof consignment?.status === "string"
+                  ? consignment.status
+                  : null,
             raw: data,
          };
       },
@@ -220,6 +267,77 @@ export function createSteadfastProvider(
             ...parseSteadfastStatusResponse(data),
             raw: data,
          };
+      },
+
+      // Reconciliation lookup after an ambiguous create: the
+      // merchantRef (invoice) is unique per account, so this
+      // answers whether the parcel was actually created.
+      async getStatusByInvoice(
+         invoice: string,
+      ): Promise<ConsignmentStatusResult> {
+         const cfg = requireConfig();
+         const data = await steadfastRequest(
+            cfg,
+            fetchImpl,
+            `/status_by_invoice/${encodeURIComponent(invoice)}`,
+            { method: "GET" },
+         );
+         return {
+            ...parseSteadfastStatusResponse(data),
+            raw: data,
+         };
+      },
+
+      // Return-progress status: only *_received means the goods
+      // are physically back with the merchant.
+      async getReturnStatus(
+         consignmentId: string,
+      ): Promise<ConsignmentStatusResult> {
+         const cfg = requireConfig();
+         const data = await steadfastRequest(
+            cfg,
+            fetchImpl,
+            `/status_with_return_status_by_cid/${encodeURIComponent(consignmentId)}`,
+            { method: "GET" },
+         );
+         return {
+            ...parseSteadfastStatusResponse(data),
+            raw: data,
+         };
+      },
+
+      // Return REQUEST only — Steadfast has no cancel endpoint.
+      // The provider decides; this never marks anything cancelled.
+      async createReturnRequest(input: {
+         consignmentId: string;
+         reason: string;
+      }): Promise<ReturnRequestResult> {
+         const cfg = requireConfig();
+         const data = await steadfastRequest(
+            cfg,
+            fetchImpl,
+            "/return-request/store",
+            {
+               method: "POST",
+               body: JSON.stringify({
+                  identifier: input.consignmentId,
+                  identifier_type: "consignment_id",
+                  reason: input.reason,
+               }),
+            },
+         );
+         return parseSteadfastReturnRequestResponse(data);
+      },
+
+      async getReturnRequest(id: string): Promise<ReturnRequestResult> {
+         const cfg = requireConfig();
+         const data = await steadfastRequest(
+            cfg,
+            fetchImpl,
+            `/return-request/${encodeURIComponent(id)}`,
+            { method: "GET" },
+         );
+         return parseSteadfastReturnRequestResponse(data);
       },
    };
 }

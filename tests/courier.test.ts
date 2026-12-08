@@ -150,10 +150,12 @@ describe("status mapping (D5)", () => {
       );
    });
 
-   it("Pathao mapping is an explicit TODO, not a guess", () => {
-      expect(() => mapPathaoStatus("Pending")).toThrow(
-         CourierNotImplementedError,
-      );
+   it("Pathao mapping covers documented + corroborated vocabulary (C1)", () => {
+      expect(mapPathaoStatus("Pending")).toBe("Pending");
+      expect(mapPathaoStatus("Delivered")).toBe("Delivered");
+      expect(mapPathaoStatus("Returned")).toBe("Returned");
+      // Unknown values pass through raw, never guessed.
+      expect(mapPathaoStatus("Some Future Status")).toBe("Some Future Status");
    });
 });
 
@@ -341,27 +343,23 @@ describe("typed courier failures + response parsers (D5 hardening)", () => {
    });
 });
 
-describe("Pathao scaffolding (D5)", () => {
+describe("Pathao provider (D5/C1)", () => {
    beforeEach(() => resetPathaoTokenCache());
 
-   it("provider refuses when unconfigured, TODOs when configured", async () => {
+   it("provider refuses when unconfigured before any network call", async () => {
       const unconfigured = createPathaoProvider(null);
       await expect(unconfigured.getStatus("1")).rejects.toBeInstanceOf(
          CourierNotConfiguredError,
       );
-      const configured = createPathaoProvider(getPathaoConfig(PATHAO_ENV));
-      await expect(configured.getStatus("1")).rejects.toBeInstanceOf(
-         CourierNotImplementedError,
-      );
       await expect(
-         configured.createConsignment({
+         unconfigured.createConsignment({
             invoice: "ORD_1",
             recipientName: "A",
             recipientPhone: "01",
             recipientAddress: "Dhaka",
             codAmount: 0,
          }),
-      ).rejects.toBeInstanceOf(CourierNotImplementedError);
+      ).rejects.toBeInstanceOf(CourierNotConfiguredError);
    });
 
    it("issue-token: password-grant shape, cached across calls", async () => {

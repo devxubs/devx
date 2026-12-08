@@ -19,6 +19,7 @@ export interface CourierOptionsState {
    defaultCourierName: string | null;
    defaultCourierStatus: string | null;
    liveBookingEnabled: boolean;
+   bookableProviders: string[];
    loading: boolean;
    error: boolean;
 }
@@ -29,6 +30,7 @@ const FALLBACK: CourierOptionsState = {
    defaultCourierName: null,
    defaultCourierStatus: null,
    liveBookingEnabled: false,
+   bookableProviders: [],
    loading: true,
    error: false,
 };
@@ -66,6 +68,9 @@ export function useCourierOptions(): CourierOptionsState {
                      ? data.defaultCourierStatus
                      : null,
                liveBookingEnabled: data?.liveBookingEnabled === true,
+               bookableProviders: Array.isArray(data?.bookableProviders)
+                  ? data.bookableProviders.map(String)
+                  : [],
                loading: false,
                error: false,
             });

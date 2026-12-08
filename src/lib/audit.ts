@@ -84,6 +84,10 @@ export const AUDIT_ENTITY_TYPES = [
    // NAMES only (see src/lib/courier/credentials.ts). Secret
    // values, ciphertext and credential contents are never audited.
    "COURIER_CREDENTIAL",
+   // Courier Phase C1: shipment booking lifecycle. `changes`
+   // carries { provider, operation, merchantRef, consignmentId }
+   // metadata only — never credentials, tokens, or recipient PII.
+   "COURIER_SHIPMENT",
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

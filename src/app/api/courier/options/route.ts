@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, requirePermission } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import { getConfiguredApiProviders } from "@src/lib/courier/credentials";
-import { LIVE_BOOKING_ENABLED } from "@src/lib/courier/config";
+import {
+   isProviderBookable,
+   resolveBookingSwitches,
+   type CourierProviderId,
+} from "@src/lib/courier/config";
 import {
    MANUAL_COURIER_NAMES,
    resolveDefaultCourierName,
@@ -55,6 +59,7 @@ export async function GET(request: NextRequest) {
 
    let defaultCourierName: string | null = null;
    let defaultCourierStatus: string | null = null;
+   let switches = resolveBookingSwitches(null);
    try {
       const settings = await prisma.storeSetting.findUnique({
          where: { id: "default" },
@@ -64,17 +69,32 @@ export async function GET(request: NextRequest) {
       defaultCourierStatus = resolveDefaultCourierStatus(
          settings?.customConfig,
       );
+      switches = resolveBookingSwitches(settings?.customConfig);
    } catch {
       // Defaults are a convenience; absence is not an error.
       defaultCourierName = null;
       defaultCourierStatus = null;
    }
 
+   // Phase C1: bookable = configured + global switch + provider
+   // switch. Booleans only — no credential/health detail.
+   const configuredIds = new Set(apiProviders.map((p) => p.provider));
+   const bookableProviders = apiProviders
+      .filter((p) =>
+         isProviderBookable(
+            p.provider as CourierProviderId,
+            configuredIds.has(p.provider),
+            switches,
+         ),
+      )
+      .map((p) => p.provider);
+
    return NextResponse.json({
       apiProviders,
       manualCouriers: [...MANUAL_COURIER_NAMES],
       defaultCourierName,
       defaultCourierStatus,
-      liveBookingEnabled: LIVE_BOOKING_ENABLED,
+      liveBookingEnabled: switches.globalEnabled,
+      bookableProviders,
    });
 }

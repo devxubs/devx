@@ -90,11 +90,12 @@ export const COURIER_PROVIDER_IDS = Object.keys(
 //      an explicit admin-controlled enable flag is active.
 //
 // Successful credential storage is NOT proof of live booking.
-// No provider is bookable today: Steadfast's client exists but
-// its contract is unverified against a live merchant account,
-// Pathao booking is not implemented, and the enable flag does
-// not exist yet (Phase C). LIVE_BOOKING_ENABLED therefore stays
-// false and isProviderBookable always returns false.
+// Phase C1 implemented both booking clients (mock-tested only;
+// Steadfast's contract is still unverified against a live
+// merchant account and there is no Steadfast sandbox). Bookable
+// additionally requires the admin-controlled enable switches
+// below, which default OFF — live booking stays disabled until
+// an admin explicitly enables it (production approval gate).
 // ---------------------------------------------------------------------------
 
 export interface CourierProviderCapabilities {
@@ -120,32 +121,71 @@ export const COURIER_PROVIDER_CAPABILITIES: Record<
    pathao: {
       // OAuth token issuance doubles as the connection test.
       testSupported: true,
-      // createConsignment/getStatus throw CourierNotImplementedError.
-      bookingImplemented: false,
-      statusSyncImplemented: false,
+      // Phase C1: create/status implemented against the
+      // documented merchant API; status vocabulary partly
+      // unverified (see statusMap.ts), sandbox verification
+      // pending (Phase C4).
+      bookingImplemented: true,
+      statusSyncImplemented: true,
    },
 };
 
-/**
- * Global live-booking switch. Phase C replaces this constant
- * with an admin-controlled setting; until then booking is off
- * for every provider regardless of configuration.
- */
-export const LIVE_BOOKING_ENABLED = false;
+// ---------------------------------------------------------------------------
+// Live-booking enable switches (Phase C1).
+//
+// Stored in StoreSetting.customConfig, admin-writable only
+// (enforced in the settings PUT route). All default OFF: a
+// missing or non-boolean value means disabled. Booking requires
+// the global master switch AND the provider's own switch.
+// ---------------------------------------------------------------------------
+
+export const COURIER_LIVE_BOOKING_KEY = "courierLiveBookingEnabled";
+export const COURIER_PROVIDER_BOOKING_KEYS: Record<CourierProviderId, string> = {
+   steadfast: "courierBookingEnabledSteadfast",
+   pathao: "courierBookingEnabledPathao",
+};
+export const COURIER_BOOKING_SETTING_KEYS = [
+   COURIER_LIVE_BOOKING_KEY,
+   ...Object.values(COURIER_PROVIDER_BOOKING_KEYS),
+];
+
+export interface CourierBookingSwitches {
+   globalEnabled: boolean;
+   providerEnabled: Record<CourierProviderId, boolean>;
+}
+
+export function resolveBookingSwitches(
+   customConfig: unknown,
+): CourierBookingSwitches {
+   const cfg =
+      customConfig &&
+      typeof customConfig === "object" &&
+      !Array.isArray(customConfig)
+         ? (customConfig as Record<string, unknown>)
+         : {};
+   return {
+      globalEnabled: cfg[COURIER_LIVE_BOOKING_KEY] === true,
+      providerEnabled: {
+         steadfast: cfg[COURIER_PROVIDER_BOOKING_KEYS.steadfast] === true,
+         pathao: cfg[COURIER_PROVIDER_BOOKING_KEYS.pathao] === true,
+      },
+   };
+}
 
 /**
  * Tier 3: may this provider receive a live API booking right
  * now? Requires configured credentials, an implemented booking
- * client, and the explicit enable flag. Always false in Phase B.
+ * client, the global master switch, and the provider switch.
  */
 export function isProviderBookable(
    provider: CourierProviderId,
    configured: boolean,
-   bookingEnabled: boolean = LIVE_BOOKING_ENABLED,
+   switches: CourierBookingSwitches,
 ): boolean {
    return (
       configured &&
-      bookingEnabled &&
+      switches.globalEnabled &&
+      switches.providerEnabled[provider] &&
       COURIER_PROVIDER_CAPABILITIES[provider].bookingImplemented
    );
 }

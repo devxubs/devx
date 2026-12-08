@@ -4,6 +4,7 @@ import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
 import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
 import { validateDefaultCourierNameInConfig, validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
+import { COURIER_BOOKING_SETTING_KEYS } from "@src/lib/courier/config";
 import { validateDecreaseStockOnInConfig } from "@src/lib/productSettings";
 import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
 import { validatePrefixSettingValue } from "@src/lib/idGenerator";
@@ -150,6 +151,12 @@ export async function GET(request: NextRequest) {
             // assignment dialog for order staff, who may not hold
             // settings permission — same treatment as the status.
             "defaultCourierName",
+            // Phase C1: live-booking switches are booleans the
+            // order UI reads to show/hide booking actions.
+            // Writing them is admin-only (PUT guard below).
+            "courierLiveBookingEnabled",
+            "courierBookingEnabledSteadfast",
+            "courierBookingEnabledPathao",
             "defaultExpenseCategory",
             "stockOutProductCanOrder",
             "outOfStockCanSubmitCourier",
@@ -364,6 +371,42 @@ export async function PUT(request: NextRequest) {
       // rejected here, on save, instead of being stored and then
       // silently misapplied at courier submission time.
       if (body.customConfig !== undefined) {
+         // Phase C1: live-booking switches are ADMIN-ONLY. A
+         // settings-permitted non-admin must never enable real
+         // courier booking; values must be strict booleans.
+         if (
+            body.customConfig &&
+            typeof body.customConfig === "object" &&
+            !Array.isArray(body.customConfig)
+         ) {
+            const cfg = body.customConfig as Record<string, unknown>;
+            const bookingKeysPresent = COURIER_BOOKING_SETTING_KEYS.filter(
+               (key) => key in cfg,
+            );
+            if (bookingKeysPresent.length > 0) {
+               if (!gate.isAdmin) {
+                  return NextResponse.json(
+                     {
+                        error: "Forbidden",
+                        message:
+                           "Only an administrator can change live courier booking switches.",
+                     },
+                     { status: 403 },
+                  );
+               }
+               for (const key of bookingKeysPresent) {
+                  if (typeof cfg[key] !== "boolean") {
+                     return NextResponse.json(
+                        {
+                           error: "Validation error",
+                           message: `${key} must be true or false.`,
+                        },
+                        { status: 400 },
+                     );
+                  }
+               }
+            }
+         }
          const courierVerdict = validateDefaultCourierStatusInConfig(body.customConfig);
          if (!courierVerdict.ok) {
             return NextResponse.json(

@@ -1,36 +1,42 @@
 /**
- * Pathao provider (Phase 4, D5) — SERVER-SIDE ONLY, SCAFFOLDING.
+ * Pathao provider (Phase 4 D5, Phase C1) — SERVER-SIDE ONLY.
  *
- * What is implemented: the OAuth 2.0 token request, whose shape is
- * the best-corroborated part of Pathao's contract (merchant API
- * documentation copy + Pathao's official WooCommerce plugin;
- * researched 2026-11-20):
- *   POST {base}/aladdin/api/v1/issue-token
- *   body { client_id, client_secret, username, password,
- *          grant_type: "password" } → { access_token, expires_in }
- * Tokens live ~5 days; a single in-process cache is kept (a
- * multi-instance deployment would re-issue per instance — harmless,
- * but noted).
+ * Implemented against the documented Pathao Courier Merchant API
+ * (documentation copy researched 2026-11-20, re-verified
+ * 2026-12-08; sandbox verification pending Phase C4):
+ *   POST {base}/aladdin/api/v1/issue-token        (password + refresh grants)
+ *   POST {base}/aladdin/api/v1/orders             (create, single only)
+ *   GET  {base}/aladdin/api/v1/orders/{id}/info   (status)
+ *   GET  {base}/aladdin/api/v1/city-list
+ *   GET  {base}/aladdin/api/v1/cities/{id}/zone-list
+ *   GET  {base}/aladdin/api/v1/zones/{id}/area-list
+ *   POST {base}/aladdin/api/v1/merchant/price-plan
+ *   GET  {base}/aladdin/api/v1/stores
  *
- * What is deliberately NOT implemented: booking and status. The
- * create-order contract is only partially documented in the
- * sources available to us and the order-status vocabulary is not
- * enumerated anywhere we could verify (D5). Both methods throw
- * CourierNotImplementedError so the gap can never be mistaken for
- * a working integration. Confirm the vocabulary and payloads from
- * the merchant panel, then implement against them.
+ * Deliberately NOT used: bulk order creation (202 accepted, no
+ * consignment IDs returned — unreconcilable per order), and no
+ * cancel/return endpoint exists in the documented API, so none
+ * is invented here. Duplicate merchant_order_id behavior is
+ * undocumented and never relied upon for idempotency.
+ *
+ * Tokens live ~5 days (expires_in 432000). A single in-process
+ * cache is kept; multi-instance deployments re-issue per instance
+ * (harmless). On a 401 the cache is dropped and the request is
+ * retried once with a fresh token.
  *
  * Safety: with a null config every entry point throws
- * CourierNotConfiguredError BEFORE any network call.
+ * CourierNotConfiguredError BEFORE any network call. Default
+ * transport is the Phase 2 SSRF-safe outbound module.
  */
 import type { PathaoConfig } from "./config";
 import { missingEnvKeys } from "./config";
-import type { CourierProvider } from "./types";
-import {
-   CourierApiError,
-   CourierNotConfiguredError,
-   CourierNotImplementedError,
-} from "./errors";
+import type {
+   ConsignmentStatusResult,
+   CourierProvider,
+   CreateConsignmentInput,
+   CreateConsignmentResult,
+} from "./types";
+import { CourierApiError, CourierNotConfiguredError } from "./errors";
 import {
    fetchJsonWithTimeout,
    httpErrorKind,
@@ -48,6 +54,7 @@ type FetchLike = typeof fetch;
 
 interface TokenCache {
    accessToken: string;
+   refreshToken: string | null;
    expiresAt: number;
 }
 let tokenCache: TokenCache | null = null;
@@ -57,9 +64,10 @@ export function resetPathaoTokenCache(): void {
    tokenCache = null;
 }
 
-/** Pure parser for the corroborated issue-token response shape. */
+/** Pure parser for the documented issue-token response shape. */
 export function parsePathaoTokenResponse(data: unknown): {
    accessToken: string;
+   refreshToken: string | null;
    ttlSeconds: number;
 } {
    if (!isRecord(data)) {
@@ -83,23 +91,21 @@ export function parsePathaoTokenResponse(data: unknown): {
       Number(data.expires_in) > 0
          ? Number(data.expires_in)
          : FALLBACK_TOKEN_TTL_SECONDS;
-   return { accessToken, ttlSeconds };
+   return {
+      accessToken,
+      refreshToken:
+         typeof data.refresh_token === "string" && data.refresh_token.trim()
+            ? data.refresh_token
+            : null,
+      ttlSeconds,
+   };
 }
 
-export async function getPathaoAccessToken(
-   config: PathaoConfig | null,
-   // Default transport is the Phase 2 secure outbound module
-   // (trusted-host allowlist + DNS validation + connection
-   // pinning, no redirects). Tests inject their own stub.
-   fetchImpl: FetchLike = createSecureCourierFetch("pathao") as unknown as FetchLike,
-): Promise<string> {
-   if (!config) {
-      throw new CourierNotConfiguredError("pathao", missingEnvKeys("pathao"));
-   }
-   if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) {
-      return tokenCache.accessToken;
-   }
-
+async function requestToken(
+   config: PathaoConfig,
+   fetchImpl: FetchLike,
+   body: Record<string, string>,
+): Promise<TokenCache> {
    const { status, ok, data } = await fetchJsonWithTimeout(
       "pathao",
       fetchImpl,
@@ -107,13 +113,7 @@ export async function getPathaoAccessToken(
       {
          method: "POST",
          headers: { "Content-Type": "application/json" },
-         body: JSON.stringify({
-            client_id: config.clientId,
-            client_secret: config.clientSecret,
-            username: config.username,
-            password: config.password,
-            grant_type: "password",
-         }),
+         body: JSON.stringify(body),
       },
       REQUEST_TIMEOUT_MS,
    );
@@ -126,21 +126,197 @@ export async function getPathaoAccessToken(
          httpErrorKind(status),
       );
    }
-
    const parsed = parsePathaoTokenResponse(data);
    tokenCache = {
       accessToken: parsed.accessToken,
+      refreshToken: parsed.refreshToken,
       expiresAt: Date.now() + parsed.ttlSeconds * 1000,
    };
-   return tokenCache.accessToken;
+   return tokenCache;
 }
 
-const NOT_IMPLEMENTED_DETAIL =
-   "Pathao booking/status are not implemented: the create-order contract is only partially verified and the order-status vocabulary is unknown (D5). Confirm both from the Pathao merchant panel before enabling.";
+export async function getPathaoAccessToken(
+   config: PathaoConfig | null,
+   fetchImpl: FetchLike = createSecureCourierFetch("pathao") as unknown as FetchLike,
+): Promise<string> {
+   if (!config) {
+      throw new CourierNotConfiguredError("pathao", missingEnvKeys("pathao"));
+   }
+   if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) {
+      return tokenCache.accessToken;
+   }
+   // Prefer the refresh grant when a refresh token is cached;
+   // fall back to the password grant if refresh is rejected.
+   if (tokenCache?.refreshToken) {
+      try {
+         const refreshed = await requestToken(config, fetchImpl, {
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            grant_type: "refresh_token",
+            refresh_token: tokenCache.refreshToken,
+         });
+         return refreshed.accessToken;
+      } catch {
+         tokenCache = null;
+      }
+   }
+   const issued = await requestToken(config, fetchImpl, {
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      username: config.username,
+      password: config.password,
+      grant_type: "password",
+   });
+   return issued.accessToken;
+}
+
+async function pathaoRequest(
+   config: PathaoConfig,
+   fetchImpl: FetchLike,
+   pathSegment: string,
+   init: RequestInit,
+   retried = false,
+): Promise<unknown> {
+   const token = await getPathaoAccessToken(config, fetchImpl);
+   const { status, ok, data } = await fetchJsonWithTimeout(
+      "pathao",
+      fetchImpl,
+      `${config.baseUrl}${pathSegment}`,
+      {
+         ...init,
+         headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+            ...(init.headers || {}),
+         },
+      },
+      REQUEST_TIMEOUT_MS,
+   );
+   if (status === 401 && !retried) {
+      // Token revoked/expired early: drop cache so the NEXT call
+      // re-issues. Retry once ONLY for idempotent GETs (M3) —
+      // a POST create is never automatically retried, because
+      // duplicate merchant_order_id behavior is undocumented and
+      // an uncertain create must stay ambiguous, not duplicated.
+      tokenCache = null;
+      if ((init.method || "GET").toUpperCase() === "GET") {
+         return pathaoRequest(config, fetchImpl, pathSegment, init, true);
+      }
+      throw new CourierApiError(
+         "pathao",
+         401,
+         "Pathao rejected the request as unauthorized. The booking outcome is uncertain — reconcile in the Pathao panel before any retry.",
+         "http",
+      );
+   }
+   if (!ok) {
+      const message = providerMessage(data);
+      throw new CourierApiError(
+         "pathao",
+         status,
+         `Pathao request failed with HTTP ${status}${message ? `: ${message}` : ""}.`,
+         status === 422 ? "provider_rejected" : httpErrorKind(status),
+      );
+   }
+   return data;
+}
+
+function dataRecord(data: unknown, what: string): Record<string, any> {
+   if (!isRecord(data) || !isRecord(data.data)) {
+      throw new CourierApiError(
+         "pathao",
+         200,
+         `Pathao ${what} response carried no data object — the contract may have changed.`,
+         "invalid_response",
+      );
+   }
+   return data.data;
+}
+
+/** Pure parser for the documented create-order response shape. */
+export function parsePathaoCreateResponse(data: unknown): {
+   consignmentId: string;
+   trackingCode: string;
+   deliveryCharge: number | null;
+   providerStatus: string | null;
+} {
+   const body = dataRecord(data, "create-order");
+   const rawId = body.consignment_id;
+   if (
+      (typeof rawId !== "string" && typeof rawId !== "number") ||
+      !String(rawId).trim()
+   ) {
+      throw new CourierApiError(
+         "pathao",
+         200,
+         "Pathao answered but the response carried no consignment_id — the contract may have changed.",
+         "invalid_response",
+      );
+   }
+   const fee = Number(body.delivery_fee);
+   return {
+      consignmentId: String(rawId),
+      // Pathao issues no separate tracking code; the consignment
+      // ID is the customer-facing reference.
+      trackingCode: String(rawId),
+      deliveryCharge: Number.isFinite(fee) ? fee : null,
+      providerStatus:
+         typeof body.order_status === "string" ? body.order_status : null,
+   };
+}
+
+/** Pure parser for the documented order-info response shape. */
+export function parsePathaoStatusResponse(data: unknown): {
+   providerStatus: string;
+} {
+   const body = dataRecord(data, "order-info");
+   const status = body.order_status_slug ?? body.order_status;
+   if (typeof status !== "string" || !status.trim()) {
+      throw new CourierApiError(
+         "pathao",
+         200,
+         "Pathao order-info response carried no order_status — the contract may have changed.",
+         "invalid_response",
+      );
+   }
+   return { providerStatus: status };
+}
+
+export interface PathaoLocation {
+   id: number;
+   name: string;
+}
+
+function parseLocationList(
+   data: unknown,
+   idKey: string,
+   nameKey: string,
+): PathaoLocation[] {
+   const body = dataRecord(data, "location-list");
+   const rows = Array.isArray(body.data) ? body.data : [];
+   return rows
+      .filter((row: unknown) => isRecord(row))
+      .map((row: Record<string, any>) => ({
+         id: Number(row[idKey]),
+         name: String(row[nameKey] ?? "").trim(),
+      }))
+      .filter((loc) => Number.isFinite(loc.id) && loc.name);
+}
 
 export function createPathaoProvider(
    config: PathaoConfig | null,
-): CourierProvider {
+   fetchImpl: FetchLike = createSecureCourierFetch("pathao") as unknown as FetchLike,
+): CourierProvider & {
+   listCities(): Promise<PathaoLocation[]>;
+   listZones(cityId: number): Promise<PathaoLocation[]>;
+   listAreas(zoneId: number): Promise<PathaoLocation[]>;
+   pricePlan(input: {
+      weightKg: number;
+      recipientCityId: number;
+      recipientZoneId: number;
+   }): Promise<{ finalPrice: number | null; raw: unknown }>;
+   listStores(): Promise<unknown>;
+} {
    const requireConfig = (): PathaoConfig => {
       if (!config) {
          throw new CourierNotConfiguredError(
@@ -154,14 +330,134 @@ export function createPathaoProvider(
    return {
       id: "pathao",
 
-      async createConsignment() {
-         requireConfig();
-         throw new CourierNotImplementedError("pathao", NOT_IMPLEMENTED_DETAIL);
+      async createConsignment(
+         input: CreateConsignmentInput,
+      ): Promise<CreateConsignmentResult> {
+         const cfg = requireConfig();
+         const storeId = Number(input.storeId || cfg.storeId);
+         const data = await pathaoRequest(
+            cfg,
+            fetchImpl,
+            "/aladdin/api/v1/orders",
+            {
+               method: "POST",
+               body: JSON.stringify({
+                  store_id: storeId,
+                  merchant_order_id: input.invoice,
+                  recipient_name: input.recipientName,
+                  recipient_phone: input.recipientPhone,
+                  ...(input.alternativePhone
+                     ? { recipient_secondary_phone: input.alternativePhone }
+                     : {}),
+                  recipient_address: input.recipientAddress,
+                  // Location IDs only when selected — never null,
+                  // so Pathao auto-resolves from the address.
+                  ...(input.recipientCityId
+                     ? { recipient_city: input.recipientCityId }
+                     : {}),
+                  ...(input.recipientZoneId
+                     ? { recipient_zone: input.recipientZoneId }
+                     : {}),
+                  ...(input.recipientAreaId
+                     ? { recipient_area: input.recipientAreaId }
+                     : {}),
+                  delivery_type: 48, // Normal Delivery (documented)
+                  item_type: 2, // Parcel (documented)
+                  ...(input.note
+                     ? { special_instruction: input.note }
+                     : {}),
+                  item_quantity: input.itemQuantity ?? 1,
+                  item_weight: input.weightKg ?? 1,
+                  ...(input.itemDescription
+                     ? { item_description: input.itemDescription }
+                     : {}),
+                  amount_to_collect: Math.max(
+                     0,
+                     Math.round(Number(input.codAmount) || 0),
+                  ),
+               }),
+            },
+         );
+         return { ...parsePathaoCreateResponse(data), raw: data };
       },
 
-      async getStatus() {
-         requireConfig();
-         throw new CourierNotImplementedError("pathao", NOT_IMPLEMENTED_DETAIL);
+      async getStatus(
+         consignmentId: string,
+      ): Promise<ConsignmentStatusResult> {
+         const cfg = requireConfig();
+         const data = await pathaoRequest(
+            cfg,
+            fetchImpl,
+            `/aladdin/api/v1/orders/${encodeURIComponent(consignmentId)}/info`,
+            { method: "GET" },
+         );
+         return { ...parsePathaoStatusResponse(data), raw: data };
+      },
+
+      async listCities(): Promise<PathaoLocation[]> {
+         const cfg = requireConfig();
+         const data = await pathaoRequest(
+            cfg,
+            fetchImpl,
+            "/aladdin/api/v1/city-list",
+            { method: "GET" },
+         );
+         return parseLocationList(data, "city_id", "city_name");
+      },
+
+      async listZones(cityId: number): Promise<PathaoLocation[]> {
+         const cfg = requireConfig();
+         const data = await pathaoRequest(
+            cfg,
+            fetchImpl,
+            `/aladdin/api/v1/cities/${encodeURIComponent(String(cityId))}/zone-list`,
+            { method: "GET" },
+         );
+         return parseLocationList(data, "zone_id", "zone_name");
+      },
+
+      async listAreas(zoneId: number): Promise<PathaoLocation[]> {
+         const cfg = requireConfig();
+         const data = await pathaoRequest(
+            cfg,
+            fetchImpl,
+            `/aladdin/api/v1/zones/${encodeURIComponent(String(zoneId))}/area-list`,
+            { method: "GET" },
+         );
+         return parseLocationList(data, "area_id", "area_name");
+      },
+
+      async pricePlan(input) {
+         const cfg = requireConfig();
+         const data = await pathaoRequest(
+            cfg,
+            fetchImpl,
+            "/aladdin/api/v1/merchant/price-plan",
+            {
+               method: "POST",
+               body: JSON.stringify({
+                  store_id: Number(cfg.storeId),
+                  item_type: 2,
+                  delivery_type: 48,
+                  item_weight: input.weightKg,
+                  recipient_city: input.recipientCityId,
+                  recipient_zone: input.recipientZoneId,
+               }),
+            },
+         );
+         const body = dataRecord(data, "price-plan");
+         const finalPrice = Number(body.final_price);
+         return {
+            finalPrice: Number.isFinite(finalPrice) ? finalPrice : null,
+            raw: data,
+         };
+      },
+
+      async listStores(): Promise<unknown> {
+         const cfg = requireConfig();
+         return pathaoRequest(cfg, fetchImpl, "/aladdin/api/v1/stores", {
+            method: "GET",
+         });
       },
    };
 }

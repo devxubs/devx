@@ -22,16 +22,24 @@ import type { PathaoConfig, SteadfastConfig } from "./config";
 export * from "./config";
 export * from "./errors";
 export * from "./types";
-export { mapSteadfastStatus, mapPathaoStatus } from "./statusMap";
+export * from "./shipmentState";
+export {
+   mapSteadfastStatus,
+   mapPathaoStatus,
+   mapToShipmentState,
+} from "./statusMap";
 export {
    createSteadfastProvider,
    parseSteadfastCreateResponse,
    parseSteadfastStatusResponse,
+   parseSteadfastReturnRequestResponse,
 } from "./steadfast";
 export {
    createPathaoProvider,
    getPathaoAccessToken,
    parsePathaoTokenResponse,
+   parsePathaoCreateResponse,
+   parsePathaoStatusResponse,
 } from "./pathao";
 
 /**
@@ -41,11 +49,15 @@ export {
  * mix (see credentials.ts). Async because resolution reads the
  * credential store. Still dormant: no route calls this yet.
  */
+export type AnyCourierProvider =
+   | ReturnType<typeof createSteadfastProvider>
+   | ReturnType<typeof createPathaoProvider>;
+
 export async function getCourierProvider(
    id: CourierProviderId,
    env: Record<string, string | undefined> = process.env,
    db?: any,
-): Promise<CourierProvider> {
+): Promise<AnyCourierProvider> {
    if (!COURIER_PROVIDER_IDS.includes(id)) {
       throw new CourierError(
          "COURIER_UNKNOWN_PROVIDER",

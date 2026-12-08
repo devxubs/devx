@@ -61,6 +61,8 @@ import {
 } from "@src/lib/courierSubmission";
 import { useCourierOptions } from "@src/lib/useCourierOptions";
 import { OrderDetailModal, CustomerProfileModal } from "./components";
+import CourierBookingModal from "./components/CourierBookingModal";
+import CourierShipmentPanel from "./components/CourierShipmentPanel";
 
 const statusColor: Record<
    string,
@@ -177,6 +179,9 @@ const OrderTable = () => {
       null,
    );
    const [courierModalOpen, setCourierModalOpen] = useState(false);
+   // Phase C2: explicit API booking + shipment management.
+   const [bookingOrder, setBookingOrder] = useState<any>(null);
+   const [shipmentOrder, setShipmentOrder] = useState<any>(null);
    const [bulkCourier, setBulkCourier] = useState("");
    const [bulkCourierStatus, setBulkCourierStatus] = useState("");
    // Phase B: configured API providers + manual names + defaults
@@ -1028,6 +1033,34 @@ const OrderTable = () => {
                   },
                },
                {
+                  label: "Book Courier (API)",
+                  icon: (
+                     <Icon icon="solar:box-bold" size="small" />
+                  ),
+                  onClick: (params: GridRenderCellParams) => {
+                     setBookingOrder({
+                        id: params.row.id,
+                        orderId: params.row.orderId || params.row.id,
+                        customerName: params.row.customer?.name || "",
+                        customerPhone: params.row.customer?.phone || "",
+                        customerAddress: params.row.customer?.address || "",
+                        dueAmount: params.row.pricing?.dueAmount ?? 0,
+                     });
+                  },
+               },
+               {
+                  label: "Courier Shipments",
+                  icon: (
+                     <Icon icon="solar:delivery-bold" size="small" />
+                  ),
+                  onClick: (params: GridRenderCellParams) => {
+                     setShipmentOrder({
+                        id: params.row.id,
+                        orderId: params.row.orderId || params.row.id,
+                     });
+                  },
+               },
+               {
                   label: "Edit",
                   icon: <Icon icon="solar:pen-bold" size="small" />,
                   onClick: (params: GridRenderCellParams) => {
@@ -1195,7 +1228,8 @@ const OrderTable = () => {
                   courierGroups.api.length > 0 && (
                      <Typography variant="caption" color="text.secondary">
                         API booking is not enabled yet — assignment records
-                        the courier name only.
+                        the courier name only. Use Book Courier (API) on
+                        an order once an admin enables booking.
                      </Typography>
                   )}
                <TextField
@@ -1547,6 +1581,15 @@ const OrderTable = () => {
             open={Boolean(detailCustomerId)}
             onClose={() => setDetailCustomerId(null)}
             customerId={detailCustomerId}
+         />
+
+         <CourierBookingModal
+            order={bookingOrder}
+            onClose={() => setBookingOrder(null)}
+         />
+         <CourierShipmentPanel
+            order={shipmentOrder}
+            onClose={() => setShipmentOrder(null)}
          />
 
          <ExportOrderModal

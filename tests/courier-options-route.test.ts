@@ -102,6 +102,8 @@ describe("GET /api/courier/options payload", () => {
          defaultCourierName: "Pathao",
          defaultCourierStatus: "In Courier",
          liveBookingEnabled: false,
+         // Phase C1: configured but switches off -> not bookable.
+         bookableProviders: [],
       });
    });
 
@@ -120,7 +122,6 @@ describe("GET /api/courier/options payload", () => {
          "token",
          "secret",
          "password",
-         "bookable",
       ]) {
          expect(text.toLowerCase()).not.toContain(forbidden.toLowerCase());
       }

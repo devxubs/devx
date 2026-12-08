@@ -23,11 +23,27 @@ export interface CreateConsignmentInput {
    weightKg?: number;
    /** Merchant store id (Pathao books against a store). */
    storeId?: string;
+   /** Pathao resolved location IDs. Omit entirely to let Pathao
+    * auto-resolve from the address — never send null/fabricated. */
+   recipientCityId?: number;
+   recipientZoneId?: number;
+   recipientAreaId?: number;
+   /** Item quantity (Pathao item_quantity, default 1). */
+   itemQuantity?: number;
+   /** Goods description (Steadfast item_description / Pathao item_description). */
+   itemDescription?: string;
+   /** Secondary phone (Steadfast alternative_phone / Pathao recipient_secondary_phone). */
+   alternativePhone?: string;
 }
 
 export interface CreateConsignmentResult {
    consignmentId: string;
    trackingCode: string;
+   /** Provider delivery fee when returned at booking (Pathao);
+    * Steadfast reports charges only at settlement. */
+   deliveryCharge?: number | null;
+   /** Provider's initial raw status when returned (e.g. in_review / Pending). */
+   providerStatus?: string | null;
    raw: unknown;
 }
 
@@ -43,4 +59,15 @@ export interface CourierProvider {
       input: CreateConsignmentInput,
    ): Promise<CreateConsignmentResult>;
    getStatus(consignmentId: string): Promise<ConsignmentStatusResult>;
+}
+
+/** Steadfast return-request (Phase C1). A request is NOT a
+ * cancellation: the provider decides, and only provider-confirmed
+ * outcomes move shipmentState. Pathao has no documented
+ * equivalent and must not invent one. */
+export interface ReturnRequestResult {
+   returnRequestId: string;
+   /** Provider request status: pending | approved | processing | completed | cancelled. */
+   requestStatus: string;
+   raw: unknown;
 }
