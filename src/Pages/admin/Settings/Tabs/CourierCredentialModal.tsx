@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import {
-   Alert,
    Box,
    Button,
    Collapse,
@@ -15,6 +14,7 @@ import {
 import Icon from "@src/components/Icon";
 import CustomModal from "@src/components/Modal";
 import SettingsField from "./SettingsField";
+import { useSnackbar } from "@src/lib/snackbarContext";
 
 // Official provider API hosts (display only — the server enforces
 // this same allowlist from src/lib/courier/baseUrl.ts, which is a
@@ -93,6 +93,7 @@ export default function CourierCredentialModal({
    onClose,
    onSaved,
 }: CourierCredentialModalProps) {
+   const { showSnackbar } = useSnackbar();
    const [values, setValues] = useState<Record<string, string>>({});
    const [baseUrl, setBaseUrl] = useState("");
    const [visible, setVisible] = useState<Record<string, boolean>>({});
@@ -188,15 +189,13 @@ export default function CourierCredentialModal({
          }
          onSaved();
          if (Object.keys(submitted).length > 0) {
-            setSavedNote(
-               "Credentials validated with the provider and saved.",
-            );
+            showSnackbar("Credentials validated with the provider and saved.", "success");
             setInitialValues(values);
          } else {
             onClose();
          }
       } catch (err) {
-         setError(err instanceof Error ? err.message : "Could not save credentials.");
+         showSnackbar(err instanceof Error ? err.message : "Could not save credentials.", "error");
       } finally {
          setSaving(false);
       }
@@ -220,20 +219,20 @@ export default function CourierCredentialModal({
                <Typography variant="body2" color="text.secondary">
                   {"Encrypted on the server before storage."}
                </Typography>
-               {savedNote && <Alert severity="success">{savedNote}</Alert>}
+
                {undecryptable && (
-                  <Alert severity="warning">
+                  <Typography variant="caption" color="warning.main">
                      The stored credentials for {health.label} cannot be read
                      (the server encryption key may have changed). Saving
                      will replace them, so every field is required.
-                  </Alert>
+                  </Typography>
                )}
                {health.stored.health === "incomplete" && (
-                  <Alert severity="warning">
+                  <Typography variant="caption" color="warning.main">
                      The stored credentials are incomplete — missing:{" "}
                      {health.stored.missingKeys.join(", ")}. Saving a complete
                      set will repair them.
-                  </Alert>
+                  </Typography>
                )}
                {fields.map((field) => (
                   <SettingsField
@@ -340,7 +339,6 @@ export default function CourierCredentialModal({
                         : ""}
                   </Typography>
                )}
-               {error && <Alert severity="error">{error}</Alert>}
             </Stack>
          </Box>
          <Stack

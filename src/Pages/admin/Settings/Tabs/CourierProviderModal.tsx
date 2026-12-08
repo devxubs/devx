@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
-import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Button, Stack, TextField, Typography } from "@mui/material";
+import { useSnackbar } from "@src/lib/snackbarContext";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import CustomSwitch from "@src/components/CustomSwitch";
@@ -37,6 +38,7 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
    const [selection, setSelection] = useState<string | null>(null);
+   const { showSnackbar } = useSnackbar();
    useEffect(() => {
       if (!open) return;
       setError(null); setSaving(false); setSelection(provider ? provider.name : null);
@@ -55,7 +57,7 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
       setForm((f) => ({ ...f, deliveryConfig: { ...(f.deliveryConfig ?? {}), [key]: value } }));
 
    const save = async () => {
-      if (!String(form.name ?? "").trim()) { setError("Courier name is required."); return; }
+      if (!String(form.name ?? "").trim()) { showSnackbar("Courier name is required.", "error"); return; }
       setSaving(true); setError(null);
       try {
          const res = await fetch(provider ? `/api/courier/providers/${provider.id}` : "/api/courier/providers", {
@@ -65,9 +67,10 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data?.error || "Could not save courier.");
+         showSnackbar("Courier saved.", "success");
          onSaved(); onClose();
       } catch (err) {
-         setError(err instanceof Error ? err.message : "Could not save courier.");
+         showSnackbar(err instanceof Error ? err.message : "Could not save courier.", "error");
       } finally { setSaving(false); }
    };
 
@@ -106,32 +109,12 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
             {(provider || readOnly || selection) && (<>
             <Typography variant="subtitle2" fontWeight={700}>Basic Information</Typography>
             {text("name", "Courier Name *", "Assignment name written to orders. Must be unique.")}
-            {text("displayName", "Display Name")}
-            {text("logoUrl", "Logo URL")}
-            {text("description", "Description")}
-            {text("websiteUrl", "Website URL")}
-            {text("supportPhone", "Support Phone")}
-            {text("supportEmail", "Support Email")}
-            {text("supportAddress", "Support Address")}
-            <Typography variant="subtitle2" fontWeight={700}>Integration Type</Typography>
-            <SettingsField width="full" label="Type" helper="API couriers must use a supported adapter; arbitrary APIs are not automatically functional.">
-               <TextField size="small" fullWidth select disabled={readOnly}
-                  value={form.integrationType ?? "MANUAL"}
-                  onChange={(e) => set("integrationType", e.target.value)}>
-                  <MenuItem value="MANUAL">Manual Courier</MenuItem>
-                  <MenuItem value="API">API Integration</MenuItem>
-               </TextField>
-            </SettingsField>
             {form.integrationType === "API" && (
-               <SettingsField width="full" label="Supported Adapter" helper="Credentials are managed separately and stored encrypted; secrets are never shown.">
-                  <TextField size="small" fullWidth select disabled={readOnly}
-                     value={form.adapterId ?? "steadfast"}
-                     onChange={(e) => set("adapterId", e.target.value)}>
-                     <MenuItem value="steadfast">Steadfast</MenuItem>
-                     <MenuItem value="pathao">Pathao</MenuItem>
-                  </TextField>
-               </SettingsField>
+               <Typography variant="caption" color="text.secondary">
+                  API credentials for {form.name} are managed from Configure in the provider list and stored encrypted.
+               </Typography>
             )}
+            {provider && (<>
             <Typography variant="subtitle2" fontWeight={700}>Delivery Configuration</Typography>
             {DELIVERY_FIELDS.map(([key, label]) => (
                <SettingsField key={key} width="full" label={label}>
@@ -175,13 +158,13 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
                   value={form.sortOrder ?? 0}
                   onChange={(e) => set("sortOrder", Number(e.target.value))} />
             </SettingsField>
+            </>)}
             {provider && (
                <Typography variant="caption" color="text.secondary">
                   Created {new Date(provider.createdAt).toLocaleString()} · Updated {new Date(provider.updatedAt).toLocaleString()}
                   {provider.lastTestAt ? ` · Last test ${new Date(provider.lastTestAt).toLocaleString()}: ${provider.lastTestOk ? "passed" : "failed"}` : ""}
                </Typography>
             )}
-            {error && <Alert severity="error">{error}</Alert>}
             </>)}
          </Stack>
          <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ pt: 2 }}>

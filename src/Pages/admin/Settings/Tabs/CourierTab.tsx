@@ -25,6 +25,8 @@ import {
    resolveDefaultCourierName,
    resolveDefaultCourierStatus,
 } from "@src/lib/courierSubmission";
+import { useSnackbar } from "@src/lib/snackbarContext";
+import CustomModal from "@src/components/Modal";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
 
 interface CourierTabProps {
@@ -245,6 +247,8 @@ function EncryptionNotice({
 // (D5): "Configured" means a complete credential set exists,
 // not that a connection was verified.
 export default function CourierTab({ values, onConfigChange }: CourierTabProps) {
+   const { showSnackbar } = useSnackbar();
+   const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
    const [credentials, setCredentials] =
@@ -310,14 +314,15 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
          method: "PUT", headers: { "Content-Type": "application/json" },
          body: JSON.stringify({ isActive: !provider.isActive }),
       });
-      if (!res.ok) { const d = await res.json().catch(() => ({})); setProviderError(d?.error || "Could not update courier."); return; }
+      if (!res.ok) { const d = await res.json().catch(() => ({})); showSnackbar(d?.error || "Could not update courier.", "error"); return; }
       void loadProviders();
    };
 
    const deleteProvider = async (provider: CourierProviderView) => {
-      setProviderError(null);
       const res = await fetch(`/api/courier/providers/${provider.id}`, { method: "DELETE" });
-      if (!res.ok) { const d = await res.json().catch(() => ({})); setProviderError(d?.error || "Could not delete courier."); return; }
+      setDeleteTarget(null);
+      if (!res.ok) { const d = await res.json().catch(() => ({})); showSnackbar(d?.error || "Could not delete courier.", "error"); return; }
+      showSnackbar(`${provider.name} deleted.`, "success");
       void loadProviders();
    };
 
@@ -330,6 +335,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             body: JSON.stringify({ provider }),
          });
          const data = await res.json().catch(() => ({}));
+         showSnackbar(data?.message || data?.error || "Connection test did not complete.", data?.verified ? "success" : "error");
          setTestResults((prev) => ({
             ...prev,
             [provider]: {
@@ -380,157 +386,10 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
 
    return (
       <Stack spacing={2.5}>
-         {/* ── Courier Providers ─────────────────────────────── */}
-         <Stack spacing={1.5}>
-            <SectionHeader
-               title="Courier Providers"
-               description="API courier providers. Manual couriers are assigned by name on the Orders page."
-            />
-            {credentials && !encryptionReady && (
-               <EncryptionNotice
-                  keyConfigured={credentials.encryption.keyConfigured}
-               />
-            )}
-            {statusFailed ? (
-               <Typography variant="body2" color="error.main">
-                  Could not load courier provider status.
-               </Typography>
-            ) : status === null ? (
-               <CircularProgress size={20} />
-            ) : (
-               <Box
-                  sx={{
-                     border: "1px solid",
-                     borderColor: "divider",
-                     borderRadius: 1,
-                     overflow: "hidden",
-                  }}
-               >
-                  {providers.map((p, index) => {
-                     const health = healthByProvider.get(p.provider);
-                     const chip = statusChip(p, health);
-                     const warnings =
-                        credentials && health ? healthWarnings(p, health) : [];
-                     const test = testResults[p.provider];
-                     return (
-                        <Box
-                           key={p.provider}
-                           sx={{
-                              px: 1.75,
-                              py: 1.25,
-                              ...(index > 0 && {
-                                 borderTop: "1px solid",
-                                 borderColor: "divider",
-                              }),
-                           }}
-                        >
-                           <Stack spacing={0.75}>
-                              <Stack
-                                 direction="row"
-                                 alignItems="center"
-                                 justifyContent="space-between"
-                                 flexWrap="wrap"
-                                 useFlexGap
-                                 spacing={1}
-                              >
-                                 <Stack
-                                    direction="row"
-                                    spacing={1}
-                                    alignItems="center"
-                                    flexWrap="wrap"
-                                    useFlexGap
-                                    sx={{ minWidth: 0 }}
-                                 >
-                                    <Icon icon="solar:delivery-bold" size="18px" />
-                                    <Typography variant="subtitle2" fontWeight={600}>
-                                       {p.label}
-                                    </Typography>
-                                    <Chip
-                                       size="small"
-                                       color={chip.color}
-                                       variant="outlined"
-                                       label={chip.label}
-                                       sx={chipSx}
-                                    />
-                                    {health?.stored.keyVersion === "previous" && (
-                                       <Chip
-                                          size="small"
-                                          variant="outlined"
-                                          label="Previous encryption key"
-                                          sx={chipSx}
-                                       />
-                                    )}
-                                 </Stack>
-                                 {credentials && health && (
-                                    <Stack direction="row" spacing={0.75} alignItems="center">
-                                       <Tooltip
-                                          title={
-                                             encryptionReady
-                                                ? ""
-                                                : "Set COURIER_ENCRYPTION_KEY on the server to enable credential storage"
-                                          }
-                                       >
-                                          <span>
-                                             <Button
-                                                size="small"
-                                                variant="outlined"
-                                                disabled={!encryptionReady}
-                                                onClick={() => setConfigureProvider(p.provider)}
-                                                sx={actionButtonSx}
-                                             >
-                                                {health.stored.present ? "Edit" : "Configure"}
-                                             </Button>
-                                          </span>
-                                       </Tooltip>
-                                       {p.provider === "pathao" && (
-                                          <Button
-                                             size="small"
-                                             variant="outlined"
-                                             disabled={testing === p.provider}
-                                             onClick={() => void runTest(p.provider)}
-                                             sx={actionButtonSx}
-                                          >
-                                             {testing === p.provider
-                                                ? "Testing…"
-                                                : "Test Connection"}
-                                          </Button>
-                                       )}
-                                    </Stack>
-                                 )}
-                              </Stack>
-                              {warnings.map((warning) => (
-                                 <Typography
-                                    key={warning.text}
-                                    variant="caption"
-                                    component="p"
-                                    color={warning.error ? "error.main" : "warning.main"}
-                                 >
-                                    {warning.text}
-                                 </Typography>
-                              ))}
-                              {test && (
-                                 <Typography
-                                    variant="caption"
-                                    component="p"
-                                    color={test.verified ? "success.main" : "error.main"}
-                                 >
-                                    {test.message}
-                                 </Typography>
-                              )}
-                           </Stack>
-                        </Box>
-                     );
-                  })}
-               </Box>
-            )}
-         </Stack>
-
-         <Divider />
-
          {/* ── Dynamic Courier Providers ─────────────────────── */}
          <Stack spacing={1.5}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
-               <SectionHeader title="All Courier Providers" description="Add and manage manual and API couriers. Inactive couriers are hidden from new assignments." />
+               <SectionHeader title="Courier Providers" description="Expand a courier to configure it. Inactive couriers are hidden from new assignments." />
                {credentials && (
                   <Button variant="contained" size="small" sx={actionButtonSx}
                      onClick={() => setProviderModal({ provider: null, readOnly: false })}>
@@ -538,7 +397,11 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   </Button>
                )}
             </Stack>
-            {providerError && <Typography variant="caption" color="error.main">{providerError}</Typography>}
+            {credentials && !encryptionReady && (
+               <Typography variant="caption" color="warning.main">
+                  Credential storage is unavailable: set COURIER_ENCRYPTION_KEY on the server and restart.
+               </Typography>
+            )}
             {dynamicProviders.length === 0 ? (
                <Typography variant="body2" color="text.secondary">
                   No couriers yet.{credentials ? " Use + Add Courier to create one." : ""}
@@ -562,20 +425,11 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                               <Chip size="small" variant="outlined" sx={chipSx}
                                  label={provider.isActive ? "Active" : "Inactive"} />
                               {provider.integrationType === "API" && (
-                                 <Typography variant="caption" color="text.secondary">
-                                    {provider.lastTestAt ? `Last test ${provider.lastTestOk ? "passed" : "failed"}` : "Not tested"}
-                                 </Typography>
+                                 <Chip size="small" variant="outlined" sx={chipSx}
+                                    label={providers.find((p) => p.provider === provider.adapterId)?.configured ? "Configured" : "Not configured"} />
                               )}
                            </Stack>
-                           <Stack direction="row" spacing={0.75} alignItems="center">
-                              {credentials && (
-                                 <Button size="small" variant="outlined" sx={actionButtonSx}
-                                    onClick={(e) => { e.stopPropagation(); setProviderModal({ provider, readOnly: false }); }}>
-                                    Configure
-                                 </Button>
-                              )}
-                              <Icon icon={expanded ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"} size="small" />
-                           </Stack>
+                           <Icon icon={expanded ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"} size="small" />
                         </Stack>
                         <Collapse in={expanded}>
                            <Stack spacing={1} sx={{ px: 1.75, pb: 1.5 }}>
@@ -590,7 +444,9 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                               {credentials && (
                                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
                                     <Button size="small" variant="outlined" sx={actionButtonSx}
-                                       onClick={() => setProviderModal({ provider, readOnly: true })}>View</Button>
+                                       onClick={() => provider.integrationType === "API" && provider.adapterId
+                                          ? setConfigureProvider(provider.adapterId)
+                                          : setProviderModal({ provider, readOnly: false })}>Configure</Button>
                                     {provider.integrationType === "API" && provider.adapterId && (
                                        <Button size="small" variant="outlined" sx={actionButtonSx}
                                           disabled={testing === provider.adapterId}
@@ -603,7 +459,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                        {provider.isActive ? "Deactivate" : "Activate"}
                                     </Button>
                                     <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
-                                       onClick={() => void deleteProvider(provider)}>Delete</Button>
+                                       onClick={() => setDeleteTarget(provider)}>Delete</Button>
                                  </Stack>
                               )}
                            </Stack>
@@ -818,6 +674,19 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             </Collapse>
          </Stack>
 
+         <CustomModal open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} closeIcon size="sm"
+            title="Delete Courier">
+            <Stack spacing={2} sx={{ py: 1 }}>
+               <Typography variant="body2">
+                  Delete {deleteTarget?.name}? Providers referenced by orders or shipments cannot be deleted.
+               </Typography>
+               <Stack direction="row" spacing={1.5} justifyContent="flex-end">
+                  <Button variant="outlined" size="small" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+                  <Button variant="contained" color="error" size="small"
+                     onClick={() => deleteTarget && void deleteProvider(deleteTarget)}>Delete</Button>
+               </Stack>
+            </Stack>
+         </CustomModal>
          <CourierProviderModal
             open={providerModal !== null}
             provider={providerModal?.provider ?? null}
