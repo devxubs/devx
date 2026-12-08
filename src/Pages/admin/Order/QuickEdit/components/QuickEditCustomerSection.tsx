@@ -9,6 +9,8 @@ import {
    resolveStatusInput,
    statusLabelFor,
 } from "@src/lib/orderStatusRegistry";
+import { buildCourierOptions } from "@src/lib/courierSubmission";
+import { useCourierOptions } from "@src/lib/useCourierOptions";
 
 interface QuickEditCustomerSectionProps {
    customer: QuickEditCustomerData;
@@ -45,16 +47,13 @@ const ORDER_SOURCES = [
    "Other",
 ];
 
-const COURIER_OPTIONS = [
-   "None",
-   "Steadfast Courier",
-   "Pathao",
-   "RedX",
-   "Paperfly",
-   "In-House Delivery",
-   "Sundarban",
-   "SA Paribahan",
-];
+// Phase B: courier options come from the shared source
+// (lib/courierSubmission + GET /api/courier/options) inside the
+// component — configured API providers first, then manual
+// names. New selections use the canonical "Steadfast" label;
+// a historical stored value such as "Steadfast Courier" stays
+// visible and unchanged (appended when missing, never
+// rewritten).
 
 export const QuickEditCustomerSection: React.FC<
    QuickEditCustomerSectionProps
@@ -70,6 +69,21 @@ export const QuickEditCustomerSection: React.FC<
    disabled = false,
 }) => {
    const { settings, orderStatusDefs } = useSettings();
+   const courierOptionsState = useCourierOptions();
+   const courierGroups = buildCourierOptions(
+      courierOptionsState.apiProviders.map((p) => p.label),
+   );
+   const COURIER_OPTIONS = [
+      "None",
+      ...courierGroups.api,
+      ...courierGroups.manual,
+      ...(courier &&
+      courier !== "None" &&
+      !courierGroups.api.includes(courier) &&
+      !courierGroups.manual.includes(courier)
+         ? [courier]
+         : []),
+   ];
    const STATUS_OPTIONS: StatusOption[] = statusOptionsFor(
       "change",
       settings?.customConfig,

@@ -146,6 +146,10 @@ export async function GET(request: NextRequest) {
          // treatment defaultCourierStatus already had.
          for (const key of [
             "defaultCourierStatus",
+            // Phase B: the Default Courier name pre-fills the bulk
+            // assignment dialog for order staff, who may not hold
+            // settings permission — same treatment as the status.
+            "defaultCourierName",
             "defaultExpenseCategory",
             "stockOutProductCanOrder",
             "outOfStockCanSubmitCourier",

@@ -305,6 +305,31 @@ export async function getAllProviderHealth(
    );
 }
 
+export interface ConfiguredApiProvider {
+   provider: CourierProviderId;
+   label: string;
+}
+
+/**
+ * Phase B availability (tier 1, "configured"): the API providers
+ * whose EFFECTIVE credentials pass the resolver — complete set,
+ * decryptable when database-stored, trusted base URL. An
+ * unreadable/incomplete stored set still counts when a complete
+ * environment fallback is effective, and never counts on its
+ * own. Returns ids and labels only: no source, no missing key
+ * names, no stored-health detail — safe for order staff.
+ * Configured does NOT mean verified or bookable (see config.ts).
+ */
+export async function getConfiguredApiProviders(
+   db: DbLike = prisma,
+   env: EnvLike = process.env,
+): Promise<ConfiguredApiProvider[]> {
+   const health = await getAllProviderHealth(db, env);
+   return health
+      .filter((entry) => entry.effectiveConfigured)
+      .map((entry) => ({ provider: entry.provider, label: entry.label }));
+}
+
 // ---------------------------------------------------------------------------
 // Effective secret-bearing config (server-side provider calls only)
 // ---------------------------------------------------------------------------

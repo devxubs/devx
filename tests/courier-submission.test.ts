@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+   API_COURIER_NAMES,
    COURIER_NAMES,
    COURIER_STATUSES,
+   MANUAL_COURIER_NAMES,
+   buildCourierOptions,
+   resolveDefaultCourierSelection,
    normalizeCourierStatus,
    isSupportedCourierStatus,
    resolveDefaultCourierName,
@@ -240,7 +244,8 @@ describe("default courier name (Courier Center)", () => {
    it("offers the same names the bulk dialog offers", () => {
       expect(COURIER_NAMES).toContain("Steadfast");
       expect(COURIER_NAMES).toContain("Pathao");
-      expect(COURIER_NAMES.length).toBe(8);
+      // Phase B: 2 API labels + 9 manual names, unified.
+      expect(COURIER_NAMES.length).toBe(11);
    });
 
    it("resolves the stored name, trimmed, or null when unset/invalid", () => {
@@ -265,5 +270,91 @@ describe("default courier name (Courier Center)", () => {
       expect(validateDefaultCourierNameInConfig({})).toEqual({ ok: true, value: null });
       expect(validateDefaultCourierNameInConfig({ defaultCourierName: "RedX" }).ok).toBe(true);
       expect(validateDefaultCourierNameInConfig({ defaultCourierName: {} }).ok).toBe(false);
+   });
+});
+
+describe("unified courier names and options (Phase B)", () => {
+   it("manual names are complete, deduplicated, and API-free", () => {
+      expect([...MANUAL_COURIER_NAMES]).toEqual([
+         "RedX",
+         "Paperfly",
+         "Sundarban",
+         "SA Paribahan",
+         "E-Courier",
+         "Manual/Direct",
+         "Home Delivery",
+         "Store Pickup",
+         "In-House Delivery",
+      ]);
+      expect(new Set(MANUAL_COURIER_NAMES).size).toBe(
+         MANUAL_COURIER_NAMES.length,
+      );
+      for (const label of API_COURIER_NAMES) {
+         expect(MANUAL_COURIER_NAMES).not.toContain(label);
+      }
+      expect([...API_COURIER_NAMES]).toEqual(["Steadfast", "Pathao"]);
+      expect(new Set(COURIER_NAMES).size).toBe(COURIER_NAMES.length);
+   });
+
+   it("only configured providers appear in the API group", () => {
+      expect(buildCourierOptions([]).api).toEqual([]);
+      expect(buildCourierOptions(null).api).toEqual([]);
+      expect(buildCourierOptions(["Pathao"]).api).toEqual(["Pathao"]);
+      expect(buildCourierOptions(["Steadfast", "Pathao"]).api).toEqual([
+         "Steadfast",
+         "Pathao",
+      ]);
+      // Unknown/duplicate labels can never enter the API group.
+      expect(
+         buildCourierOptions(["RedX", "Pathao", "Pathao", " steadfast "]).api,
+      ).toEqual(["Pathao"]);
+      const groups = buildCourierOptions(["Pathao"]);
+      expect(groups.manual).toEqual([...MANUAL_COURIER_NAMES]);
+      expect(groups.manual).not.toContain("Pathao");
+   });
+
+   it("default naming a configured API provider selects the API option", () => {
+      expect(resolveDefaultCourierSelection("Pathao", ["Pathao"])).toEqual({
+         value: "Pathao",
+         group: "api",
+      });
+      // Case/space tolerant, canonical label stored.
+      expect(
+         resolveDefaultCourierSelection("  steadfast ", ["Steadfast"]),
+      ).toEqual({ value: "Steadfast", group: "api" });
+   });
+
+   it("default naming an unconfigured API provider is preserved as manual", () => {
+      expect(resolveDefaultCourierSelection("Pathao", [])).toEqual({
+         value: "Pathao",
+         group: "manual",
+      });
+      expect(resolveDefaultCourierSelection("Steadfast", ["Pathao"])).toEqual({
+         value: "Steadfast",
+         group: "manual",
+      });
+   });
+
+   it("custom manual defaults stay verbatim; unset stays null", () => {
+      expect(
+         resolveDefaultCourierSelection("My Own Courier", ["Pathao"]),
+      ).toEqual({ value: "My Own Courier", group: "manual" });
+      expect(resolveDefaultCourierSelection("RedX", ["Pathao"])).toEqual({
+         value: "RedX",
+         group: "manual",
+      });
+      expect(resolveDefaultCourierSelection(null, ["Pathao"])).toBeNull();
+      expect(resolveDefaultCourierSelection("   ", ["Pathao"])).toBeNull();
+      expect(resolveDefaultCourierSelection(undefined, null)).toBeNull();
+   });
+
+   it("historical courier strings are never rewritten", () => {
+      // The legacy Quick Edit string resolves as a manual value,
+      // verbatim — nothing maps it to the canonical label.
+      expect(
+         resolveDefaultCourierSelection("Steadfast Courier", ["Steadfast"]),
+      ).toEqual({ value: "Steadfast Courier", group: "manual" });
+      expect(buildCourierOptions(["Steadfast"]).api).toEqual(["Steadfast"]);
+      expect(COURIER_NAMES).not.toContain("Steadfast Courier");
    });
 });

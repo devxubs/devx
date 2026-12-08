@@ -32,24 +32,107 @@ export const COURIER_STATUSES = [
 export type CourierStatus = (typeof COURIER_STATUSES)[number];
 
 /**
- * The courier NAMES offered by the bulk assignment dialog
- * (Order/Table.tsx) — manual-workflow couriers the shop hands
- * parcels to, whether or not a live API integration exists for
- * them (only Steadfast and Pathao have provider modules). The
- * dialog is free-text (freeSolo), so this list is a convenience,
- * never a restriction. Relocated here so the Settings UI offers
- * exactly the same names (Default Courier, below).
+ * Courier names (Phase B): this module is the single source of
+ * truth for every courier picker — bulk assignment, order
+ * create, Quick Edit, and Settings → Delivery Defaults.
+ *
+ * API providers (Steadfast, Pathao) are offered as API options
+ * ONLY when their credentials are configured (the server
+ * decides; see GET /api/courier/options). Their canonical
+ * labels are exactly "Steadfast" and "Pathao" — the strings
+ * written to Order.courier. Manual couriers are name-only
+ * workflows; RedX, Paperfly, Sundarban and E-Courier are NOT
+ * live integrations and are never presented as such.
+ *
+ * Assignment dialogs are free-text (freeSolo), so these lists
+ * are a convenience, never a restriction: custom manual names
+ * stay supported. Historical Order.courier values (e.g. the
+ * legacy Quick Edit string "Steadfast Courier") are never
+ * normalised or rewritten by anything here.
  */
-export const COURIER_NAMES = [
-   "Pathao",
-   "Steadfast",
+export const API_COURIER_NAMES = ["Steadfast", "Pathao"] as const;
+
+export const MANUAL_COURIER_NAMES = [
    "RedX",
    "Paperfly",
    "Sundarban",
    "SA Paribahan",
    "E-Courier",
    "Manual/Direct",
+   "Home Delivery",
+   "Store Pickup",
+   "In-House Delivery",
 ] as const;
+
+/**
+ * Every offered courier name, API providers first. Kept for
+ * callers that need one flat list; grouped pickers should use
+ * buildCourierOptions so unconfigured API providers are not
+ * presented as available integrations.
+ */
+export const COURIER_NAMES = [
+   ...API_COURIER_NAMES,
+   ...MANUAL_COURIER_NAMES,
+] as const;
+
+export interface CourierOptionGroups {
+   /** Configured API provider labels, canonical, deduplicated. */
+   api: string[];
+   /** Manual courier names, deduplicated, API labels excluded. */
+   manual: string[];
+}
+
+/**
+ * Build the grouped assignment options from the configured API
+ * provider labels (as returned by GET /api/courier/options).
+ * Unknown or duplicate labels are dropped — only the canonical
+ * API labels can ever appear in the API group, so an
+ * unconfigured provider cannot be offered as an integration.
+ */
+export function buildCourierOptions(
+   configuredApiLabels: readonly string[] | null | undefined,
+): CourierOptionGroups {
+   const configured = new Set(
+      (configuredApiLabels || []).map((label) => String(label).trim()),
+   );
+   const api = API_COURIER_NAMES.filter((label) => configured.has(label));
+   const manual = MANUAL_COURIER_NAMES.filter(
+      (name) => !(API_COURIER_NAMES as readonly string[]).includes(name),
+   );
+   return { api: [...api], manual: [...manual] };
+}
+
+export interface DefaultCourierSelection {
+   /** The courier name to pre-select, exactly as it will be stored. */
+   value: string;
+   /** Which group the pre-selection belongs to. */
+   group: "api" | "manual";
+}
+
+/**
+ * Resolve the Default Courier setting into an initial dialog
+ * selection (Phase B):
+ *   - default matches a CONFIGURED API provider (case/space
+ *     tolerant) → that API option, canonical label;
+ *   - default names an UNCONFIGURED API provider → preserved
+ *     verbatim as a manual/free-text selection (never silently
+ *     dropped, never treated as a live API submission);
+ *   - anything else → manual/free-text, verbatim.
+ * Returns null when no default is configured.
+ */
+export function resolveDefaultCourierSelection(
+   defaultName: string | null | undefined,
+   configuredApiLabels: readonly string[] | null | undefined,
+): DefaultCourierSelection | null {
+   const trimmed = String(defaultName || "").trim();
+   if (!trimmed) return null;
+   const { api } = buildCourierOptions(configuredApiLabels);
+   const match = api.find(
+      (label) => label.toLowerCase() === trimmed.toLowerCase(),
+   );
+   if (match) return { value: match, group: "api" };
+   return { value: trimmed, group: "manual" };
+}
 
 /** customConfig key the Default Courier (name) setting lives under. */
 export const DEFAULT_COURIER_NAME_KEY = "defaultCourierName";

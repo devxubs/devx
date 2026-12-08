@@ -76,6 +76,80 @@ export const COURIER_PROVIDER_IDS = Object.keys(
    PROVIDER_SPECS,
 ) as CourierProviderId[];
 
+// ---------------------------------------------------------------------------
+// Provider capabilities and availability tiers (Phase B).
+//
+// Three concepts stay separate:
+//   1. Configured — effective credentials complete, decryptable
+//      when database-stored, trusted base URL (the Phase 2
+//      resolver's effectiveConfigured; see credentials.ts).
+//   2. Verified — a connection test succeeded, where the
+//      provider supports one. Informational only; never a
+//      selection gate (Steadfast has no verification endpoint).
+//   3. Bookable — booking is implemented for the provider AND
+//      an explicit admin-controlled enable flag is active.
+//
+// Successful credential storage is NOT proof of live booking.
+// No provider is bookable today: Steadfast's client exists but
+// its contract is unverified against a live merchant account,
+// Pathao booking is not implemented, and the enable flag does
+// not exist yet (Phase C). LIVE_BOOKING_ENABLED therefore stays
+// false and isProviderBookable always returns false.
+// ---------------------------------------------------------------------------
+
+export interface CourierProviderCapabilities {
+   /** A saved-credential connection test exists for this provider. */
+   testSupported: boolean;
+   /** A create-consignment client implementation exists. */
+   bookingImplemented: boolean;
+   /** A consignment status lookup implementation exists. */
+   statusSyncImplemented: boolean;
+}
+
+export const COURIER_PROVIDER_CAPABILITIES: Record<
+   CourierProviderId,
+   CourierProviderCapabilities
+> = {
+   steadfast: {
+      // No verification endpoint in the unverified contract (D5).
+      testSupported: false,
+      // Client implemented; contract NOT verified live (D5).
+      bookingImplemented: true,
+      statusSyncImplemented: true,
+   },
+   pathao: {
+      // OAuth token issuance doubles as the connection test.
+      testSupported: true,
+      // createConsignment/getStatus throw CourierNotImplementedError.
+      bookingImplemented: false,
+      statusSyncImplemented: false,
+   },
+};
+
+/**
+ * Global live-booking switch. Phase C replaces this constant
+ * with an admin-controlled setting; until then booking is off
+ * for every provider regardless of configuration.
+ */
+export const LIVE_BOOKING_ENABLED = false;
+
+/**
+ * Tier 3: may this provider receive a live API booking right
+ * now? Requires configured credentials, an implemented booking
+ * client, and the explicit enable flag. Always false in Phase B.
+ */
+export function isProviderBookable(
+   provider: CourierProviderId,
+   configured: boolean,
+   bookingEnabled: boolean = LIVE_BOOKING_ENABLED,
+): boolean {
+   return (
+      configured &&
+      bookingEnabled &&
+      COURIER_PROVIDER_CAPABILITIES[provider].bookingImplemented
+   );
+}
+
 type EnvLike = Record<string, string | undefined>;
 
 function readEnv(env: EnvLike, key: string): string | null {

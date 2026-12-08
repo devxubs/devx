@@ -18,8 +18,8 @@ import CourierCredentialModal, {
    type CourierProviderHealthView,
 } from "./CourierCredentialModal";
 import {
-   COURIER_NAMES,
    COURIER_STATUSES,
+   buildCourierOptions,
    resolveDefaultCourierName,
    resolveDefaultCourierStatus,
 } from "@src/lib/courierSubmission";
@@ -249,6 +249,17 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
 
    const defaultName = resolveDefaultCourierName(values.customConfig) || "";
    const providers = status?.providers ?? [];
+   // Phase B: Default Courier options list configured API
+   // providers first, then manual names. Free text stays
+   // allowed, so a stored default naming an unconfigured
+   // provider remains valid and editable.
+   const defaultCourierGroups = buildCourierOptions(
+      providers.filter((p) => p.configured).map((p) => p.label),
+   );
+   const defaultCourierOptions = [
+      ...defaultCourierGroups.api,
+      ...defaultCourierGroups.manual,
+   ];
    const healthByProvider = new Map(
       (credentials?.providers ?? []).map((entry) => [entry.provider, entry]),
    );
@@ -392,7 +403,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   arrow
                   freeSolo
                   size="small"
-                  options={[...COURIER_NAMES]}
+                  options={defaultCourierOptions}
                   value={defaultName || null}
                   onChange={(next: any) => {
                      onConfigChange("defaultCourierName", (next ?? "").trim());

@@ -84,6 +84,10 @@ export interface OrderType {
    /** O8: display ids of possible-duplicate orders (empty if none). */
    duplicateOf?: string[];
    cancellationReason?: string;
+   /** Phase B: stored courier name, carried so Quick Edit shows
+    *  the existing value (incl. historical strings) unchanged. */
+   courier?: string | null;
+   courierStatus?: string | null;
 
    timestamps: OrderTimestampsType;
 

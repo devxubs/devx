@@ -21,8 +21,8 @@ import SectionCard from "./SectionCard";
 import { orderSources } from "../data";
 import { useSettings } from "@src/lib/settingsContext";
 import { statusLabelsFor, withCurrentStatus } from "@src/lib/orderStatusDisplay";
-
-const COURIER_OPTIONS = ["", "Steadfast", "Pathao", "RedX", "Sundarban", "Home Delivery", "Store Pickup"];
+import { buildCourierOptions } from "@src/lib/courierSubmission";
+import { useCourierOptions } from "@src/lib/useCourierOptions";
 
 interface OrderInfoSectionProps {
    orderSource: string;
@@ -42,6 +42,24 @@ const OrderInfoSection = ({ orderSource, status, courier, onChange }: OrderInfoS
       statusLabelsFor("create", settings?.customConfig, orderStatusDefs),
       status,
    );
+   // Phase B: shared courier options — configured API providers
+   // first, then manual names (manual fallback if the options
+   // endpoint is unreachable; availability is never invented).
+   // The current value always stays selectable.
+   const courierOptionsState = useCourierOptions();
+   const courierGroups = buildCourierOptions(
+      courierOptionsState.apiProviders.map((p) => p.label),
+   );
+   const courierOptions = [
+      "",
+      ...courierGroups.api,
+      ...courierGroups.manual,
+      ...(courier &&
+      !courierGroups.api.includes(courier) &&
+      !courierGroups.manual.includes(courier)
+         ? [courier]
+         : []),
+   ];
    const [orderPreview, setOrderPreview] = useState("Assigned on save");
    const [invoicePreview, setInvoicePreview] = useState("Assigned on save");
 
@@ -120,7 +138,7 @@ const OrderInfoSection = ({ orderSource, status, courier, onChange }: OrderInfoS
                   </Typography>
                   <CustomAutocomplete
                      arrow
-                     options={COURIER_OPTIONS}
+                     options={courierOptions}
                      value={courier}
                      onChange={(v) => onChange({ courier: v ?? "" })}
                      getOptionLabel={(o) => (o === "" ? "Not assigned" : String(o))}

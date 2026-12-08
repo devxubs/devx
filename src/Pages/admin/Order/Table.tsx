@@ -50,14 +50,16 @@ import { mapOrderToInvoiceData } from "./Details/helpers";
 import { useSettings } from "@src/lib/settingsContext";
 import { useSnackbar } from "@src/lib/snackbarContext";
 import {
-   COURIER_NAMES,
    COURIER_STATUSES,
+   buildCourierOptions,
    resolveDefaultCourierName,
+   resolveDefaultCourierSelection,
    resolveDefaultCourierStatus,
    partitionBulkResults,
    selectCourierPrintRows,
    formatFailedOrdersSummary,
 } from "@src/lib/courierSubmission";
+import { useCourierOptions } from "@src/lib/useCourierOptions";
 import { OrderDetailModal, CustomerProfileModal } from "./components";
 
 const statusColor: Record<
@@ -99,10 +101,11 @@ const statusLabelToApi: Record<string, string> = {
    Failed: "FAILED",
 };
 
-// The offered courier names live in lib/courierSubmission
-// (COURIER_NAMES) so Settings → Courier offers the same list
-// for the Default Courier setting.
-const BULK_COURIERS = COURIER_NAMES;
+// Phase B: courier options come from GET /api/courier/options
+// (configured API providers + shared manual names, grouped in
+// the dialog). The name lists and grouping rules live in
+// lib/courierSubmission so Settings → Courier, order create
+// and Quick Edit offer exactly the same couriers.
 // O4: the supported courier statuses live in lib/courierSubmission
 // (one shared list for this modal, Settings, and the APIs).
 const BULK_COURIER_STATUSES = COURIER_STATUSES;
@@ -176,6 +179,24 @@ const OrderTable = () => {
    const [courierModalOpen, setCourierModalOpen] = useState(false);
    const [bulkCourier, setBulkCourier] = useState("");
    const [bulkCourierStatus, setBulkCourierStatus] = useState("");
+   // Phase B: configured API providers + manual names + defaults
+   // for the assignment dialog (manual fallback on any failure).
+   const courierOptions = useCourierOptions();
+   const courierGroups = buildCourierOptions(
+      courierOptions.apiProviders.map((p) => p.label),
+   );
+   const bulkCourierOptions = [
+      ...courierGroups.api.map((label) => ({
+         label,
+         group: "API Couriers",
+         api: true,
+      })),
+      ...courierGroups.manual.map((label) => ({
+         label,
+         group: "Manual Couriers",
+         api: false,
+      })),
+   ];
    const [bulkWorking, setBulkWorking] = useState(false);
    // O7: bulk delete confirmation (existing AlertDialog, same as
    // the single-order delete).
@@ -360,6 +381,12 @@ const OrderTable = () => {
                   )?.employeeNote || "",
                ),
                orderSource: o.orderSource || "Direct",
+               // Phase B: carry the stored courier so Quick Edit
+               // hydrates the existing value instead of "None"
+               // (saving would otherwise clear it). Historical
+               // strings stay visible and unchanged.
+               courier: o.courier || null,
+               courierStatus: o.courierStatus || null,
                // O8: advisory duplicate flag from the list API.
                duplicateOf: Array.isArray(o.duplicateOf) ? o.duplicateOf : [],
                createdAt: o.createdAt,
@@ -912,23 +939,32 @@ const OrderTable = () => {
                         onClick={() => {
                            setSelectedOrders(selectedRows);
                            // O4: pre-select the configured Default
-                           // Courier Status (Settings → System); the
-                           // user can still change it or pick
-                           // "Keep current" before submitting.
+                           // Courier Status; the user can still
+                           // change it or pick "Keep current"
+                           // before submitting. The options
+                           // endpoint carries the default for order
+                           // staff; settings are the fallback.
                            setBulkCourierStatus(
-                              resolveDefaultCourierStatus(
-                                 settings?.customConfig,
-                              ) || "",
+                              courierOptions.defaultCourierStatus ||
+                                 resolveDefaultCourierStatus(
+                                    settings?.customConfig,
+                                 ) ||
+                                 "",
                            );
-                           // Courier Center (2026-12-04): pre-fill
-                           // the configured Default Courier name
-                           // (Settings → Courier) the same way; the
-                           // user can still pick or type another.
-                           setBulkCourier(
-                              resolveDefaultCourierName(
-                                 settings?.customConfig,
-                              ) || "",
+                           // Phase B: pre-select the Default
+                           // Courier. A configured API provider
+                           // selects its API option; an unconfigured
+                           // API name is preserved as a manual
+                           // free-text selection. Staff can always
+                           // switch before submitting.
+                           const selection = resolveDefaultCourierSelection(
+                              courierOptions.defaultCourierName ??
+                                 resolveDefaultCourierName(
+                                    settings?.customConfig,
+                                 ),
+                              courierGroups.api,
                            );
+                           setBulkCourier(selection?.value || "");
                            setCourierModalOpen(true);
                         }}
                      >
@@ -1096,14 +1132,72 @@ const OrderTable = () => {
             <Stack spacing={2}>
                <Autocomplete
                   freeSolo
-                  options={BULK_COURIERS}
+                  options={bulkCourierOptions}
+                  groupBy={(option) => option.group}
+                  getOptionLabel={(option) =>
+                     typeof option === "string" ? option : option.label
+                  }
+                  isOptionEqualToValue={(option, value) =>
+                     option.label ===
+                     (typeof value === "string" ? value : value?.label)
+                  }
                   value={bulkCourier || null}
-                  onChange={(_, v) => setBulkCourier(v || "")}
+                  onChange={(_, v) =>
+                     setBulkCourier(
+                        typeof v === "string" ? v : v?.label || "",
+                     )
+                  }
                   onInputChange={(_, v) => setBulkCourier(v)}
+                  renderOption={(props, option) => {
+                     const { key, ...rest } = props as any;
+                     return (
+                        <li key={key} {...rest}>
+                           <Stack
+                              direction="row"
+                              spacing={1}
+                              alignItems="center"
+                              justifyContent="space-between"
+                              sx={{ width: "100%" }}
+                           >
+                              <span>{option.label}</span>
+                              {option.api && (
+                                 <Chip
+                                    size="small"
+                                    variant="outlined"
+                                    label="API"
+                                    sx={{
+                                       height: 20,
+                                       fontSize: 10,
+                                       fontWeight: 700,
+                                    }}
+                                 />
+                              )}
+                           </Stack>
+                        </li>
+                     );
+                  }}
                   renderInput={(params) => (
                      <TextField {...params} label="Courier" size="small" />
                   )}
                />
+               {courierOptions.loading && (
+                  <Typography variant="caption" color="text.secondary">
+                     Loading courier options…
+                  </Typography>
+               )}
+               {courierOptions.error && (
+                  <Typography variant="caption" color="warning.main">
+                     Could not load API courier options — manual couriers
+                     are still available.
+                  </Typography>
+               )}
+               {!courierOptions.liveBookingEnabled &&
+                  courierGroups.api.length > 0 && (
+                     <Typography variant="caption" color="text.secondary">
+                        API booking is not enabled yet — assignment records
+                        the courier name only.
+                     </Typography>
+                  )}
                <TextField
                   select
                   label="Courier status (optional)"
