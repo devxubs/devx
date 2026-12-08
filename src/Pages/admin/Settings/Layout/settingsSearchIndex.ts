@@ -84,10 +84,9 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("appearance", "Appearance & Theme", "Layout", "Full width or boxed layout"),
 
    // Courier
+   E("courier", "Courier", "Courier Providers", "Steadfast and Pathao API credentials"),
    E("courier", "Courier", "Default Courier", "Courier name pre-filled when assigning orders"),
    E("courier", "Courier", "Default Courier Status"),
-   E("courier", "Courier", "API Configuration", "Steadfast and Pathao connection status"),
-   E("courier", "Courier", "Tracking & Status"),
    E("courier", "Courier", "Advanced Configuration"),
 
    // Notifications & System
