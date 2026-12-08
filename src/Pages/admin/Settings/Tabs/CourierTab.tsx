@@ -9,6 +9,7 @@ import {
    Collapse,
    Divider,
    Stack,
+   Tooltip,
    Typography,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
@@ -70,11 +71,11 @@ function SectionHeader({
 }) {
    return (
       <Box>
-         <Typography variant="subtitle1" fontWeight={700}>
+         <Typography variant="subtitle1" fontWeight={700} lineHeight={1.3}>
             {title}
          </Typography>
          {description && (
-            <Typography variant="body2" color="text.secondary" mt={0.25}>
+            <Typography variant="caption" color="text.secondary" component="p">
                {description}
             </Typography>
          )}
@@ -82,7 +83,21 @@ function SectionHeader({
    );
 }
 
-const chipSx = { height: 22, fontSize: 11, fontWeight: 600 } as const;
+/** Small, subtle status chip — outlined, never a filled block. */
+const chipSx = {
+   height: 20,
+   fontSize: 10.5,
+   fontWeight: 600,
+   "& .MuiChip-label": { px: 0.75 },
+} as const;
+
+/** Compact row action (Configure / Edit / Test Connection). */
+const actionButtonSx = {
+   height: 28,
+   px: 1.25,
+   fontSize: 12.5,
+   textTransform: "none",
+} as const;
 
 /**
  * One concise status per provider row. "Configured" means a
@@ -95,7 +110,7 @@ const chipSx = { height: 22, fontSize: 11, fontWeight: 600 } as const;
 function statusChip(
    provider: ProviderStatus,
    health: CourierProviderHealthView | undefined,
-): { label: string; color: "success" | "warning" | "default"; filled: boolean } {
+): { label: string; color: "success" | "warning" | "default" } {
    if (
       health &&
       (health.stored.health === "undecryptable" ||
@@ -103,7 +118,7 @@ function statusChip(
          health.stored.health === "encryption-unavailable" ||
          !health.effectiveBaseUrlTrusted)
    ) {
-      return { label: "Needs attention", color: "warning", filled: true };
+      return { label: "Needs attention", color: "warning" };
    }
    if (provider.configured) {
       return {
@@ -114,10 +129,9 @@ function statusChip(
                  ? "Configured · Server environment"
                  : "Configured",
          color: "success",
-         filled: true,
       };
    }
-   return { label: "Not configured", color: "default", filled: false };
+   return { label: "Not configured", color: "default" };
 }
 
 /** Admin-only health warnings, shown only when they apply. */
@@ -155,6 +169,65 @@ function healthWarnings(
       });
    }
    return warnings;
+}
+
+/**
+ * Shown once, above the provider rows, when in-app credential
+ * storage is blocked by the server encryption key. This is a
+ * SERVER configuration problem, not a provider credential
+ * problem: Configure stays disabled (credentials are never
+ * stored without valid encryption), while providers configured
+ * through environment variables keep working. No key material
+ * is ever shown — only the setup the administrator must do.
+ */
+function EncryptionNotice({
+   keyConfigured,
+}: {
+   keyConfigured: boolean;
+}) {
+   return (
+      <Box
+         sx={{
+            border: "1px solid",
+            borderColor: "warning.main",
+            borderRadius: 1,
+            px: 1.5,
+            py: 1.25,
+         }}
+      >
+         <Stack direction="row" spacing={1} alignItems="flex-start">
+            <Box sx={{ color: "warning.main", display: "flex", mt: 0.25 }}>
+               <Icon icon="solar:lock-bold" size="18px" />
+            </Box>
+            <Stack spacing={0.5}>
+               <Typography variant="body2" fontWeight={600}>
+                  Credential storage is unavailable
+               </Typography>
+               <Typography variant="caption" color="text.secondary" component="p">
+                  {keyConfigured
+                     ? "COURIER_ENCRYPTION_KEY is set on the server but is not a valid base64-encoded 32-byte key, so credentials cannot be stored in the app."
+                     : "COURIER_ENCRYPTION_KEY is not set on the server, so credentials cannot be stored in the app."}{" "}
+                  The server administrator must set it in the server
+                  environment and restart. Providers configured through
+                  environment variables are unaffected.
+               </Typography>
+               <Typography
+                  variant="caption"
+                  component="code"
+                  sx={{
+                     fontFamily: "monospace",
+                     fontSize: 11,
+                     color: "text.secondary",
+                     wordBreak: "break-all",
+                  }}
+               >
+                  node -e
+                  &quot;console.log(require(&apos;crypto&apos;).randomBytes(32).toString(&apos;base64&apos;))&quot;
+               </Typography>
+            </Stack>
+         </Stack>
+      </Box>
+   );
 }
 
 // Courier Settings (Phase A compact redesign, 2026-12-08).
@@ -269,13 +342,18 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
       : null;
 
    return (
-      <Stack spacing={3}>
+      <Stack spacing={2.5}>
          {/* ── Courier Providers ─────────────────────────────── */}
-         <Stack spacing={2}>
+         <Stack spacing={1.5}>
             <SectionHeader
                title="Courier Providers"
                description="API courier providers. Manual couriers are assigned by name on the Orders page."
             />
+            {credentials && !encryptionReady && (
+               <EncryptionNotice
+                  keyConfigured={credentials.encryption.keyConfigured}
+               />
+            )}
             {statusFailed ? (
                <Typography variant="body2" color="error.main">
                   Could not load courier provider status.
@@ -283,8 +361,15 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             ) : status === null ? (
                <CircularProgress size={20} />
             ) : (
-               <Stack spacing={1.5}>
-                  {providers.map((p) => {
+               <Box
+                  sx={{
+                     border: "1px solid",
+                     borderColor: "divider",
+                     borderRadius: 1,
+                     overflow: "hidden",
+                  }}
+               >
+                  {providers.map((p, index) => {
                      const health = healthByProvider.get(p.provider);
                      const chip = statusChip(p, health);
                      const warnings =
@@ -294,14 +379,15 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                         <Box
                            key={p.provider}
                            sx={{
-                              border: "1px solid",
-                              borderColor: "divider",
-                              borderRadius: 1,
-                              px: 2,
-                              py: 1.5,
+                              px: 1.75,
+                              py: 1.25,
+                              ...(index > 0 && {
+                                 borderTop: "1px solid",
+                                 borderColor: "divider",
+                              }),
                            }}
                         >
-                           <Stack spacing={1}>
+                           <Stack spacing={0.75}>
                               <Stack
                                  direction="row"
                                  alignItems="center"
@@ -310,15 +396,22 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                  useFlexGap
                                  spacing={1}
                               >
-                                 <Stack direction="row" spacing={1} alignItems="center">
-                                    <Icon icon="solar:delivery-bold" size="20px" />
+                                 <Stack
+                                    direction="row"
+                                    spacing={1}
+                                    alignItems="center"
+                                    flexWrap="wrap"
+                                    useFlexGap
+                                    sx={{ minWidth: 0 }}
+                                 >
+                                    <Icon icon="solar:delivery-bold" size="18px" />
                                     <Typography variant="subtitle2" fontWeight={600}>
                                        {p.label}
                                     </Typography>
                                     <Chip
                                        size="small"
                                        color={chip.color}
-                                       variant={chip.filled ? "filled" : "outlined"}
+                                       variant="outlined"
                                        label={chip.label}
                                        sx={chipSx}
                                     />
@@ -332,21 +425,33 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                     )}
                                  </Stack>
                                  {credentials && health && (
-                                    <Stack direction="row" spacing={1} alignItems="center">
-                                       <Button
-                                          size="small"
-                                          variant="outlined"
-                                          disabled={!encryptionReady}
-                                          onClick={() => setConfigureProvider(p.provider)}
+                                    <Stack direction="row" spacing={0.75} alignItems="center">
+                                       <Tooltip
+                                          title={
+                                             encryptionReady
+                                                ? ""
+                                                : "Set COURIER_ENCRYPTION_KEY on the server to enable credential storage"
+                                          }
                                        >
-                                          {health.stored.present ? "Edit" : "Configure"}
-                                       </Button>
+                                          <span>
+                                             <Button
+                                                size="small"
+                                                variant="outlined"
+                                                disabled={!encryptionReady}
+                                                onClick={() => setConfigureProvider(p.provider)}
+                                                sx={actionButtonSx}
+                                             >
+                                                {health.stored.present ? "Edit" : "Configure"}
+                                             </Button>
+                                          </span>
+                                       </Tooltip>
                                        {p.provider === "pathao" && (
                                           <Button
                                              size="small"
                                              variant="outlined"
                                              disabled={testing === p.provider}
                                              onClick={() => void runTest(p.provider)}
+                                             sx={actionButtonSx}
                                           >
                                              {testing === p.provider
                                                 ? "Testing…"
@@ -359,21 +464,17 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                               {warnings.map((warning) => (
                                  <Typography
                                     key={warning.text}
-                                    variant="body2"
+                                    variant="caption"
+                                    component="p"
                                     color={warning.error ? "error.main" : "warning.main"}
                                  >
                                     {warning.text}
                                  </Typography>
                               ))}
-                              {credentials && !encryptionReady && (
-                                 <Typography variant="caption" color="text.secondary">
-                                    Set COURIER_ENCRYPTION_KEY on the server to
-                                    enable in-app credential storage.
-                                 </Typography>
-                              )}
                               {test && (
                                  <Typography
-                                    variant="body2"
+                                    variant="caption"
+                                    component="p"
                                     color={test.verified ? "success.main" : "error.main"}
                                  >
                                     {test.message}
@@ -383,14 +484,14 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                         </Box>
                      );
                   })}
-               </Stack>
+               </Box>
             )}
          </Stack>
 
          <Divider />
 
          {/* ── Delivery Defaults ─────────────────────────────── */}
-         <Stack spacing={2}>
+         <Stack spacing={1.5}>
             <SectionHeader
                title="Delivery Defaults"
                description="Pre-filled when assigning couriers to orders. Staff can change them before submitting."
@@ -467,15 +568,16 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                </Box>
             </Stack>
             <Collapse in={advancedOpen}>
-               <Stack spacing={2} sx={{ pt: 1 }}>
-                  <Stack spacing={1}>
+               <Stack spacing={1.5} sx={{ pt: 1 }}>
+                  <Stack spacing={0.5}>
                      <Stack
                         direction="row"
                         spacing={1}
                         alignItems="center"
-                        justifyContent="space-between"
                      >
-                        <Typography variant="body2">Live API booking</Typography>
+                        <Typography variant="body2" fontWeight={600}>
+                           Live API booking
+                        </Typography>
                         <Chip
                            size="small"
                            variant="outlined"
@@ -484,39 +586,39 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                         />
                      </Stack>
                      {!status?.liveBookingEnabled && (
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography
+                           variant="caption"
+                           color="text.secondary"
+                           component="p"
+                        >
                            Booking stays disabled until the provider contracts
                            are verified against live merchant accounts.
+                           Assignment records the courier name only.
                         </Typography>
                      )}
-                     <Typography variant="body2" color="text.secondary">
-                        Credentials are encrypted on the server
-                        (COURIER_ENCRYPTION_KEY) or set through environment
-                        variables (STEADFAST_* / PATHAO_*). A complete stored
-                        set takes precedence; the two are never mixed. Base
-                        URLs are restricted to official provider hosts.
-                     </Typography>
-                     <Typography variant="body2" color="text.secondary">
-                        Pathao credentials can be tested after saving.
-                        Steadfast has no verification endpoint, so no live
-                        check is offered for it.
+                     <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        component="p"
+                     >
+                        A complete stored credential set takes precedence over
+                        environment variables (STEADFAST_* / PATHAO_*); the two
+                        are never mixed. Base URLs are restricted to official
+                        provider hosts.
                      </Typography>
                   </Stack>
                   <Box>
                      <Typography variant="body2" fontWeight={600} mb={0.5}>
                         Internal courier statuses
                      </Typography>
-                     <Typography variant="body2" color="text.secondary" mb={1}>
-                        Recorded on every order when a courier is assigned.
-                     </Typography>
-                     <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                         {COURIER_STATUSES.map((s) => (
                            <Chip
                               key={s}
                               size="small"
                               variant="outlined"
                               label={s}
-                              sx={{ height: 24, fontSize: 12 }}
+                              sx={chipSx}
                            />
                         ))}
                      </Stack>
@@ -527,6 +629,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                         size="small"
                         href="/admin/reports"
                         startIcon={<Icon icon="solar:chart-2-bold-duotone" size="small" />}
+                        sx={actionButtonSx}
                      >
                         Open Reports — Courier tab
                      </Button>
