@@ -18,16 +18,6 @@ export interface CourierProviderView {
    createdAt: string; updatedAt: string;
 }
 
-const DELIVERY_FIELDS: [string, string][] = [
-   ["insideDhakaCharge", "Inside Dhaka charge (BDT)"],
-   ["outsideDhakaCharge", "Outside Dhaka charge (BDT)"],
-   ["remoteAreaCharge", "Remote area charge (BDT)"],
-   ["defaultCharge", "Default delivery charge (BDT)"],
-   ["codCharge", "COD charge (BDT)"],
-   ["codPercentage", "COD percentage (%)"],
-   ["returnCharge", "Return charge (BDT)"],
-];
-
 export default function CourierProviderModal({ open, provider, readOnly, existingProviders, onSelectExisting, onClose, onSaved }: {
    open: boolean; provider: CourierProviderView | null; readOnly?: boolean;
    existingProviders?: CourierProviderView[];
@@ -48,13 +38,11 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
       } : {
          name: "", displayName: "", description: "", logoUrl: "", websiteUrl: "",
          supportPhone: "", supportEmail: "", supportAddress: "",
-         integrationType: "MANUAL", adapterId: "steadfast", isActive: true,
+         integrationType: "MANUAL", adapterId: "steadfast", isActive: false,
          trackingEnabled: true, trackingUrlTemplate: "", sortOrder: 0, deliveryConfig: {},
       });
    }, [open, provider]);
    const set = (key: string, value: any) => setForm((f) => ({ ...f, [key]: value }));
-   const setDelivery = (key: string, value: any) =>
-      setForm((f) => ({ ...f, deliveryConfig: { ...(f.deliveryConfig ?? {}), [key]: value } }));
 
    const save = async () => {
       if (!String(form.name ?? "").trim()) { showSnackbar("Courier name is required.", "error"); return; }
@@ -114,51 +102,6 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
                   API credentials for {form.name} are managed from Configure in the provider list and stored encrypted.
                </Typography>
             )}
-            {provider && (<>
-            <Typography variant="subtitle2" fontWeight={700}>Delivery Configuration</Typography>
-            {DELIVERY_FIELDS.map(([key, label]) => (
-               <SettingsField key={key} width="full" label={label}>
-                  <TextField size="small" fullWidth type="number" disabled={readOnly}
-                     value={form.deliveryConfig?.[key] ?? ""}
-                     onChange={(e) => setDelivery(key, e.target.value === "" ? null : Number(e.target.value))} />
-               </SettingsField>
-            ))}
-            <Stack direction="row" spacing={3}>
-               <Stack direction="row" spacing={1} alignItems="center">
-                  <Typography variant="body2">COD support</Typography>
-                  <CustomSwitch disabled={readOnly} checked={form.deliveryConfig?.codSupported === true}
-                     onChange={(e: any) => setDelivery("codSupported", e.target.checked)} />
-               </Stack>
-               <Stack direction="row" spacing={1} alignItems="center">
-                  <Typography variant="body2">Exchange support</Typography>
-                  <CustomSwitch disabled={readOnly} checked={form.deliveryConfig?.exchangeSupported === true}
-                     onChange={(e: any) => setDelivery("exchangeSupported", e.target.checked)} />
-               </Stack>
-            </Stack>
-            <SettingsField width="full" label="Estimated delivery time">
-               <TextField size="small" fullWidth disabled={readOnly}
-                  value={form.deliveryConfig?.estimatedDeliveryTime ?? ""}
-                  onChange={(e) => setDelivery("estimatedDeliveryTime", e.target.value)} />
-            </SettingsField>
-            <Typography variant="subtitle2" fontWeight={700}>Tracking Configuration</Typography>
-            <Stack direction="row" spacing={1} alignItems="center">
-               <Typography variant="body2">Tracking enabled</Typography>
-               <CustomSwitch disabled={readOnly} checked={form.trackingEnabled !== false}
-                  onChange={(e: any) => set("trackingEnabled", e.target.checked)} />
-            </Stack>
-            {text("trackingUrlTemplate", "Tracking URL template", "Use {trackingId} as the placeholder.")}
-            <Typography variant="subtitle2" fontWeight={700}>Status</Typography>
-            <Stack direction="row" spacing={1} alignItems="center">
-               <Typography variant="body2">Active</Typography>
-               <CustomSwitch disabled={readOnly} checked={form.isActive !== false}
-                  onChange={(e: any) => set("isActive", e.target.checked)} />
-            </Stack>
-            <SettingsField width="full" label="Sort order">
-               <TextField size="small" fullWidth type="number" disabled={readOnly}
-                  value={form.sortOrder ?? 0}
-                  onChange={(e) => set("sortOrder", Number(e.target.value))} />
-            </SettingsField>
-            </>)}
             {provider && (
                <Typography variant="caption" color="text.secondary">
                   Created {new Date(provider.createdAt).toLocaleString()} · Updated {new Date(provider.updatedAt).toLocaleString()}

@@ -89,6 +89,7 @@ export function validateProviderInput(input: ProviderInput, partial = false):
       return { ok: false, error: "Support email is not valid." };
    }
    if (input.isActive !== undefined) data.isActive = input.isActive === true;
+   else if (!partial) data.isActive = false; // newly added couriers start Inactive
    if (input.trackingEnabled !== undefined) data.trackingEnabled = input.trackingEnabled === true;
    if (input.sortOrder !== undefined) {
       const n = Number(input.sortOrder);
@@ -136,7 +137,7 @@ export async function ensureSeedProviders(db: any = prisma): Promise<void> {
 }
 
 export async function listProviders(db: any = prisma) {
-   await ensureSeedProviders(db);
+   // No default providers: couriers exist only after explicit user creation.
    const rows = await db.courierProvider.findMany({
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
    });
@@ -146,7 +147,6 @@ export async function listProviders(db: any = prisma) {
 /** Active manual provider names for assignment pickers. */
 export async function activeManualProviderNames(db: any = prisma): Promise<string[] | null> {
    try {
-      await ensureSeedProviders(db);
       const rows = await db.courierProvider.findMany({
          where: { isActive: true, integrationType: "MANUAL" },
          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],

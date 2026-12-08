@@ -413,7 +413,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                {credentials && (
                   <Button variant="contained" size="small" sx={actionButtonSx}
                      onClick={() => setProviderModal({ provider: null, readOnly: false })}>
-                     + Add Courier
+                     <Icon icon="solar:add-circle-bold" /> Add Courier
                   </Button>
                )}
             </Stack>
@@ -424,12 +424,14 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             )}
             {dynamicProviders.length === 0 ? (
                <Typography variant="body2" color="text.secondary">
-                  No couriers yet.{credentials ? " Use + Add Courier to create one." : ""}
+                  No couriers yet.{credentials ? " Use Add Courier to create one." : ""}
                </Typography>
             ) : (
                <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
                   {dynamicProviders.map((provider, index) => {
                      const expanded = expandedProvider === provider.id;
+                     const configured = provider.integrationType !== "API" ||
+                        Boolean(providers.find((p) => p.provider === provider.adapterId)?.configured);
                      const dc: any = provider.deliveryConfig ?? {};
                      return (
                      <Box key={provider.id} sx={{ ...(index > 0 && { borderTop: "1px solid", borderColor: "divider" }) }}>
@@ -454,7 +456,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                  <span onClick={(e) => e.stopPropagation()}>
                                     <CustomSwitch
                                        checked={provider.isActive}
-                                       disabled={togglingProvider === provider.id}
+                                       disabled={togglingProvider === provider.id || !configured}
                                        onChange={() => void toggleProviderActive(provider)}
                                     />
                                  </span>
@@ -472,6 +474,11 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                  {dc.outsideDhakaCharge != null ? ` · Outside Dhaka ৳${dc.outsideDhakaCharge}` : ""}
                                  {dc.codSupported ? " · COD supported" : ""}
                               </Typography>
+                              {!configured && (
+                                 <Typography variant="caption" color="text.secondary">
+                                    Complete the required configuration to enable activation.
+                                 </Typography>
+                              )}
                               {credentials && (
                                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
                                     <Button size="small" variant="outlined" sx={actionButtonSx}
