@@ -256,6 +256,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    const [dynamicProviders, setDynamicProviders] = useState<CourierProviderView[]>([]);
    const [providerModal, setProviderModal] = useState<{ provider: CourierProviderView | null; readOnly: boolean } | null>(null);
    const [providerError, setProviderError] = useState<string | null>(null);
+   const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
 
    const loadStatus = async () => {
       try {
@@ -544,47 +545,72 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                </Typography>
             ) : (
                <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
-                  {dynamicProviders.map((provider, index) => (
-                     <Stack key={provider.id} direction="row" spacing={1} alignItems="center"
-                        justifyContent="space-between" flexWrap="wrap" useFlexGap
-                        sx={{ px: 1.75, py: 1.25, ...(index > 0 && { borderTop: "1px solid", borderColor: "divider" }) }}>
-                        <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-                           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  {dynamicProviders.map((provider, index) => {
+                     const expanded = expandedProvider === provider.id;
+                     const dc: any = provider.deliveryConfig ?? {};
+                     return (
+                     <Box key={provider.id} sx={{ ...(index > 0 && { borderTop: "1px solid", borderColor: "divider" }) }}>
+                        <Stack direction="row" spacing={1} alignItems="center"
+                           justifyContent="space-between" flexWrap="wrap" useFlexGap
+                           sx={{ px: 1.75, py: 1.25, cursor: "pointer" }}
+                           onClick={() => setExpandedProvider(expanded ? null : provider.id)}>
+                           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ minWidth: 0 }}>
                               <Icon icon="solar:delivery-bold" size="18px" />
                               <Typography variant="subtitle2" fontWeight={600}>{provider.displayName || provider.name}</Typography>
                               <Chip size="small" variant="outlined" sx={chipSx}
                                  label={provider.integrationType === "API" ? `API · ${provider.adapterId}` : "Manual"} />
                               <Chip size="small" variant="outlined" sx={chipSx}
                                  label={provider.isActive ? "Active" : "Inactive"} />
+                              {provider.integrationType === "API" && (
+                                 <Typography variant="caption" color="text.secondary">
+                                    {provider.lastTestAt ? `Last test ${provider.lastTestOk ? "passed" : "failed"}` : "Not tested"}
+                                 </Typography>
+                              )}
                            </Stack>
-                           <Typography variant="caption" color="text.secondary">
-                              Updated {new Date(provider.updatedAt).toLocaleDateString()}
-                              {provider.lastTestAt ? ` · Last test ${provider.lastTestOk ? "passed" : "failed"} ${new Date(provider.lastTestAt).toLocaleDateString()}` : ""}
-                           </Typography>
-                        </Stack>
-                        {credentials && (
-                           <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                              <Button size="small" variant="outlined" sx={actionButtonSx}
-                                 onClick={() => setProviderModal({ provider, readOnly: true })}>View</Button>
-                              <Button size="small" variant="outlined" sx={actionButtonSx}
-                                 onClick={() => setProviderModal({ provider, readOnly: false })}>Edit</Button>
-                              {provider.integrationType === "API" && provider.adapterId && (
+                           <Stack direction="row" spacing={0.75} alignItems="center">
+                              {credentials && (
                                  <Button size="small" variant="outlined" sx={actionButtonSx}
-                                    disabled={testing === provider.adapterId}
-                                    onClick={() => void runTest(provider.adapterId as string)}>
-                                    {testing === provider.adapterId ? "Testing…" : "Test Connection"}
+                                    onClick={(e) => { e.stopPropagation(); setProviderModal({ provider, readOnly: false }); }}>
+                                    Configure
                                  </Button>
                               )}
-                              <Button size="small" variant="outlined" sx={actionButtonSx}
-                                 onClick={() => void toggleProviderActive(provider)}>
-                                 {provider.isActive ? "Deactivate" : "Activate"}
-                              </Button>
-                              <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
-                                 onClick={() => void deleteProvider(provider)}>Delete</Button>
+                              <Icon icon={expanded ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"} size="small" />
                            </Stack>
-                        )}
-                     </Stack>
-                  ))}
+                        </Stack>
+                        <Collapse in={expanded}>
+                           <Stack spacing={1} sx={{ px: 1.75, pb: 1.5 }}>
+                              <Typography variant="caption" color="text.secondary">
+                                 Updated {new Date(provider.updatedAt).toLocaleDateString()}
+                                 {provider.lastTestAt ? ` · Last connection test ${provider.lastTestOk ? "passed" : "failed"} ${new Date(provider.lastTestAt).toLocaleString()}` : ""}
+                                 {provider.trackingEnabled ? " · Tracking enabled" : " · Tracking disabled"}
+                                 {dc.insideDhakaCharge != null ? ` · Inside Dhaka ৳${dc.insideDhakaCharge}` : ""}
+                                 {dc.outsideDhakaCharge != null ? ` · Outside Dhaka ৳${dc.outsideDhakaCharge}` : ""}
+                                 {dc.codSupported ? " · COD supported" : ""}
+                              </Typography>
+                              {credentials && (
+                                 <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                                    <Button size="small" variant="outlined" sx={actionButtonSx}
+                                       onClick={() => setProviderModal({ provider, readOnly: true })}>View</Button>
+                                    {provider.integrationType === "API" && provider.adapterId && (
+                                       <Button size="small" variant="outlined" sx={actionButtonSx}
+                                          disabled={testing === provider.adapterId}
+                                          onClick={() => void runTest(provider.adapterId as string)}>
+                                          {testing === provider.adapterId ? "Testing…" : "Test Connection"}
+                                       </Button>
+                                    )}
+                                    <Button size="small" variant="outlined" sx={actionButtonSx}
+                                       onClick={() => void toggleProviderActive(provider)}>
+                                       {provider.isActive ? "Deactivate" : "Activate"}
+                                    </Button>
+                                    <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
+                                       onClick={() => void deleteProvider(provider)}>Delete</Button>
+                                 </Stack>
+                              )}
+                           </Stack>
+                        </Collapse>
+                     </Box>
+                     );
+                  })}
                </Box>
             )}
          </Stack>
@@ -796,6 +822,8 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             open={providerModal !== null}
             provider={providerModal?.provider ?? null}
             readOnly={providerModal?.readOnly}
+            existingProviders={dynamicProviders}
+            onSelectExisting={(existing) => setProviderModal({ provider: existing, readOnly: false })}
             onClose={() => setProviderModal(null)}
             onSaved={() => void loadProviders()}
          />

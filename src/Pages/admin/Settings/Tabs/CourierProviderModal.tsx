@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import CustomSwitch from "@src/components/CustomSwitch";
 import SettingsField from "./SettingsField";
@@ -26,16 +27,19 @@ const DELIVERY_FIELDS: [string, string][] = [
    ["returnCharge", "Return charge (BDT)"],
 ];
 
-export default function CourierProviderModal({ open, provider, readOnly, onClose, onSaved }: {
+export default function CourierProviderModal({ open, provider, readOnly, existingProviders, onSelectExisting, onClose, onSaved }: {
    open: boolean; provider: CourierProviderView | null; readOnly?: boolean;
+   existingProviders?: CourierProviderView[];
+   onSelectExisting?: (provider: CourierProviderView) => void;
    onClose: () => void; onSaved: () => void;
 }) {
    const [form, setForm] = useState<Record<string, any>>({});
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
+   const [selection, setSelection] = useState<string | null>(null);
    useEffect(() => {
       if (!open) return;
-      setError(null); setSaving(false);
+      setError(null); setSaving(false); setSelection(provider ? provider.name : null);
       setForm(provider ? {
          ...provider,
          deliveryConfig: provider.deliveryConfig ?? {},
@@ -79,6 +83,27 @@ export default function CourierProviderModal({ open, provider, readOnly, onClose
          title={readOnly ? (provider?.displayName || provider?.name || "Courier") : provider ? `Edit ${provider.name}` : "Add Courier"}
          sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}>
          <Stack spacing={2} sx={{ overflowY: "auto", py: 1, pr: 0.5 }}>
+            {!provider && !readOnly && (
+               <SettingsField width="full" label="Select Courier" helper="Choose a supported provider, or Manual / Custom Courier to create your own.">
+                  <CustomAutocomplete arrow size="small"
+                     options={["Steadfast", "Pathao", "Manual / Custom Courier"]}
+                     value={selection}
+                     onChange={(next: any) => {
+                        setSelection(next);
+                        const existing = (existingProviders ?? []).find(
+                           (p) => p.name === next,
+                        );
+                        if (existing && onSelectExisting) { onSelectExisting(existing); return; }
+                        if (next === "Steadfast" || next === "Pathao") {
+                           setForm((f) => ({ ...f, name: next, displayName: `${next} Courier`,
+                              integrationType: "API", adapterId: next.toLowerCase() }));
+                        } else if (next) {
+                           setForm((f) => ({ ...f, name: "", displayName: "", integrationType: "MANUAL", adapterId: null }));
+                        }
+                     }} />
+               </SettingsField>
+            )}
+            {(provider || readOnly || selection) && (<>
             <Typography variant="subtitle2" fontWeight={700}>Basic Information</Typography>
             {text("name", "Courier Name *", "Assignment name written to orders. Must be unique.")}
             {text("displayName", "Display Name")}
@@ -157,6 +182,7 @@ export default function CourierProviderModal({ open, provider, readOnly, onClose
                </Typography>
             )}
             {error && <Alert severity="error">{error}</Alert>}
+            </>)}
          </Stack>
          <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ pt: 2 }}>
             <Button variant="outlined" size="small" onClick={onClose} disabled={saving}>Cancel</Button>
