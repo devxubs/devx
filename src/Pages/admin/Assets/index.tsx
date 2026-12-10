@@ -16,7 +16,7 @@ import CustomTable, { ColumnConfig } from "@src/components/Table";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
 import { AssetDetailModal } from "@src/components/EntityDetailModals/EntityModals";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import React, { useEffect, useState } from "react";
@@ -63,7 +63,6 @@ const AssetsSchema = yup.object({
 const Asset = () => {
    const theme = useTheme();
    const { formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    // Phase B4b (P1-5): consume the shared toolbar search — the
    // assets API already accepts `search` (name / category / customId),
    // so the term is passed server-side exactly like Expenses does.
@@ -118,7 +117,7 @@ const Asset = () => {
    const [loading, setLoading] = useState(false);
    // Phase 2 (2.6): standard list feedback states.
    const [loadError, setLoadError] = useState<string | null>(null);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
 
    const loadAssets = React.useCallback(async () => {
       setLoading(true);
@@ -148,11 +147,11 @@ const Asset = () => {
          setAssets(mapped);
       } catch {
          setLoadError("Failed to load assets.");
-         showSnackbar("Failed to load assets. Please try again.", "error");
+         toast.error("Failed to load assets. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [searchText, showSnackbar]);
+   }, [searchText]);
 
    useEffect(() => {
       loadAssets();
@@ -219,12 +218,12 @@ const Asset = () => {
                  body: JSON.stringify(payload),
               });
          if (!res.ok) throw new Error("request failed");
-         showSnackbar(editItem
+         toast.success(editItem
                ? "Asset updated successfully."
-               : "Asset added successfully.", "success");
+               : "Asset added successfully.");
          loadAssets();
       } catch {
-         showSnackbar("Failed to save the asset.", "error");
+         toast.error("Failed to save the asset.");
          return;
       }
 
@@ -535,9 +534,9 @@ const Asset = () => {
                      setAssets((prev) =>
                         prev.filter((item) => item.id !== deleteItem.id),
                      );
-                     showSnackbar("Asset deleted successfully.", "success");
+                     toast.success("Asset deleted successfully.");
                   } catch {
-                     showSnackbar("Failed to delete the asset.", "error");
+                     toast.error("Failed to delete the asset.");
                   }
                   setDeleteItem(null);
                }

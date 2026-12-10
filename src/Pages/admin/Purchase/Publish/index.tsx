@@ -36,7 +36,7 @@ import NotesSection from "./NotesSection";
 import { computePurchaseTotals } from "./calculations";
 import { buildPurchaseInvoicePrint } from "./purchaseInvoicePrint";
 import { uploadImageFile } from "@src/lib/uploadImage";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { usePrint } from "@src/components/TablePrintDocument/PrintPortal";
 import { useSettings } from "@src/lib/settingsContext";
 
@@ -208,7 +208,6 @@ const blankForm = (): PurchaseFormValues =>
 const Publish = () => {
    const [data, setData] = useState<PurchaseTypes>({} as PurchaseTypes);
    const router = useRouter();
-   const { showSnackbar } = useSnackbar();
    const { printDocument } = usePrint();
    const { settings, formatCurrency } = useSettings();
 
@@ -357,8 +356,8 @@ const Publish = () => {
    // items: [...] } — the form opens prefilled for MANUAL review; nothing
    // is created or submitted automatically.
    const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
-   React.useEffect(() => { if (errorMsg) showSnackbar(errorMsg, "error"); }, [errorMsg, showSnackbar]);
-   React.useEffect(() => { if (prefillNotice) showSnackbar(prefillNotice, "info"); }, [prefillNotice, showSnackbar]);
+   React.useEffect(() => { if (errorMsg) toast.error(errorMsg); }, [errorMsg]);
+   React.useEffect(() => { if (prefillNotice) toast.info(prefillNotice); }, [prefillNotice]);
    React.useEffect(() => {
       const params = new URLSearchParams(window.location.search);
       if (params.get("id")) return; // edit mode wins
@@ -550,10 +549,7 @@ const Publish = () => {
 
          // BUG-E1 follow-through: a successful save confirms via the
          // snackbar (the provider lives in the admin Layout).
-         showSnackbar(
-            editId ? "Purchase updated." : "Purchase added.",
-            "success",
-         );
+         toast.success(editId ? "Purchase updated." : "Purchase added.");
          if (editId) {
             router.push("/admin/purchase");
          } else {
@@ -562,7 +558,7 @@ const Publish = () => {
             // and the Print Purchase Invoice action — instead of
             // navigating away instantly.
             setCreatedPurchase(saved);
-            showSnackbar(`Purchase ${saved.customId || ""} created successfully — stock has been updated.`, "success");
+            toast.success(`Purchase ${saved.customId || ""} created successfully — stock has been updated.`);
             window.scrollTo({ top: 0, behavior: "smooth" });
          }
       } catch (err: any) {

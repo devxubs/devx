@@ -11,7 +11,7 @@ import {
    Typography,
 } from "@mui/material";
 import CustomModal from "@src/components/Modal";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { useCourierOptions } from "@src/lib/useCourierOptions";
 
 // Phase C2: explicit API booking confirmation. Selecting a
@@ -46,7 +46,6 @@ export default function CourierBookingModal({
    const [note, setNote] = React.useState("");
    const [working, setWorking] = React.useState(false);
    const [error, setError] = React.useState<string | null>(null);
-   const { showSnackbar } = useSnackbar();
    const [result, setResult] = React.useState<any>(null);
    const [needsDeliveredConfirm, setNeedsDeliveredConfirm] =
       React.useState(false);
@@ -110,7 +109,7 @@ export default function CourierBookingModal({
          setResult(data.shipment);
          onBooked?.();
       } catch (err) {
-         showSnackbar(err instanceof Error ? err.message : "Booking failed.", "error");
+         toast.error(err instanceof Error ? err.message : "Booking failed.");
       } finally {
          setWorking(false);
       }

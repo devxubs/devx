@@ -14,7 +14,7 @@ import Icon from "@src/components/Icon";
 import React, { useState } from "react";
 import SearchBar from "./SearchBar";
 import NotificationDrawer from "./NotificationDrawer";
-import NotificationToast from "./NotificationToast";
+import { toast as sonnerToast } from "sonner";
 import SettingsDrawer from "./Settings";
 import { usePathname } from "next/navigation";
 import useGlobalState from "@src/handler/globalState";
@@ -28,7 +28,6 @@ import {
    playNotificationSound,
    resolveNotificationPrefs,
    soundIdForCategory,
-   toastAnchorOrigin,
 } from "@src/lib/notificationPrefs";
 import { readChatPrefs } from "@src/lib/chatPrefs";
 
@@ -79,6 +78,20 @@ const Header = () => {
    const notifPrefs = resolveNotificationPrefs(settings?.customConfig);
    const notifPrefsRef = React.useRef(notifPrefs);
    notifPrefsRef.current = notifPrefs;
+
+   // Server notifications surface through Sonner (single toast
+   // system); the Open action opens the notification drawer.
+   React.useEffect(() => {
+      if (!toast) return;
+      sonnerToast[toast.severity](toast.title, {
+         description: toast.message || undefined,
+         action: {
+            label: "Open",
+            onClick: () => setOpenNotification(true),
+         },
+      });
+      setToast(null);
+   }, [toast]);
 
    const refreshUnreadCount = React.useCallback(() => {
       fetch("/api/notifications")
@@ -333,20 +346,6 @@ const Header = () => {
             </Stack>
          </Paper>
 
-         {/* New-notification toast. Presentation lives in
-             NotificationToast; behaviour is unchanged — clicking
-             the toast opens the notification drawer. */}
-         <NotificationToast
-            toast={toast}
-            onClose={() => setToast(null)}
-            onOpen={() => {
-               setToast(null);
-               setOpenNotification(true);
-            }}
-            anchorOrigin={toastAnchorOrigin(notifPrefs.toast.position)}
-            durationMs={notifPrefs.toast.durationMs}
-            clickawayDismiss={notifPrefs.toast.clickawayDismiss}
-         />
 
          {/* Full-width overlay SearchBar */}
          <Slide direction="down" in={openSearch} mountOnEnter unmountOnExit>

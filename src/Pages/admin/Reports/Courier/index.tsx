@@ -8,7 +8,7 @@ import { useTheme } from "@mui/material/styles";
 import AnalyticsCard from "@cmp/AnalyticsCard";
 import RadialBar from "@cmp/RadialBar";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { OrderDetailModal } from "@src/components/EntityDetailModals/EntityModals";
 import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
@@ -18,7 +18,6 @@ import { filterRowsBySearch } from "@src/lib/tableSearch";
 const Courier = () => {
    const theme = useTheme();
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    // KPI totals over the COMPLETE filtered dataset (P2-7: served
@@ -60,10 +59,10 @@ const Courier = () => {
             // the displayed page sums (previous fallback behaviour).
             setCardTotals(data.cardTotals || null);
          } else {
-            showSnackbar("Failed to load courier report", "error");
+            toast.error("Failed to load courier report");
          }
       } catch {
-         showSnackbar("Failed to load courier report", "error");
+         toast.error("Failed to load courier report");
       }
       setLoading(false);
    }, [dateRange]);

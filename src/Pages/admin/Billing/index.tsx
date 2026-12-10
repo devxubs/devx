@@ -26,7 +26,7 @@ import CustomModal from "@src/components/Modal";
 import Modal from "./Modal";
 import PrintButton from "@src/components/PrintButton";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
@@ -72,7 +72,6 @@ const InfoCard = ({ title, value, icon, tone = "primary" }: InfoCardProps) => {
 
 const Billing = () => {
    const { settings, formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    // Phase B4b (P1-5): consume the shared toolbar search. The billing
    // API accepts no search parameter and returns the complete
    // transaction set, so the term filters the loaded rows client-side
@@ -88,7 +87,7 @@ const Billing = () => {
       totalPending: 0,
       totalCharges: 0,
    });
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
    const [printReceipt, setPrintReceipt] = useState<any | null>(null);
 
    const loadBilling = useCallback(async () => {
@@ -125,11 +124,11 @@ const Billing = () => {
             totalCharges: Number(totals?.totalCharges || 0),
          });
       } catch {
-         showSnackbar("Failed to load settlement transactions.", "error");
+         toast.error("Failed to load settlement transactions.");
       } finally {
          setLoading(false);
       }
-   }, [showSnackbar]);
+   }, []);
 
    useEffect(() => {
       loadBilling();
@@ -148,15 +147,15 @@ const Billing = () => {
          });
 
          if (res.ok) {
-            showSnackbar("Payout settlement recorded successfully!", "success");
+            toast.success("Payout settlement recorded successfully!");
             setOpenModal(false);
             loadBilling();
          } else {
             const err = await res.json();
-            showSnackbar(err.error || "Failed to submit payment transaction.", "error");
+            toast.error(err.error || "Failed to submit payment transaction.");
          }
       } catch {
-         showSnackbar("An error occurred while creating transaction.", "error");
+         toast.error("An error occurred while creating transaction.");
       }
    };
 

@@ -14,7 +14,7 @@ import {
    ToggleButtonGroup,
    Typography,
 } from "@mui/material";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import Icon from "@src/components/Icon";
 import FieldLabel from "./FieldLabel";
@@ -37,7 +37,6 @@ interface AdjustTabProps {
 }
 
 const AdjustTab = ({ products, onAdjusted }: AdjustTabProps) => {
-   const { showSnackbar } = useSnackbar();
    const [productId, setProductId] = useState("");
    const [variantId, setVariantId] = useState("");
    const [direction, setDirection] = useState<"increase" | "decrease">(
@@ -74,20 +73,20 @@ const AdjustTab = ({ products, onAdjusted }: AdjustTabProps) => {
 
    const handleSubmit = async () => {
       if (!product) {
-         showSnackbar("Select a product first.", "error");
+         toast.error("Select a product first.");
          return;
       }
       if (isVariable && !variantId) {
-         showSnackbar(`Select a variant for "${product.productName}".`, "error");
+         toast.error(`Select a variant for "${product.productName}".`);
          return;
       }
       const qty = Number(quantity);
       if (!Number.isInteger(qty) || qty < 1) {
-         showSnackbar("Quantity must be a whole number of at least 1.", "error");
+         toast.error("Quantity must be a whole number of at least 1.");
          return;
       }
       if (!reason.trim()) {
-         showSnackbar("A reason is required for a stock adjustment.", "warning");
+         toast.warning("A reason is required for a stock adjustment.");
          return;
       }
       setSubmitting(true);
@@ -110,12 +109,12 @@ const AdjustTab = ({ products, onAdjusted }: AdjustTabProps) => {
          const target = variant
             ? `${product.productName} (${variant.variantName}) — new variant stock: ${data.variantQuantity}`
             : `${product.productName} — new stock: ${data.productQuantity}`;
-         showSnackbar(`Adjustment saved. ${target}.`, "success");
+         toast.success(`Adjustment saved. ${target}.`);
          setQuantity("");
          setReason("");
          onAdjusted();
       } catch (err: any) {
-         showSnackbar(err.message || "Failed to adjust stock", "error");
+         toast.error(err.message || "Failed to adjust stock");
       } finally {
          setSubmitting(false);
       }

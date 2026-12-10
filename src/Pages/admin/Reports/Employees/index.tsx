@@ -9,7 +9,7 @@ import DateRange from "@src/components/DateRange";
 import { SellerProFile } from "../../Dashboard";
 import { GridCellParams } from "@mui/x-data-grid";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { EmployeeDetailModal } from "@src/components/EntityDetailModals/EntityModals";
 import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
@@ -18,7 +18,6 @@ import { filterRowsBySearch } from "@src/lib/tableSearch";
 
 const Employees = () => {
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    const [detailEmployeeId, setDetailEmployeeId] = useState<string | null>(null);
@@ -53,7 +52,7 @@ const Employees = () => {
          })
          .catch(() => {
             if (!cancelled) {
-               showSnackbar("Failed to load employees report", "error");
+               toast.error("Failed to load employees report");
             }
          })
          .finally(() => {

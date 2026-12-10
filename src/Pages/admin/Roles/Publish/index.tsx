@@ -19,7 +19,7 @@ import Item from "./Item";
 import Scrollbar from "react-browser-scrollbar";
 import { orderStatuses } from "../../Order/data";
 import { storedToEditorState, editorStateToStored } from "./permissions";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 export interface Permission {
    id: number;
@@ -437,7 +437,6 @@ const data: DataItem[] = [
 
 const Publish = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
    const router = useRouter();
    const params = useSearchParams();
@@ -492,7 +491,7 @@ const Publish = () => {
    const handleSaveRole = async () => {
       if (!roleName.trim()) {
          // P3-2: native alert() replaced by the central snackbar.
-         showSnackbar("Please enter a role name", "error");
+         toast.error("Please enter a role name");
          return;
       }
       setSubmitting(true);
@@ -524,13 +523,10 @@ const Publish = () => {
 
          // P3-2: success confirmation via the central snackbar
          // (survives the navigation back to the list).
-         showSnackbar(
-            id ? "Role updated successfully." : "Role created successfully.",
-            "success",
-         );
+         toast.success(id ? "Role updated successfully." : "Role created successfully.");
          router.push("/admin/roles");
       } catch (err: any) {
-         showSnackbar(err.message || "Failed to save role", "error");
+         toast.error(err.message || "Failed to save role");
       } finally {
          setSubmitting(false);
       }

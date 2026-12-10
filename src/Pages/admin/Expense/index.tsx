@@ -20,7 +20,7 @@ import CustomAutocomplete from "@src/components/Autocomplete";
 import { useSettings } from "@src/lib/settingsContext";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import React, { useEffect, useState } from "react";
 import { Controller, SubmitHandler, useForm } from "react-hook-form";
 import * as yup from "yup";
@@ -49,7 +49,6 @@ const expenseSchema = yup.object({
 
 const Expense = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const { filterQueryData } = useFilterQuery();
    const searchText = filterQueryData.searchText || "";
    const [detailExpenseId, setDetailExpenseId] = useState<string | null>(null);
@@ -164,15 +163,15 @@ const Expense = () => {
             setLoadError(false);
          } else {
             setLoadError(true);
-            showSnackbar("Failed to load expenses. Please try again.", "error");
+            toast.error("Failed to load expenses. Please try again.");
          }
       } catch {
          setLoadError(true);
-         showSnackbar("Failed to load expenses. Please try again.", "error");
+         toast.error("Failed to load expenses. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [paginationModel, searchText, showSnackbar]);
+   }, [paginationModel, searchText]);
 
    useEffect(() => {
       loadExpenses();
@@ -250,18 +249,12 @@ const Expense = () => {
             );
          }
          loadExpenses();
-         showSnackbar(
-            editItem ? "Expense updated." : "Expense added.",
-            "success",
-         );
+         toast.success(editItem ? "Expense updated." : "Expense added.");
          reset();
          setEditItem(null);
          setOpenModal(false);
       } catch (err: any) {
-         showSnackbar(
-            err?.message || "Failed to save expense. Please try again.",
-            "error",
-         );
+         toast.error(err?.message || "Failed to save expense. Please try again.");
       }
    };
 
@@ -599,10 +592,7 @@ const Expense = () => {
                      setDeleteItem(null);
                      loadExpenses();
                   } catch (err: any) {
-                     showSnackbar(
-                        err?.message || "Failed to delete expense. Please try again.",
-                        "error",
-                     );
+                     toast.error(err?.message || "Failed to delete expense. Please try again.");
                   }
                }
             }}

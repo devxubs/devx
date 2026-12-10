@@ -13,7 +13,7 @@ import CustomTable, { ColumnConfig } from "@src/components/Table";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
 import { GridRenderCellParams } from "@mui/x-data-grid";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 const productSchema = z.object({
    name: z.string().min(1, "Name is required!"),
@@ -29,7 +29,6 @@ type FormValues = z.infer<typeof productSchema>;
 
 const Categories = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const { filterQueryData } = useFilterQuery();
    const [categories, setCategories] = useState<CategoryType[]>([]);
    const [loading, setLoading] = useState(false);
@@ -114,15 +113,12 @@ const Categories = () => {
                  body: JSON.stringify({ name: data.name }),
               });
          if (!res.ok) throw new Error("request failed");
-         showSnackbar(
-            selectedCategory
+         toast.success(selectedCategory
                ? "Category updated successfully."
-               : "Category added successfully.",
-            "success",
-         );
+               : "Category added successfully.");
          loadCategories();
       } catch {
-         showSnackbar("Failed to save the category.", "error");
+         toast.error("Failed to save the category.");
          return;
       }
       closeModal();
@@ -136,10 +132,10 @@ const Categories = () => {
                method: "DELETE",
             });
             if (!res.ok) throw new Error("request failed");
-            showSnackbar("Category deleted successfully.", "success");
+            toast.success("Category deleted successfully.");
             loadCategories();
          } catch {
-            showSnackbar("Failed to delete the category.", "error");
+            toast.error("Failed to delete the category.");
          }
          setSelectedCategory(null);
          setIsDeleteDialogOpen(false);

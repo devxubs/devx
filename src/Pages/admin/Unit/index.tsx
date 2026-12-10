@@ -4,7 +4,7 @@ import React, { useState, useCallback, useEffect, useMemo } from "react";
 import { Stack, Button, Typography, useTheme } from "@mui/material";
 import Scrollbar from "react-browser-scrollbar";
 import Icon from "@src/components/Icon";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
@@ -37,7 +37,6 @@ export const productUnits = [
 
 const Unit = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const { filterQueryData } = useFilterQuery();
    const [units, setUnits] = useState<UnitType[]>([]);
    const [loading, setLoading] = useState(false);
@@ -58,7 +57,7 @@ const Unit = () => {
          const res = await fetch("/api/units");
          if (!res.ok) {
             setLoadError("Failed to load units.");
-            showSnackbar("Failed to load units. Please try again.", "error");
+            toast.error("Failed to load units. Please try again.");
             return;
          }
          if (res.ok) {
@@ -76,11 +75,11 @@ const Unit = () => {
          }
       } catch {
          setLoadError("Failed to load units.");
-         showSnackbar("Failed to load units. Please try again.", "error");
+         toast.error("Failed to load units. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [showSnackbar]);
+   }, []);
 
    useEffect(() => {
       loadUnits();
@@ -124,10 +123,10 @@ const Unit = () => {
             method: "DELETE",
          });
          if (!res.ok) throw new Error("request failed");
-         showSnackbar("Unit deleted successfully.", "success");
+         toast.success("Unit deleted successfully.");
          await loadUnits();
       } catch {
-         showSnackbar("Failed to delete the unit.", "error");
+         toast.error("Failed to delete the unit.");
       } finally {
          setIsDeleting(false);
          setIsDeleteDialogOpen(false);

@@ -22,7 +22,7 @@ import { useRouter } from "next/navigation";
 import CustomTable from "@src/components/Table";
 import AnalyticsCard from "@cmp/AnalyticsCard";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber, orderDetailsPath } from "@src/lib/utils";
 
@@ -41,7 +41,6 @@ const STATUS_META: Record<string, { label: string; color: "success" | "warning" 
 const Payments = () => {
    const router = useRouter();
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [date, setDate] = useState(todayInputValue());
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
@@ -68,10 +67,10 @@ const Payments = () => {
          if (res.ok) {
             setReport(await res.json());
          } else {
-            showSnackbar("Failed to load reconciliation report", "error");
+            toast.error("Failed to load reconciliation report");
          }
       } catch {
-         showSnackbar("Failed to load reconciliation report", "error");
+         toast.error("Failed to load reconciliation report");
       }
       setLoading(false);
    }, [dayRange]);
@@ -93,10 +92,10 @@ const Payments = () => {
             const data = await res.json();
             setTxidResults(data.txidMatches || []);
          } else {
-            showSnackbar("Transaction search failed. Please try again.", "error");
+            toast.error("Transaction search failed. Please try again.");
          }
       } catch {
-         showSnackbar("Transaction search failed. Please try again.", "error");
+         toast.error("Transaction search failed. Please try again.");
       }
       setSearching(false);
    };
@@ -110,11 +109,11 @@ const Payments = () => {
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data.message || data.error || "Update failed");
-         showSnackbar(`Order ${row.orderId} marked ${next === "VERIFIED" ? "verified" : "mismatched"}.`, "success");
+         toast.success(`Order ${row.orderId} marked ${next === "VERIFIED" ? "verified" : "mismatched"}.`);
          loadReport();
          if (txidResults) handleTxidSearch();
       } catch (err: any) {
-         showSnackbar(err?.message || "Failed to update the payment status.", "error");
+         toast.error(err?.message || "Failed to update the payment status.");
       }
    };
 

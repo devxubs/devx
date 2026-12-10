@@ -11,11 +11,10 @@ import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 const Purchases = () => {
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    // Distinct-supplier count over the COMPLETE filtered dataset
@@ -56,10 +55,10 @@ const Purchases = () => {
                setSupplierCount(null);
             }
          } else {
-            showSnackbar("Failed to load purchases report", "error");
+            toast.error("Failed to load purchases report");
          }
       } catch {
-         showSnackbar("Failed to load purchases report", "error");
+         toast.error("Failed to load purchases report");
       }
       setLoading(false);
    }, [dateRange]);

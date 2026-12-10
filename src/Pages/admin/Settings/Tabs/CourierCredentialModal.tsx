@@ -14,7 +14,7 @@ import {
 import Icon from "@src/components/Icon";
 import CustomModal from "@src/components/Modal";
 import SettingsField from "./SettingsField";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 // Official provider API hosts (display only — the server enforces
 // this same allowlist from src/lib/courier/baseUrl.ts, which is a
@@ -66,7 +66,7 @@ interface FieldSpec {
 
 // Key NAMES are public (documented in .env.example); values are
 // never present in the browser.
-const PROVIDER_FIELDS: Record<string, FieldSpec[]> = {
+export const PROVIDER_FIELDS: Record<string, FieldSpec[]> = {
    steadfast: [
       { key: "STEADFAST_API_KEY", label: "API Key" },
       { key: "STEADFAST_SECRET_KEY", label: "Secret Key", secret: true },
@@ -85,15 +85,16 @@ interface CourierCredentialModalProps {
    health: CourierProviderHealthView | null;
    onClose: () => void;
    onSaved: () => void;
+   extraContent?: React.ReactNode;
 }
 
 export default function CourierCredentialModal({
    open,
    health,
+   extraContent,
    onClose,
    onSaved,
 }: CourierCredentialModalProps) {
-   const { showSnackbar } = useSnackbar();
    const [values, setValues] = useState<Record<string, string>>({});
    const [baseUrl, setBaseUrl] = useState("");
    const [visible, setVisible] = useState<Record<string, boolean>>({});
@@ -189,13 +190,13 @@ export default function CourierCredentialModal({
          }
          onSaved();
          if (Object.keys(submitted).length > 0) {
-            showSnackbar("Credentials validated with the provider and saved.", "success");
+            toast.success("Credentials validated with the provider and saved.");
             setInitialValues(values);
          } else {
             onClose();
          }
       } catch (err) {
-         showSnackbar(err instanceof Error ? err.message : "Could not save credentials.", "error");
+         toast.error(err instanceof Error ? err.message : "Could not save credentials.");
       } finally {
          setSaving(false);
       }
@@ -339,6 +340,7 @@ export default function CourierCredentialModal({
                         : ""}
                   </Typography>
                )}
+               {extraContent}
             </Stack>
          </Box>
          <Stack

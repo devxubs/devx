@@ -22,7 +22,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Icon from "@src/components/Icon";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 import { mergeLineVariants } from "@src/lib/orderLineVariants";
 import { parseOrderTags, rehydratedDiscountValue } from "@src/lib/orderMoney";
@@ -60,7 +60,6 @@ const Publish = () => {
 
    const oc = useOrderCreate();
    const { form, patch, totals } = oc;
-   const { showSnackbar } = useSnackbar();
 
    const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
    const settingsApplied = useRef(false);
@@ -252,14 +251,14 @@ const Publish = () => {
    // Surface hook notices (draft saved/restored, extras warning) as toasts.
    useEffect(() => {
       if (oc.notice) {
-         showSnackbar(oc.notice.message, oc.notice.type);
+         toast[oc.notice.type](oc.notice.message);
          oc.setNotice(null);
       }
-   }, [oc.notice, showSnackbar, oc]);
+   }, [oc.notice, oc]);
 
    const handleAddProduct = (product: any) => {
       const message = oc.addProduct(product);
-      if (message) showSnackbar(message, "error");
+      if (message) toast.error(message);
       return message;
    };
 
@@ -268,22 +267,19 @@ const Publish = () => {
    // surfaces here as an error and the typed code stays in the field.
    const handleScanBarcode = async (code: string) => {
       const message = await oc.scanBarcode(code);
-      if (message) showSnackbar(message, "error");
+      if (message) toast.error(message);
       return message;
    };
 
    const handleSubmit = async () => {
       const created = await oc.submit(editId || undefined);
       if (created) {
-         showSnackbar(
-            editId
+         toast.success(editId
                ? "Order updated successfully."
-               : `Order ${created.orderId || ""} created successfully.`,
-            "success",
-         );
+               : `Order ${created.orderId || ""} created successfully.`);
          setTimeout(() => router.push("/admin/order"), 800);
       } else if (oc.submitError) {
-         showSnackbar(oc.submitError, "error");
+         toast.error(oc.submitError);
       }
    };
 

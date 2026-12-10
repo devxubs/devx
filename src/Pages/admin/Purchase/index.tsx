@@ -17,7 +17,7 @@ import CustomTable, { ColumnConfig, MenuItem } from "@src/components/Table";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import { PurchaseDetailModal, SupplierDetailModal } from "@src/components/EntityDetailModals/EntityModals";
@@ -102,7 +102,6 @@ const Purchase = () => {
    const { filterQueryData } = useFilterQuery();
    const searchText = filterQueryData.searchText || "";
    const [purchases, setPurchases] = useState<PurchaseTypes[]>([]);
-   const { showSnackbar } = useSnackbar();
    const [loading, setLoading] = useState(false);
    const [detailPurchaseId, setDetailPurchaseId] = useState<string | null>(null);
    const [detailSupplierId, setDetailSupplierId] = useState<string | null>(null);
@@ -149,12 +148,9 @@ const Purchase = () => {
          const data = await res.json();
          setReturnPurchase(data);
       } catch {
-         showSnackbar(
-            "Could not load that purchase for returning. Please try again.",
-            "error",
-         );
+         toast.error("Could not load that purchase for returning. Please try again.");
       }
-   }, [showSnackbar]);
+   }, []);
    // Phase 2 (2.1): server-side pagination + toolbar search — the API
    // already accepts page/limit/search and returns the filtered total;
    // the list previously fetched a flat limit=100 with no search wiring.
@@ -211,15 +207,15 @@ const Purchase = () => {
             setLoadError(false);
          } else {
             setLoadError(true);
-            showSnackbar("Failed to load purchases. Please try again.", "error");
+            toast.error("Failed to load purchases. Please try again.");
          }
       } catch {
          setLoadError(true);
-         showSnackbar("Failed to load purchases. Please try again.", "error");
+         toast.error("Failed to load purchases. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [paginationModel, searchText, showSnackbar]);
+   }, [paginationModel, searchText]);
 
    React.useEffect(() => {
       loadPurchases();

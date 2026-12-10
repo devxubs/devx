@@ -33,7 +33,7 @@ import {
 } from "./SortableList";
 import Icon from "@src/components/Icon";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import {
    ORDER_LIST_DEFAULT_STATUSES_KEY,
    ORDER_STATUS_HIDDEN_KEY,
@@ -106,7 +106,6 @@ export default function OrderDisplaySection({
    // read-only fieldset: without the settings permission the
    // display chips are not removable.
    const canEdit = (settings as any)?.canUpdateSettings !== false;
-   const { showSnackbar } = useSnackbar();
 
    // These derivations are MEMOISED on (config, defs): the
    // Default Statuses field and the modal autocompletes are
@@ -191,10 +190,10 @@ export default function OrderDisplaySection({
             label: name,
          });
          await refreshOrderStatusDefs();
-         showSnackbar(`Status "${data?.def?.label ?? name}" created`, "success");
+         toast.success(`Status "${data?.def?.label ?? name}" created`);
          setCreateName("");
       } catch (err: any) {
-         showSnackbar(err?.message || "Failed to create status", "error");
+         toast.error(err?.message || "Failed to create status");
       } finally {
          setBusyKey(null);
       }
@@ -213,9 +212,9 @@ export default function OrderDisplaySection({
             patch,
          );
          await refreshOrderStatusDefs();
-         if (successMessage) showSnackbar(successMessage, "success");
+         if (successMessage) toast.success(successMessage);
       } catch (err: any) {
-         showSnackbar(err?.message || "Failed to update status", "error");
+         toast.error(err?.message || "Failed to update status");
       } finally {
          setBusyKey(null);
       }
@@ -232,11 +231,11 @@ export default function OrderDisplaySection({
             `/api/settings/order-statuses/${encodeURIComponent(def.key)}`,
          );
          await refreshOrderStatusDefs();
-         showSnackbar(`Status "${def.label}" deleted`, "success");
+         toast.success(`Status "${def.label}" deleted`);
       } catch (err: any) {
          // A 409 lands here with the server's message, which
          // carries the exact used-by count.
-         showSnackbar(err?.message || "Failed to delete status", "error");
+         toast.error(err?.message || "Failed to delete status");
       } finally {
          setBusyKey(null);
       }
@@ -348,10 +347,7 @@ export default function OrderDisplaySection({
          })
             .then(() => refreshOrderStatusDefs())
             .catch((err: any) =>
-               showSnackbar(
-                  err?.message || "Failed to save status order",
-                  "error",
-               ),
+               toast.error(err?.message || "Failed to save status order"),
             );
       }
    };

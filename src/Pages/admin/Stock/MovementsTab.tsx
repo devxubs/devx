@@ -12,7 +12,7 @@ import {
    Tooltip,
    Typography,
 } from "@mui/material";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import DateRange from "@src/components/DateRange";
@@ -72,7 +72,6 @@ interface MovementsTabProps {
 
 const MovementsTab = ({ products, refreshKey }: MovementsTabProps) => {
    const { filterQueryData } = useFilterQuery();
-   const { showSnackbar } = useSnackbar();
    const search = filterQueryData.searchText || "";
    const [rows, setRows] = useState<any[]>([]);
    const [total, setTotal] = useState(0);
@@ -107,7 +106,7 @@ const MovementsTab = ({ products, refreshKey }: MovementsTabProps) => {
          const res = await fetch(`/api/stock-movements?${params.toString()}`);
          if (!res.ok) {
             setLoadError("Failed to load stock movements.");
-            showSnackbar("Failed to load stock movements. Please try again.", "error");
+            toast.error("Failed to load stock movements. Please try again.");
             return;
          }
          if (res.ok) {
@@ -133,11 +132,11 @@ const MovementsTab = ({ products, refreshKey }: MovementsTabProps) => {
          }
       } catch {
          setLoadError("Failed to load stock movements.");
-         showSnackbar("Failed to load stock movements. Please try again.", "error");
+         toast.error("Failed to load stock movements. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [paginationModel, search, filters, showSnackbar]);
+   }, [paginationModel, search, filters]);
 
    useEffect(() => {
       load();

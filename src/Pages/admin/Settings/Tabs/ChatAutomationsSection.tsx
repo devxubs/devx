@@ -25,7 +25,7 @@ import type {
    AutomationGroupEntry,
    ChatAutomationsGroups,
 } from "@src/lib/chatAutomations";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 /**
  * Settings → Chat → Automation (Phase B, UI redesign).
@@ -101,10 +101,9 @@ export default function ChatAutomationsSection() {
    const [saving, setSaving] = useState(false);
    const [restoring, setRestoring] = useState(false);
    const [notice, setNotice] = useState<{ kind: "success" | "warning" | "error"; text: string } | null>(null);
-   const { showSnackbar } = useSnackbar();
    React.useEffect(() => {
-      if (notice && notice.kind !== "success") showSnackbar(notice.text, notice.kind);
-   }, [notice, showSnackbar]);
+      if (notice && notice.kind !== "success") toast[notice.kind](notice.text);
+   }, [notice]);
    const [copiedId, setCopiedId] = useState<string | null>(null);
    // Short viewports get a shorter editor floor; the flex
    // layout grows it again when space allows.

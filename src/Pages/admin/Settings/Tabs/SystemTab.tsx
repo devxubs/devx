@@ -10,17 +10,15 @@ import {
    FormControlLabel,
    Card,
    Button,
-   Alert,
    Chip,
    Collapse,
    Divider,
    IconButton,
-   Snackbar,
    Tooltip,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import Icon from "@src/components/Icon";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomSwitch from "@src/components/CustomSwitch";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import AlertDialog from "@src/components/AlertDialog";
@@ -38,7 +36,6 @@ import {
    TOAST_POSITION_OPTIONS,
    playNotificationSound,
    resolveNotificationPrefs,
-   toastAnchorOrigin,
 } from "@src/lib/notificationPrefs";
 import SettingsField from "./SettingsField";
 
@@ -217,9 +214,7 @@ export default function SystemTab({
 }: SystemTabProps) {
    const [openResetDialog, setOpenResetDialog] = useState(false);
    const [isResetting, setIsResetting] = useState(false);
-   const [previewToastOpen, setPreviewToastOpen] = useState(false);
    const [behaviorOpen, setBehaviorOpen] = useState(false);
-   const { showSnackbar } = useSnackbar();
 
    // Cleanup Phase 3: notification presentation preferences
    // (customConfig.notificationPrefs) — per-event toast/sound
@@ -310,10 +305,7 @@ export default function SystemTab({
          );
          if (result === "granted") setGlobals({ browserEnabled: true });
       } catch {
-         showSnackbar(
-            "The browser blocked the permission request. Check the site settings in the address bar.",
-            "error",
-         );
+         toast.error("The browser blocked the permission request. Check the site settings in the address bar.");
       }
    };
    const handleMarkAllRead = async () => {
@@ -323,9 +315,9 @@ export default function SystemTab({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "mark_all_read" }),
          });
-         showSnackbar("All notifications marked as read.", "success");
+         toast.success("All notifications marked as read.");
       } catch {
-         showSnackbar("Failed to mark notifications as read.", "error");
+         toast.error("Failed to mark notifications as read.");
       }
    };
    const handleClearRead = async () => {
@@ -336,12 +328,9 @@ export default function SystemTab({
             body: JSON.stringify({ action: "clear_read" }),
          });
          const data = await res.json().catch(() => null);
-         showSnackbar(
-            `Cleared ${data?.count ?? 0} read notification(s).`,
-            "success",
-         );
+         toast.success(`Cleared ${data?.count ?? 0} read notification(s).`);
       } catch {
-         showSnackbar("Failed to clear read notifications.", "error");
+         toast.error("Failed to clear read notifications.");
       }
    };
    // Audit L-1: the factory reset is an administrator action
@@ -355,12 +344,12 @@ export default function SystemTab({
       try {
          const ok = await onResetDefaults();
          if (ok) {
-            showSnackbar("Settings restored to factory defaults.", "success");
+            toast.success("Settings restored to factory defaults.");
          } else {
-            showSnackbar("Failed to reset settings.", "error");
+            toast.error("Failed to reset settings.");
          }
       } catch {
-         showSnackbar("An error occurred while resetting.", "error");
+         toast.error("An error occurred while resetting.");
       } finally {
          setIsResetting(false);
          setOpenResetDialog(false);
@@ -835,7 +824,7 @@ export default function SystemTab({
                      variant="outlined"
                      size="small"
                      startIcon={<Icon icon="solar:eye-bold" size="small" />}
-                     onClick={() => setPreviewToastOpen(true)}
+                     onClick={() => toast.success("Preview — this is how toasts will look with the selected configuration.", { position: notifPrefs.toast.position, duration: notifPrefs.toast.durationMs ?? Infinity })}
                   >
                      Preview Toast
                   </Button>
@@ -846,26 +835,6 @@ export default function SystemTab({
             </Stack>
          </Stack>
 
-         {/* Live preview of the toast configuration AS EDITED in
-             the form (the app-wide systems read the saved values). */}
-         <Snackbar
-            open={previewToastOpen}
-            autoHideDuration={notifPrefs.toast.durationMs}
-            onClose={(_e, reason) => {
-               if (reason === "clickaway" && !notifPrefs.toast.clickawayDismiss) return;
-               setPreviewToastOpen(false);
-            }}
-            anchorOrigin={toastAnchorOrigin(notifPrefs.toast.position)}
-         >
-            <Alert
-               severity="success"
-               variant={notifPrefs.toast.style}
-               onClose={notifPrefs.toast.showClose ? () => setPreviewToastOpen(false) : undefined}
-               sx={{ width: "100%" }}
-            >
-               Preview — this is how toasts will look with the selected configuration.
-            </Alert>
-         </Snackbar>
 
          {/* Delivery Channels (2026-12-04): status is reported
              honestly. In-App is the working channel; Browser

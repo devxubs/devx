@@ -16,7 +16,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter, useSearchParams } from "next/navigation";
 import AlertDialog from "@src/components/AlertDialog";
 import Icon from "@src/components/Icon";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import {
    productSchema,
    ProductSchemaType,
@@ -121,7 +121,6 @@ const DEFAULT_FORM_VALUES: ProductSchemaType = {
 
 export const Publish: React.FC = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const router = useRouter();
    const params = useSearchParams();
    const id = params?.get("id");
@@ -423,10 +422,7 @@ export const Publish: React.FC = () => {
          // (failures already surface via the serverError banner).
          // The snackbar provider lives in the admin Layout, so the
          // message survives the navigation back to the list.
-         showSnackbar(
-            id ? "Product updated successfully." : "Product added successfully.",
-            "success",
-         );
+         toast.success(id ? "Product updated successfully." : "Product added successfully.");
          return true;
       } catch (err: any) {
          setServerError(

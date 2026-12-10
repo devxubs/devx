@@ -29,7 +29,7 @@ import { useRouter } from "next/navigation";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { usePrint } from "@src/components/TablePrintDocument/PrintPortal";
 import ExportProductModal from "./ExportProductModal";
@@ -209,7 +209,6 @@ const Product = () => {
    const router = useRouter();
    const { formatCurrency, settings } = useSettings();
    const { printDocument } = usePrint();
-   const { showSnackbar } = useSnackbar();
    const { filterQueryData } = useFilterQuery();
 
    const [products, setProducts] = useState<ProductType[]>([]);
@@ -451,16 +450,16 @@ const Product = () => {
             setLoadError(false);
          } else {
             setLoadError(true);
-            showSnackbar("Failed to load products. Please try again.", "error");
+            toast.error("Failed to load products. Please try again.");
          }
       } catch {
          setLoadError(true);
-         showSnackbar("Failed to load products. Please try again.", "error");
+         toast.error("Failed to load products. Please try again.");
       } finally {
          setIsFetching(false);
          setInitialLoading(false);
       }
-   }, [filterQueryData, paginationModel, showSnackbar]);
+   }, [filterQueryData, paginationModel]);
 
    // Filter / search changes return to the first page.
    useEffect(() => {
@@ -483,9 +482,9 @@ const Product = () => {
          if (!res.ok) throw new Error("request failed");
          setProducts((prev) => prev.filter((p) => p.id !== deleteDialog.id));
          // P3-2: deletes previously confirmed silently.
-         showSnackbar("Product deleted successfully.", "success");
+         toast.success("Product deleted successfully.");
       } catch {
-         showSnackbar("Failed to delete the product.", "error");
+         toast.error("Failed to delete the product.");
       }
       setDeleteDialog(null);
    };
@@ -499,10 +498,7 @@ const Product = () => {
          itemsForProduct(p, formatCurrency),
       );
       if (labels.length === 0) {
-         showSnackbar(
-            "No barcode or SKU found for the selected product(s).",
-            "warning",
-         );
+         toast.warning("No barcode or SKU found for the selected product(s).");
          return;
       }
 

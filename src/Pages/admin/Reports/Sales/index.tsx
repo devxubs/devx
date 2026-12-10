@@ -14,7 +14,7 @@ import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 const statusColor: Record<
    string,
@@ -41,7 +41,6 @@ const statusColor: Record<
 
 const Sales = () => {
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
@@ -67,10 +66,10 @@ const Sales = () => {
             const data = await res.json();
             setReport(data);
          } else {
-            showSnackbar("Failed to load sales report", "error");
+            toast.error("Failed to load sales report");
          }
       } catch {
-         showSnackbar("Failed to load sales report", "error");
+         toast.error("Failed to load sales report");
       }
       setLoading(false);
    }, [dateRange]);

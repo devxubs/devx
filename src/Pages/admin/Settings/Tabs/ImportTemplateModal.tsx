@@ -22,7 +22,7 @@ import { settingsDesignSx } from "../Layout/settingsDesign";
 import { INVOICE_TEMPLATES, SAMPLE_INVOICE_ORDER } from "@src/components/InvoiceTemplates/templates";
 import InvoiceRenderer from "@src/components/InvoiceTemplates/InvoiceRenderer";
 import type { ConversionNote, ImportedTemplateDraft } from "@src/lib/docxImport";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 export interface ConfirmedImport {
    name: string;
@@ -71,8 +71,7 @@ export default function ImportTemplateModal({
    const [dragOver, setDragOver] = useState(false);
    const [loading, setLoading] = useState(false);
    const [error, setError] = useState("");
-   const { showSnackbar } = useSnackbar();
-   React.useEffect(() => { if (error) showSnackbar(error, "error"); }, [error, showSnackbar]);
+   React.useEffect(() => { if (error) toast.error(error); }, [error]);
    const [notes, setNotes] = useState<ConversionNote[]>([]);
    const [name, setName] = useState("");
    const [baseTemplateId, setBaseTemplateId] = useState(defaultBaseTemplateId);

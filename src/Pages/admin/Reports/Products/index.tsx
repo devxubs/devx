@@ -16,11 +16,10 @@ import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 const Products = () => {
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    // Product counts by availability status over the COMPLETE
@@ -63,7 +62,7 @@ const Products = () => {
             }
          })
          .catch(() =>
-            showSnackbar("Failed to load products report", "error"),
+            toast.error("Failed to load products report"),
          )
          .finally(() => setLoading(false));
    }, [dateRange]);

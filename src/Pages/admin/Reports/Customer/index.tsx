@@ -11,12 +11,11 @@ import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 export const customerOrderData: any[] = [];
 
 const Customer = () => {
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
@@ -38,10 +37,10 @@ const Customer = () => {
             const data = await res.json();
             setReport(data);
          } else {
-            showSnackbar("Failed to load customer report", "error");
+            toast.error("Failed to load customer report");
          }
       } catch {
-         showSnackbar("Failed to load customer report", "error");
+         toast.error("Failed to load customer report");
       }
       setLoading(false);
    }, [dateRange]);

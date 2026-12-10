@@ -1,12 +1,13 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { Button, Stack, TextField, Typography } from "@mui/material";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import CustomSwitch from "@src/components/CustomSwitch";
 import SettingsField from "./SettingsField";
 import { COURIER_REGISTRY_NAMES, isApiRegistryName } from "@src/lib/courierSubmission";
+import { PROVIDER_FIELDS } from "./CourierCredentialModal";
 
 export interface CourierProviderView {
    id: string; name: string; displayName: string | null; description: string | null;
@@ -19,20 +20,21 @@ export interface CourierProviderView {
    createdAt: string; updatedAt: string;
 }
 
-export default function CourierProviderModal({ open, provider, readOnly, existingProviders, onSelectExisting, onClose, onSaved }: {
+export default function CourierProviderModal({ open, provider, readOnly, existingProviders, onSelectExisting, onClose, onSaved, extraContent }: {
    open: boolean; provider: CourierProviderView | null; readOnly?: boolean;
    existingProviders?: CourierProviderView[];
    onSelectExisting?: (provider: CourierProviderView) => void;
    onClose: () => void; onSaved: () => void;
+   extraContent?: React.ReactNode;
 }) {
    const [form, setForm] = useState<Record<string, any>>({});
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
    const [selection, setSelection] = useState<string | null>(null);
-   const { showSnackbar } = useSnackbar();
+   const [credValues, setCredValues] = useState<Record<string, string>>({});
    useEffect(() => {
       if (!open) return;
-      setError(null); setSaving(false); setSelection(provider ? provider.name : null);
+      setError(null); setSaving(false); setCredValues({}); setSelection(provider ? provider.name : null);
       setForm(provider ? {
          ...provider,
          deliveryConfig: provider.deliveryConfig ?? {},
@@ -45,8 +47,15 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
    }, [open, provider]);
    const set = (key: string, value: any) => setForm((f) => ({ ...f, [key]: value }));
 
+   const credFields = !provider && form.integrationType === "API" && form.adapterId
+      ? (PROVIDER_FIELDS[form.adapterId] ?? []) : [];
    const save = async () => {
-      if (!String(form.name ?? "").trim()) { showSnackbar("Courier name is required.", "error"); return; }
+      if (!String(form.name ?? "").trim()) { toast.error("Courier name is required."); return; }
+      const missingCred = credFields.filter((f) => !(credValues[f.key] ?? "").trim());
+      if (missingCred.length > 0) {
+         toast.error(`Required: ${missingCred.map((f) => f.label).join(", ")}.`);
+         return;
+      }
       setSaving(true); setError(null);
       try {
          const res = await fetch(provider ? `/api/courier/providers/${provider.id}` : "/api/courier/providers", {
@@ -56,10 +65,23 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data?.error || "Could not save courier.");
-         showSnackbar("Courier saved.", "success");
+         if (credFields.length > 0) {
+            const credRes = await fetch("/api/courier/credentials", {
+               method: "PUT", headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({ provider: form.adapterId, values: credValues }),
+            });
+            const credData = await credRes.json().catch(() => ({}));
+            if (!credRes.ok) {
+               // Provider exists but stays Inactive/unconfigured.
+               toast.error(credData?.error || "Courier added, but credentials could not be saved. Configure it from the list.");
+               onSaved(); onClose();
+               return;
+            }
+         }
+         toast.success("Courier saved.");
          onSaved(); onClose();
       } catch (err) {
-         showSnackbar(err instanceof Error ? err.message : "Could not save courier.", "error");
+         toast.error(err instanceof Error ? err.message : "Could not save courier.");
       } finally { setSaving(false); }
    };
 
@@ -102,9 +124,18 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
             {(provider || readOnly || selection) && (<>
             <Typography variant="subtitle2" fontWeight={700}>Basic Information</Typography>
             {text("name", "Courier Name *", "Assignment name written to orders. Must be unique.")}
-            {form.integrationType === "API" ? (
+            {credFields.length > 0 ? (<>
+               <Typography variant="subtitle2" fontWeight={700}>API Credentials</Typography>
+               {credFields.map((f) => (
+                  <SettingsField key={f.key} width="full" label={`${f.label} *`} helper="Validated with the provider and stored encrypted.">
+                     <TextField size="small" fullWidth type="password" autoComplete="off"
+                        value={credValues[f.key] ?? ""}
+                        onChange={(e) => setCredValues((v) => ({ ...v, [f.key]: e.target.value }))} />
+                  </SettingsField>
+               ))}
+            </>) : form.integrationType === "API" ? (
                <Typography variant="caption" color="text.secondary">
-                  API credentials for {form.name} are managed from Configure in the provider list and stored encrypted.
+                  API credentials are managed in Configure and stored encrypted.
                </Typography>
             ) : selection && selection !== "Manual / Custom Courier" ? (
                <Typography variant="caption" color="text.secondary">
@@ -118,6 +149,7 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
                </Typography>
             )}
             </>)}
+            {extraContent}
          </Stack>
          <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ pt: 2 }}>
             <Button variant="outlined" size="small" onClick={onClose} disabled={saving}>Cancel</Button>

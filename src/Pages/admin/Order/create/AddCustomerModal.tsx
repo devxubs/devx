@@ -15,7 +15,7 @@
 import { Button, CircularProgress, Grid, Stack, TextField, Typography } from "@mui/material";
 import React, { useState } from "react";
 import CustomModal from "@src/components/Modal";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import type { ApiCustomer } from "./types";
 
 interface AddCustomerModalProps {
@@ -26,7 +26,6 @@ interface AddCustomerModalProps {
 }
 
 const AddCustomerModal = ({ open, onClose, onCreated }: AddCustomerModalProps) => {
-   const { showSnackbar } = useSnackbar();
    const [name, setName] = useState("");
    const [phone, setPhone] = useState("");
    const [email, setEmail] = useState("");
@@ -72,19 +71,19 @@ const AddCustomerModal = ({ open, onClose, onCreated }: AddCustomerModalProps) =
    const handleSave = async () => {
       if (saving) return;
       if (!name.trim()) {
-         showSnackbar("Customer name is required", "error");
+         toast.error("Customer name is required");
          return setError("Customer name is required");
       }
       if (!phone.trim()) {
-         showSnackbar("Phone number is required", "error");
+         toast.error("Phone number is required");
          return setError("Phone number is required");
       }
       if (!/^[0-9+\-\s()]+$/.test(phone.trim())) {
-         showSnackbar("Invalid phone number", "error");
+         toast.error("Invalid phone number");
          return setError("Invalid phone number");
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-         showSnackbar("Invalid email address", "error");
+         toast.error("Invalid email address");
          return setError("Invalid email address");
       }
       setSaving(true);
@@ -106,17 +105,17 @@ const AddCustomerModal = ({ open, onClose, onCreated }: AddCustomerModalProps) =
             setDuplicate({ id: data.existingCustomer.id, name: data.existingCustomer.name });
             const msg = data.error || "A customer with this phone number already exists";
             setError(msg);
-            showSnackbar(msg, "warning");
+            toast.warning(msg);
             return;
          }
          if (!res.ok) throw new Error(data.error || "Failed to create customer");
-         showSnackbar("Customer created successfully.", "success");
+         toast.success("Customer created successfully.");
          onCreated(data as ApiCustomer);
          handleClose();
       } catch (err: any) {
          const msg = err?.message || "Failed to create customer";
          setError(msg);
-         showSnackbar(msg, "error");
+         toast.error(msg);
       } finally {
          setSaving(false);
       }

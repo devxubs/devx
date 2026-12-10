@@ -14,7 +14,7 @@ import {
    useTheme,
 } from "@mui/material";
 import AntSwitch from "@src/components/CustomSwitch";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import CustomModal from "@src/components/Modal";
 import Icon from "@src/components/Icon";
@@ -42,7 +42,6 @@ const emptyForm = { name: "", code: "", address: "", phone: "", isDefault: false
 
 const WarehousesTab = ({ refreshKey }: { refreshKey: number }) => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const [rows, setRows] = useState<WarehouseRow[]>([]);
    const [loading, setLoading] = useState(false);
    const [modalOpen, setModalOpen] = useState(false);
@@ -114,7 +113,7 @@ const WarehousesTab = ({ refreshKey }: { refreshKey: number }) => {
    const handleSave = async () => {
       setError(null);
       if (!form.name.trim()) {
-         showSnackbar("Warehouse name is required.", "error");
+         toast.error("Warehouse name is required.");
          return;
       }
       setSaving(true);
@@ -141,24 +140,18 @@ const WarehousesTab = ({ refreshKey }: { refreshKey: number }) => {
                      ? "Failed to update warehouse"
                      : "Failed to create warehouse"),
             );
-         showSnackbar(
-            editing
+         toast.success(editing
                ? "Warehouse updated successfully."
-               : "Warehouse created successfully.",
-            "success",
-         );
+               : "Warehouse created successfully.");
          setModalOpen(false);
          setEditing(null);
          setForm(emptyForm);
          load();
       } catch (err: any) {
-         showSnackbar(
-            err.message ||
+         toast.error(err.message ||
                (editing
                   ? "Failed to update warehouse"
-                  : "Failed to create warehouse"),
-            "error",
-         );
+                  : "Failed to create warehouse"));
       } finally {
          setSaving(false);
       }
@@ -174,11 +167,11 @@ const WarehousesTab = ({ refreshKey }: { refreshKey: number }) => {
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data.error || "Failed to delete warehouse");
-         showSnackbar("Warehouse deleted successfully.", "success");
+         toast.success("Warehouse deleted successfully.");
          setDeleteTarget(null);
          load();
       } catch (err: any) {
-         showSnackbar(err.message || "Failed to delete warehouse", "error");
+         toast.error(err.message || "Failed to delete warehouse");
       } finally {
          setDeleting(false);
       }

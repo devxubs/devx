@@ -1,11 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { usePathname } from "next/navigation";
 
 export default function SessionWatcher() {
-   const { showSnackbar } = useSnackbar();
    const pathname = usePathname();
    const isAuthPage = pathname?.startsWith("/auth");
    const redirectingRef = useRef(false);
@@ -21,12 +20,12 @@ export default function SessionWatcher() {
          try {
             sessionStorage.setItem("auth_suspended_toast", message);
          } catch {}
-         showSnackbar(message, "error");
+         toast.error(message);
          setTimeout(() => {
             window.location.href = `/auth?error=${type}`;
          }, 500);
       },
-      [showSnackbar],
+      [],
    );
 
    useEffect(() => {

@@ -18,7 +18,7 @@ import {
    Divider,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 interface OrderNotesCardProps {
    orderId: string;
@@ -40,7 +40,6 @@ export default function OrderNotesCard({
    onNotesUpdated,
 }: OrderNotesCardProps) {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
 
    // Note values
    const [courierNote, setCourierNote] = useState(initialCourierNote || "");
@@ -97,10 +96,10 @@ export default function OrderNotesCard({
             packing: "Packing Note",
             employee: "Employee Note",
          };
-         showSnackbar(`${titleMap[type]} saved successfully!`, "success");
+         toast.success(`${titleMap[type]} saved successfully!`);
          if (onNotesUpdated) onNotesUpdated(updatedOrder);
       } catch (err: any) {
-         showSnackbar(err.message || "Failed to save note", "error");
+         toast.error(err.message || "Failed to save note");
       } finally {
          setSavingNote(null);
       }

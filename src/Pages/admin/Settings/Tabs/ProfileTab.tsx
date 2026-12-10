@@ -34,7 +34,7 @@ import {
    Typography,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import SettingsField from "./SettingsField";
 
 // Compact treatment (same approach and measurements as the
@@ -203,11 +203,10 @@ export default function ProfileTab() {
       }
    };
 
-   const { showSnackbar } = useSnackbar();
-   useEffect(() => { if (loadFailed) showSnackbar("Could not load your profile.", "error"); }, [loadFailed, showSnackbar]);
-   useEffect(() => { if (pictureError) showSnackbar(pictureError, "error"); }, [pictureError, showSnackbar]);
-   useEffect(() => { if (pwError) showSnackbar(pwError, "error"); }, [pwError, showSnackbar]);
-   useEffect(() => { if (pwSuccess) showSnackbar(pwSuccess, "success"); }, [pwSuccess, showSnackbar]);
+   useEffect(() => { if (loadFailed) toast.error("Could not load your profile."); }, [loadFailed]);
+   useEffect(() => { if (pictureError) toast.error(pictureError); }, [pictureError]);
+   useEffect(() => { if (pwError) toast.error(pwError); }, [pwError]);
+   useEffect(() => { if (pwSuccess) toast.success(pwSuccess); }, [pwSuccess]);
    const displayName = me?.name || me?.email || "Your account";
 
    return (

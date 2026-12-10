@@ -26,7 +26,7 @@ import {
    resolveDefaultCourierName,
    resolveDefaultCourierStatus,
 } from "@src/lib/courierSubmission";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
 
@@ -249,7 +249,6 @@ function EncryptionNotice({
 // not that a connection was verified.
 /** Phase 3 provider Booking Defaults (deliveryConfig JSON). */
 function BookingDefaultsForm({ provider, onSaved }: { provider: CourierProviderView; onSaved: () => void }) {
-   const { showSnackbar } = useSnackbar();
    const dc: any = provider.deliveryConfig ?? {};
    const [invoicePrefix, setInvoicePrefix] = useState(dc.invoicePrefix ?? "");
    const [weight, setWeight] = useState(dc.defaultWeightKg != null ? String(dc.defaultWeightKg) : "");
@@ -271,24 +270,22 @@ function BookingDefaultsForm({ provider, onSaved }: { provider: CourierProviderV
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data?.error || "Could not save booking defaults.");
-         showSnackbar(`${provider.name} booking defaults saved.`, "success");
+         toast.success(`${provider.name} booking defaults saved.`);
          onSaved();
       } catch (err) {
-         showSnackbar(err instanceof Error ? err.message : "Could not save booking defaults.", "error");
+         toast.error(err instanceof Error ? err.message : "Could not save booking defaults.");
       } finally { setSaving(false); }
    };
    return (
       <Stack spacing={1.25} sx={{ pt: 1 }}>
          <Typography variant="body2" fontWeight={700}>Booking Defaults</Typography>
-         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
-            <SettingsField label="Invoice Prefix" helper="Tokens: {order_date}, {id_mask}. Prepended to the order reference.">
+         <SettingsField label="Invoice Prefix" helper="Tokens: {order_date}, {id_mask}. Prepended to the order reference.">
                <TextField size="small" fullWidth value={invoicePrefix} onChange={(e) => setInvoicePrefix(e.target.value)} />
             </SettingsField>
             <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg. Used when booking has no weight.">
                <TextField size="small" fullWidth type="number" value={weight} onChange={(e) => setWeight(e.target.value)}
                   inputProps={{ min: 0.5, max: 10, step: 0.1 }} />
-            </SettingsField>
-         </Stack>
+         </SettingsField>
          <SettingsField label="Default Courier Note" helper="Pre-filled booking note for this courier.">
             <TextField size="small" fullWidth value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 480 }} />
          </SettingsField>
@@ -309,13 +306,13 @@ function BookingDefaultsForm({ provider, onSaved }: { provider: CourierProviderV
 }
 
 export default function CourierTab({ values, onConfigChange }: CourierTabProps) {
-   const { showSnackbar } = useSnackbar();
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
    const [credentials, setCredentials] =
       useState<CourierCredentialsResponse | null>(null);
    const [configureProvider, setConfigureProvider] = useState<string | null>(null);
+   const [configureTarget, setConfigureTarget] = useState<CourierProviderView | null>(null);
    const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
    const [testing, setTesting] = useState<string | null>(null);
    const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -386,15 +383,15 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             const d = await res.json().catch(() => ({}));
             setDynamicProviders((prev) => prev.map((p) =>
                p.id === provider.id ? { ...p, isActive: provider.isActive } : p));
-            showSnackbar(d?.error || "Could not update courier status.", "error");
+            toast.error(d?.error || "Could not update courier status.");
             return;
          }
-         showSnackbar(`${provider.name} ${provider.isActive ? "deactivated" : "activated"}.`, "success");
+         toast.success(`${provider.name} ${provider.isActive ? "deactivated" : "activated"}.`);
          void loadProviders();
       } catch {
          setDynamicProviders((prev) => prev.map((p) =>
             p.id === provider.id ? { ...p, isActive: provider.isActive } : p));
-         showSnackbar("Could not update courier status.", "error");
+         toast.error("Could not update courier status.");
       } finally {
          setTogglingProvider(null);
       }
@@ -403,8 +400,8 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    const deleteProvider = async (provider: CourierProviderView) => {
       const res = await fetch(`/api/courier/providers/${provider.id}`, { method: "DELETE" });
       setDeleteTarget(null);
-      if (!res.ok) { const d = await res.json().catch(() => ({})); showSnackbar(d?.error || "Could not delete courier.", "error"); return; }
-      showSnackbar(`${provider.name} deleted.`, "success");
+      if (!res.ok) { const d = await res.json().catch(() => ({})); toast.error(d?.error || "Could not delete courier."); return; }
+      toast.success(`${provider.name} deleted.`);
       void loadProviders();
    };
 
@@ -417,7 +414,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             body: JSON.stringify({ provider }),
          });
          const data = await res.json().catch(() => ({}));
-         showSnackbar(data?.message || data?.error || "Connection test did not complete.", data?.verified ? "success" : "error");
+         toast[data?.verified ? "success" : "error"](data?.message || data?.error || "Connection test did not complete.");
          setTestResults((prev) => ({
             ...prev,
             [provider]: {
@@ -447,17 +444,11 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
    // providers first, then manual names. Free text stays
    // allowed, so a stored default naming an unconfigured
    // provider remains valid and editable.
-   const activeManualNames = dynamicProviders
-      .filter((p) => p.isActive && p.integrationType === "MANUAL")
+   // Default Courier: only user-added, active, configured providers.
+   const defaultCourierOptions = dynamicProviders
+      .filter((p) => p.isActive && (p.integrationType !== "API" ||
+         Boolean(providers.find((sp) => sp.provider === p.adapterId)?.configured)))
       .map((p) => p.name);
-   const defaultCourierGroups = buildCourierOptions(
-      providers.filter((p) => p.configured).map((p) => p.label),
-      activeManualNames.length > 0 ? [...activeManualNames, "Manual/Direct", "Home Delivery", "Store Pickup", "In-House Delivery"] : undefined,
-   );
-   const defaultCourierOptions = [
-      ...defaultCourierGroups.api,
-      ...defaultCourierGroups.manual,
-   ];
    const healthByProvider = new Map(
       (credentials?.providers ?? []).map((entry) => [entry.provider, entry]),
    );
@@ -471,7 +462,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
          {/* ── Dynamic Courier Providers ─────────────────────── */}
          <Stack spacing={1.5}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
-               <SectionHeader title="Courier Providers" description="Expand a courier to configure it. Inactive couriers are hidden from new assignments." />
+               <SectionHeader title="Courier Providers" description="Manage your courier integrations." />
                {credentials && (
                   <Button variant="contained" size="small" sx={actionButtonSx}
                      onClick={() => setProviderModal({ provider: null, readOnly: false })}>
@@ -504,14 +495,9 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ minWidth: 0 }}>
                               <Icon icon="solar:delivery-bold" size="18px" />
                               <Typography variant="subtitle2" fontWeight={600}>{provider.displayName || provider.name}</Typography>
-                              <Chip size="small" variant="outlined" sx={chipSx}
-                                 label={provider.integrationType === "API" ? `API · ${provider.adapterId}` : "Manual"} />
-                              <Chip size="small" variant="outlined" sx={chipSx}
-                                 label={provider.isActive ? "Active" : "Inactive"} />
-                              {provider.integrationType === "API" && (
-                                 <Chip size="small" variant="outlined" sx={chipSx}
-                                    label={providers.find((p) => p.provider === provider.adapterId)?.configured ? "Configured" : "Not configured"} />
-                              )}
+                              <Typography variant="caption" color={configured ? "success.main" : "text.secondary"} fontWeight={600}>
+                                 {configured ? "Configured" : "Not Configured"}
+                              </Typography>
                            </Stack>
                            <Stack direction="row" spacing={1} alignItems="center">
                               {credentials && (
@@ -529,12 +515,10 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                         <Collapse in={expanded}>
                            <Stack spacing={1} sx={{ px: 1.75, pb: 1.5 }}>
                               <Typography variant="caption" color="text.secondary">
-                                 Updated {new Date(provider.updatedAt).toLocaleDateString()}
-                                 {provider.lastTestAt ? ` · Last connection test ${provider.lastTestOk ? "passed" : "failed"} ${new Date(provider.lastTestAt).toLocaleString()}` : ""}
-                                 {provider.trackingEnabled ? " · Tracking enabled" : " · Tracking disabled"}
-                                 {dc.insideDhakaCharge != null ? ` · Inside Dhaka ৳${dc.insideDhakaCharge}` : ""}
-                                 {dc.outsideDhakaCharge != null ? ` · Outside Dhaka ৳${dc.outsideDhakaCharge}` : ""}
-                                 {dc.codSupported ? " · COD supported" : ""}
+                                 {provider.integrationType === "API" ? "API courier" : "Manual courier"}
+                                 {provider.lastTestAt ? ` · Last test ${provider.lastTestOk ? "passed" : "failed"}` : ""}
+                                 {dc.invoicePrefix ? ` · Prefix ${dc.invoicePrefix}` : ""}
+                                 {dc.defaultWeightKg != null ? ` · ${dc.defaultWeightKg} kg` : ""}
                               </Typography>
                               {!configured && (
                                  <Typography variant="caption" color="text.secondary">
@@ -542,11 +526,13 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                  </Typography>
                               )}
                               {credentials && (
-                                 <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                                 <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap justifyContent="flex-end">
                                     <Button size="small" variant="outlined" sx={actionButtonSx}
-                                       onClick={() => provider.integrationType === "API" && provider.adapterId
-                                          ? setConfigureProvider(provider.adapterId)
-                                          : setProviderModal({ provider, readOnly: false })}>Configure</Button>
+                                       onClick={() => {
+                                          setConfigureTarget(provider);
+                                          if (provider.integrationType === "API" && provider.adapterId) setConfigureProvider(provider.adapterId);
+                                          else setProviderModal({ provider, readOnly: false });
+                                       }}>Configure</Button>
                                     {provider.integrationType === "API" && provider.adapterId && (
                                        <Button size="small" variant="outlined" sx={actionButtonSx}
                                           disabled={testing === provider.adapterId}
@@ -558,7 +544,6 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                        onClick={() => setDeleteTarget(provider)}>Delete</Button>
                                  </Stack>
                               )}
-                              {credentials && <BookingDefaultsForm provider={provider} onSaved={() => void loadProviders()} />}
                            </Stack>
                         </Collapse>
                      </Box>
@@ -574,7 +559,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
          <Stack spacing={1.5}>
             <SectionHeader
                title="General Courier Configuration"
-               description="Overall courier behavior. Changes apply when Settings are saved."
+               description="Changes apply when Settings are saved."
             />
             <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ maxWidth: 440 }}>
                <Box>
@@ -594,19 +579,12 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             >
                <CustomAutocomplete
                   arrow
-                  freeSolo
                   size="small"
                   options={defaultCourierOptions}
-                  value={defaultName || null}
+                  value={defaultCourierOptions.includes(defaultName) ? defaultName : null}
+                  placeholder={defaultCourierOptions.length === 0 ? "No active configured courier" : "Select courier"}
                   onChange={(next: any) => {
                      onConfigChange("defaultCourierName", (next ?? "").trim());
-                  }}
-                  onInputChange={(_event: any, inputValue: string, reason: string) => {
-                     // This MUI version does not commit freeSolo text
-                     // on blur — commit typed input as it changes.
-                     if (reason === "input") {
-                        onConfigChange("defaultCourierName", inputValue.trim());
-                     }
                   }}
                />
             </SettingsField>
@@ -635,8 +613,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   onChange={(e) => onConfigChange("defaultCourierNote", e.target.value)}
                   inputProps={{ maxLength: 480 }} />
             </SettingsField>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
-               <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg. Pre-filled in the booking dialog.">
+            <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg. Pre-filled in the booking dialog.">
                   <TextField size="small" fullWidth type="number"
                      value={values.customConfig?.defaultParcelWeightKg ?? ""}
                      onChange={(e) => onConfigChange("defaultParcelWeightKg", e.target.value === "" ? null : Number(e.target.value))}
@@ -648,7 +625,6 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                      onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
                      inputProps={{ min: 0, max: 100, step: 0.1 }} />
                </SettingsField>
-            </Stack>
          </Stack>
 
          <Divider />
@@ -820,15 +796,30 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
             provider={providerModal?.provider ?? null}
             readOnly={providerModal?.readOnly}
             existingProviders={dynamicProviders}
-            onSelectExisting={(existing) => setProviderModal({ provider: existing, readOnly: false })}
+            onSelectExisting={(existing) => { setConfigureTarget(existing); setProviderModal({ provider: existing, readOnly: false }); }}
             onClose={() => setProviderModal(null)}
             onSaved={() => void loadProviders()}
+            extraContent={providerModal?.provider ? (
+               <BookingDefaultsForm provider={providerModal.provider} onSaved={() => void loadProviders()} />
+            ) : undefined}
          />
          <CourierCredentialModal
             open={configureProvider !== null}
             health={activeHealth}
             onClose={() => setConfigureProvider(null)}
             onSaved={() => void refreshAll()}
+            extraContent={configureTarget ? (<>
+               <BookingDefaultsForm provider={configureTarget} onSaved={() => void loadProviders()} />
+               {configureTarget.adapterId && (
+                  <Box>
+                     <Button size="small" variant="outlined" sx={actionButtonSx}
+                        disabled={testing === configureTarget.adapterId}
+                        onClick={() => void runTest(configureTarget.adapterId as string)}>
+                        {testing === configureTarget.adapterId ? "Testing…" : "Test Connection"}
+                     </Button>
+                  </Box>
+               )}
+            </>) : undefined}
          />
       </Stack>
    );

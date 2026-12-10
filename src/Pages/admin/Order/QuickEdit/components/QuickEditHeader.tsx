@@ -12,7 +12,7 @@ import {
    resolveStatusInput,
    statusColorFor,
 } from "@src/lib/orderStatusRegistry";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 interface QuickEditHeaderProps {
    effectiveOrderId?: string;
@@ -32,13 +32,12 @@ export const QuickEditHeader: React.FC<QuickEditHeaderProps> = ({
    onClearError,
 }) => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    React.useEffect(() => {
       if (errorMessage) {
-         showSnackbar(errorMessage, "error");
+         toast.error(errorMessage);
          onClearError?.();
       }
-   }, [errorMessage, onClearError, showSnackbar]);
+   }, [errorMessage, onClearError]);
 
    // BUG-C1 follow-through (Full Live QA Audit fix round): save
    // errors — including the server's "An order in status CANCELLED

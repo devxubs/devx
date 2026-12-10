@@ -13,7 +13,7 @@ import {
 import Icon from "@src/components/Icon";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -51,7 +51,6 @@ const tabs = [
 
 const Bin = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const [val, setVal] = React.useState(0);
    const router = useRouter();
    const params = useSearchParams();
@@ -63,7 +62,7 @@ const Bin = () => {
    // be visible with a retry, and restore/delete must confirm via
    // Snackbar instead of failing silently.
    const [loadError, setLoadError] = useState<string | null>(null);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
    const [deleteConfirmItem, setDeleteConfirmItem] = useState<any | null>(null);
    const [selectedDetail, setSelectedDetail] = useState<{ type: string; id: string } | null>(null);
 
@@ -77,14 +76,14 @@ const Bin = () => {
             setBinItems(data);
          } else {
             setLoadError("Failed to load deleted items.");
-            showSnackbar("Failed to load deleted items. Please try again.", "error");
+            toast.error("Failed to load deleted items. Please try again.");
          }
       } catch {
          setLoadError("Failed to load deleted items.");
-         showSnackbar("Failed to load deleted items. Please try again.", "error");
+         toast.error("Failed to load deleted items. Please try again.");
       }
       setLoading(false);
-   }, [showSnackbar]);
+   }, []);
 
    useEffect(() => {
       loadBinItems();
@@ -98,20 +97,14 @@ const Bin = () => {
             body: JSON.stringify({ type: item.type, id: item.id, action }),
          });
          if (!res.ok) throw new Error("request failed");
-         showSnackbar(
-            action === "restore"
+         toast.success(action === "restore"
                ? "Item restored successfully."
-               : "Item permanently deleted.",
-            "success",
-         );
+               : "Item permanently deleted.");
          loadBinItems();
       } catch {
-         showSnackbar(
-            action === "restore"
+         toast.error(action === "restore"
                ? "Failed to restore the item."
-               : "Failed to delete the item.",
-            "error",
-         );
+               : "Failed to delete the item.");
       }
    };
 

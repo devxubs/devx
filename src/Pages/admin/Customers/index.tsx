@@ -17,7 +17,7 @@ import React, {
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { CustomerDetailModal } from "@src/components/EntityDetailModals/EntityModals";
 import AlertDialog from "@src/components/AlertDialog";
 import Icon from "@src/components/Icon";
@@ -41,7 +41,6 @@ import {
 
 const Customers = () => {
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const currencySymbol = settings.currencySymbol || "৳";
    const { filterQueryData, setFilterQueryData } = useFilterQuery();
    const searchText = filterQueryData.searchText || "";
@@ -55,7 +54,7 @@ const Customers = () => {
    );
    const [customerToDelete, setCustomerToDelete] =
       useState<CustomerRow | null>(null);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
    const [exporting, setExporting] = useState(false);
    // Phase 2 (§2.2): Add / Edit customer — the page previously offered
    // only view + delete. `formCustomer` undefined = closed, null = add
@@ -150,14 +149,14 @@ const Customers = () => {
          lastLoadOkRef.current = false;
          setRows([]);
          setTotal(0);
-         showSnackbar("Failed to load customers. Please try again.", "error");
+         toast.error("Failed to load customers. Please try again.");
       } finally {
          if (req === requestRef.current) {
             setLoading(false);
             setLoadedOnce(true);
          }
       }
-   }, [appliedFilters, debouncedSearch, sortBy, sortDir, showSnackbar]);
+   }, [appliedFilters, debouncedSearch, sortBy, sortDir]);
 
    useEffect(() => {
       loadCustomers();
@@ -268,12 +267,9 @@ const Customers = () => {
       try {
          if (format === "csv") exportCustomersToCsv(selected);
          else await exportCustomersToExcel(selected);
-         showSnackbar(`${selected.length} customer(s) exported to ${format === "csv" ? "CSV" : "Excel"}.`, "success");
+         toast.success(`${selected.length} customer(s) exported to ${format === "csv" ? "CSV" : "Excel"}.`);
       } catch {
-         showSnackbar(
-            "Export failed. Your selection is unchanged — please try again.",
-            "error",
-         );
+         toast.error("Export failed. Your selection is unchanged — please try again.");
       } finally {
          setExporting(false);
       }
@@ -285,10 +281,10 @@ const Customers = () => {
             method: "DELETE",
          });
          if (!res.ok) throw new Error("Delete failed");
-         showSnackbar("Customer deleted.", "success");
+         toast.success("Customer deleted.");
          loadCustomers();
       } catch {
-         showSnackbar("Failed to delete the customer.", "error");
+         toast.error("Failed to delete the customer.");
       }
    };
 
@@ -399,7 +395,7 @@ const Customers = () => {
             customer={formCustomer ?? null}
             onClose={() => setFormCustomer(undefined)}
             onSaved={(message) => {
-               showSnackbar(message, "success");
+               toast.success(message);
                loadCustomers();
             }}
          />

@@ -23,7 +23,7 @@ import Modal from "./Modal";
 import AlertDialog from "@src/components/AlertDialog";
 import CustomAutocomplete, { OptionType } from "@src/components/Autocomplete";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
 
 export interface UserProps {
@@ -162,7 +162,6 @@ export const UserRows: UserProps[] = [
 
 const Users = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const [users, setUsers] = useState<UserProps[]>([]);
    const [rolesList, setRolesList] = useState<{ id: string; name: string }[]>([]);
    const [loading, setLoading] = useState(false);
@@ -314,24 +313,18 @@ const Users = () => {
                   : user,
             ),
          );
-         showSnackbar(
-            newStatus === "ACTIVE"
+         toast.success(newStatus === "ACTIVE"
                ? "Employee activated."
-               : "Employee deactivated.",
-            "success",
-         );
+               : "Employee deactivated.");
       } catch (err: any) {
-         showSnackbar(
-            err.message || "Failed to update employee status.",
-            "error",
-         );
+         toast.error(err.message || "Failed to update employee status.");
       }
    };
 
    // Phase 2 (2.6): standard list feedback states — load errors are
    // visible with a retry; saves/deletes confirm via Snackbar.
    const [loadError, setLoadError] = useState<string | null>(null);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
 
    const loadUsers = React.useCallback(async () => {
       setLoading(true);
@@ -368,11 +361,11 @@ const Users = () => {
          setUsers(mapped);
       } catch {
          setLoadError("Failed to load employees.");
-         showSnackbar("Failed to load employees. Please check connection and try again.", "error");
+         toast.error("Failed to load employees. Please check connection and try again.");
       } finally {
          setLoading(false);
       }
-   }, [showSnackbar]);
+   }, []);
 
    const loadRoles = React.useCallback(async () => {
       try {
@@ -602,10 +595,10 @@ const Users = () => {
                         const err = await res.json().catch(() => ({}));
                         throw new Error(err.error || "Failed to add employee");
                      }
-                     showSnackbar("Employee added successfully.", "success");
+                     toast.success("Employee added successfully.");
                      loadUsers();
                   } catch (err: any) {
-                     showSnackbar(err.message || "Failed to add the employee.", "error");
+                     toast.error(err.message || "Failed to add the employee.");
                   }
                }}
                onEditUser={async (newData) => {
@@ -627,10 +620,10 @@ const Users = () => {
                         const err = await res.json().catch(() => ({}));
                         throw new Error(err.error || "Failed to update employee");
                      }
-                     showSnackbar("Employee updated successfully.", "success");
+                     toast.success("Employee updated successfully.");
                      loadUsers();
                   } catch (err: any) {
-                     showSnackbar(err.message || "Failed to update the employee.", "error");
+                     toast.error(err.message || "Failed to update the employee.");
                   }
                }}
             />
@@ -657,9 +650,9 @@ const Users = () => {
                   setUsers((prev) =>
                      prev.filter((user) => user.id !== deleteUser.id),
                   );
-                  showSnackbar("Employee deleted successfully.", "success");
+                  toast.success("Employee deleted successfully.");
                } catch (err: any) {
-                  showSnackbar(err.message || "Failed to delete the employee.", "error");
+                  toast.error(err.message || "Failed to delete the employee.");
                }
                setDeleteUser(null);
             }}
@@ -692,9 +685,9 @@ const Users = () => {
                            : user,
                      ),
                   );
-                  showSnackbar("Employee suspended.", "success");
+                  toast.success("Employee suspended.");
                } catch (err: any) {
-                  showSnackbar(err.message || "Failed to suspend the employee.", "error");
+                  toast.error(err.message || "Failed to suspend the employee.");
                }
                setSuspendedUser(null);
             }}
@@ -727,9 +720,9 @@ const Users = () => {
                            : user,
                      ),
                   );
-                  showSnackbar("Employee unsuspended successfully.", "success");
+                  toast.success("Employee unsuspended successfully.");
                } catch (err: any) {
-                  showSnackbar(err.message || "Failed to unsuspend the employee.", "error");
+                  toast.error(err.message || "Failed to unsuspend the employee.");
                }
                setUnsuspendUser(null);
             }}

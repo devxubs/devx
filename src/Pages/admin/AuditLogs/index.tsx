@@ -16,7 +16,7 @@ import {
    Tooltip,
    Typography,
 } from "@mui/material";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import CustomModal from "@src/components/Modal";
 import Icon from "@src/components/Icon";
@@ -71,7 +71,6 @@ const formatValue = (value: any): string => {
 
 const AuditLogs = () => {
    const { filterQueryData, setFilterQueryData } = useFilterQuery();
-   const { showSnackbar } = useSnackbar();
    const search = filterQueryData.searchText || "";
    const [rows, setRows] = useState<any[]>([]);
    const [total, setTotal] = useState(0);
@@ -113,12 +112,12 @@ const AuditLogs = () => {
             setLoadError(null);
             setRows([]);
             setTotal(0);
-            showSnackbar("Administrator access is required to view the audit trail.", "error");
+            toast.error("Administrator access is required to view the audit trail.");
             return;
          }
          if (!res.ok) {
             setLoadError("Failed to load audit logs.");
-            showSnackbar("Failed to load audit logs. Please try again.", "error");
+            toast.error("Failed to load audit logs. Please try again.");
             return;
          }
          if (res.ok) {
@@ -140,11 +139,11 @@ const AuditLogs = () => {
          }
       } catch {
          setLoadError("Failed to load audit logs.");
-         showSnackbar("Failed to load audit logs. Please try again.", "error");
+         toast.error("Failed to load audit logs. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [paginationModel, search, filters, showSnackbar]);
+   }, [paginationModel, search, filters]);
 
    useEffect(() => {
       load();

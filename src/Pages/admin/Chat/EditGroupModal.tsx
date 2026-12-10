@@ -14,7 +14,7 @@ import CustomModal from "@src/components/Modal";
 import React, { useState, useEffect } from "react";
 import Icon from "@src/components/Icon";
 import { User } from "./handler/chatData";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 interface EditGroupModalProps {
    open: boolean;
@@ -36,7 +36,6 @@ const EditGroupModal = ({
    currentUserId,
    onMembersChanged,
 }: EditGroupModalProps) => {
-   const { showSnackbar } = useSnackbar();
    const [groupName, setGroupName] = useState("");
    const [description, setDescription] = useState("");
    const [avatarUrl, setAvatarUrl] = useState("");
@@ -87,14 +86,14 @@ const EditGroupModal = ({
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) {
-            showSnackbar(data.error || "Failed to update members", "error");
+            toast.error(data.error || "Failed to update members");
             return;
          }
          const updated = data.conversation || data;
          setMemberIds(Array.isArray(updated.members) ? updated.members : []);
          setAdminIds(Array.isArray(updated.adminIds) ? updated.adminIds : []);
          setAddUserId("");
-         showSnackbar(action === "add_member" ? "Member added" : "Member removed", "success");
+         toast.success(action === "add_member" ? "Member added" : "Member removed");
          onMembersChanged?.(updated);
          // Leaving the group closes the modal — the conversation
          // is no longer the caller's.
@@ -102,7 +101,7 @@ const EditGroupModal = ({
             onClose();
          }
       } catch {
-         showSnackbar("Network error updating members", "error");
+         toast.error("Network error updating members");
       } finally {
          setMemberBusy(false);
       }
@@ -110,7 +109,7 @@ const EditGroupModal = ({
 
    const handleSave = async () => {
       if (!groupName.trim()) {
-         showSnackbar("Group name is required", "error");
+         toast.error("Group name is required");
          return;
       }
 
@@ -130,15 +129,15 @@ const EditGroupModal = ({
 
          if (res.ok) {
             const data = await res.json();
-            showSnackbar("Group profile updated", "success");
+            toast.success("Group profile updated");
             if (onUpdated) onUpdated(data.conversation || { ...conversation, name: groupName.trim(), description: description.trim(), avatar: avatarUrl });
             onClose();
          } else {
             const errData = await res.json();
-            showSnackbar(errData.error || "Failed to update group profile", "error");
+            toast.error(errData.error || "Failed to update group profile");
          }
       } catch {
-         showSnackbar("Network error updating group profile", "error");
+         toast.error("Network error updating group profile");
       } finally {
          setLoading(false);
       }

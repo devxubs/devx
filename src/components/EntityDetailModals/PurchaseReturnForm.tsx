@@ -20,7 +20,7 @@ import {
 } from "@mui/material";
 import CustomModal from "@src/components/Modal";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import {
    computeReturnableQuantity,
    soldOrConsumedQuantity,
@@ -67,7 +67,6 @@ const PurchaseReturnForm = ({
    onSaved,
 }: PurchaseReturnFormProps) => {
    const { formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [returnedByItem, setReturnedByItem] = useState<
       Record<string, number>
    >({});
@@ -167,7 +166,7 @@ const PurchaseReturnForm = ({
    const handleSubmit = async () => {
       const selected = lines.filter((l) => l.qty > 0);
       if (selected.length === 0) {
-         showSnackbar("Enter a quantity for at least one item.", "error");
+         toast.error("Enter a quantity for at least one item.");
          return;
       }
       setSubmitting(true);
@@ -188,14 +187,14 @@ const PurchaseReturnForm = ({
          const data = await res.json().catch(() => ({}));
          if (!res.ok) {
             const msg = data.message || data.error || "Failed to create the return.";
-            showSnackbar(msg, "error");
+            toast.error(msg);
             return;
          }
-         showSnackbar("Purchase return created successfully.", "success");
+         toast.success("Purchase return created successfully.");
          onSaved();
          onClose();
       } catch {
-         showSnackbar("Failed to create the return.", "error");
+         toast.error("Failed to create the return.");
       } finally {
          setSubmitting(false);
       }

@@ -16,7 +16,7 @@ import UploadPhoto from "./Layout/imageUploader";
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { User } from "./handler/chatData";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 interface ModalProps {
    open: boolean;
@@ -27,7 +27,6 @@ interface ModalProps {
 
 const Modal = ({ users, open, onClose, onGroupCreated }: ModalProps) => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const [groupName, setGroupName] = useState("");
    const [selected, setSelected] = useState<User[]>([]);
    const [loading, setLoading] = useState(false);
@@ -35,7 +34,7 @@ const Modal = ({ users, open, onClose, onGroupCreated }: ModalProps) => {
 
    const handleCreateGroup = async () => {
       if (!groupName.trim()) {
-         showSnackbar("Group name is required", "error");
+         toast.error("Group name is required");
          return;
       }
 
@@ -55,15 +54,15 @@ const Modal = ({ users, open, onClose, onGroupCreated }: ModalProps) => {
             const data = await res.json();
             setGroupName("");
             setSelected([]);
-            showSnackbar("Group created successfully", "success");
+            toast.success("Group created successfully");
             if (onGroupCreated) onGroupCreated(data);
             onClose();
          } else {
             const errData = await res.json();
-            showSnackbar(errData.error || "Failed to create group", "error");
+            toast.error(errData.error || "Failed to create group");
          }
       } catch {
-         showSnackbar("Error creating group conversation", "error");
+         toast.error("Error creating group conversation");
       } finally {
          setLoading(false);
       }

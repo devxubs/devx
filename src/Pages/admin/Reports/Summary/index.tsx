@@ -6,11 +6,10 @@ import DateRangePickerCustom from "@src/components/DateRange";
 import { useSettings } from "@src/lib/settingsContext";
 import { formatCompactNumber } from "@src/lib/utils";
 import { reportParams } from "../reportExport";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 const Summary = () => {
    const { settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = React.useState<any>(null);
    const [dateRange, setDateRange] = React.useState<[Date | null, Date | null]>([null, null]);
 
@@ -26,7 +25,7 @@ const Summary = () => {
          })
          // A failed load must not silently render as all-zero figures.
          .catch(() =>
-            showSnackbar("Failed to load summary report", "error"),
+            toast.error("Failed to load summary report"),
          );
    }, [dateRange]);
 

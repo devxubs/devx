@@ -18,7 +18,7 @@ import {
 } from "@mui/material";
 import React, { useEffect, useState } from "react";
 import CustomModal from "@src/components/Modal";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { CustomerRow } from "./customerFilterUtils";
 
 interface CustomerFormModalProps {
@@ -36,7 +36,6 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
    onSaved,
 }) => {
    const isEdit = Boolean(customer);
-   const { showSnackbar } = useSnackbar();
    const [name, setName] = useState("");
    const [phone, setPhone] = useState("");
    const [email, setEmail] = useState("");
@@ -57,19 +56,19 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
    const handleSave = async () => {
       if (saving) return;
       if (!name.trim()) {
-         showSnackbar("Customer name is required", "error");
+         toast.error("Customer name is required");
          return setError("Customer name is required");
       }
       if (!phone.trim()) {
-         showSnackbar("Phone number is required", "error");
+         toast.error("Phone number is required");
          return setError("Phone number is required");
       }
       if (!/^[0-9+\-\s()]+$/.test(phone.trim())) {
-         showSnackbar("Invalid phone number", "error");
+         toast.error("Invalid phone number");
          return setError("Invalid phone number");
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-         showSnackbar("Invalid email address", "error");
+         toast.error("Invalid email address");
          return setError("Invalid email address");
       }
       setSaving(true);
@@ -94,7 +93,7 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
             // for create and edit); show it verbatim.
             throw new Error(data.error || "Failed to save customer");
          }
-         showSnackbar(isEdit ? "Customer updated successfully." : "Customer added successfully.", "success");
+         toast.success(isEdit ? "Customer updated successfully." : "Customer added successfully.");
          onSaved(
             isEdit
                ? "Customer updated."
@@ -104,7 +103,7 @@ const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
       } catch (err: any) {
          const errMsg = err?.message || "Failed to save customer";
          setError(errMsg);
-         showSnackbar(errMsg, "error");
+         toast.error(errMsg);
       } finally {
          setSaving(false);
       }

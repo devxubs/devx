@@ -11,7 +11,7 @@ import Scrollbar from "react-browser-scrollbar";
 import SalesOverview from "./SalesOverview";
 import Balance from "./Balance";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import DashboardRangeButton from "./components/DashboardRangeButton";
 import EmployeeRanking from "./EmployeeRanking";
 
@@ -29,7 +29,6 @@ export const SellerProFile = ({ name, url, customId }: { name: string; url: stri
 
 const Dashboard = () => {
    const { formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [metrics, setMetrics] = useState<any>(null);
    const [loading, setLoading] = useState(true);
    const [loadError, setLoadError] = useState(false);
@@ -77,25 +76,19 @@ const Dashboard = () => {
             setLoadError(false);
          } else {
             setLoadError(true);
-            showSnackbar(
-               hasMetricsRef.current
+            toast[hasMetricsRef.current ? "warning" : "error"](hasMetricsRef.current
                   ? "Couldn't refresh dashboard data — figures may be out of date."
-                  : "Couldn't load dashboard data. Please check connection and try again.",
-               hasMetricsRef.current ? "warning" : "error",
-            );
+                  : "Couldn't load dashboard data. Please check connection and try again.");
          }
       } catch {
          setLoadError(true);
-         showSnackbar(
-            hasMetricsRef.current
+         toast[hasMetricsRef.current ? "warning" : "error"](hasMetricsRef.current
                ? "Couldn't refresh dashboard data — figures may be out of date."
-               : "Couldn't load dashboard data. Please check connection and try again.",
-            hasMetricsRef.current ? "warning" : "error",
-         );
+               : "Couldn't load dashboard data. Please check connection and try again.");
       } finally {
          setLoading(false);
       }
-   }, [rangeParams, showSnackbar]);
+   }, [rangeParams]);
 
    useEffect(() => {
       loadDashboard();

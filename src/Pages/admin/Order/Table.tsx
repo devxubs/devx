@@ -48,7 +48,7 @@ import QuickEditModal from "./QuickEditModal";
 import ExportOrderModal from "./Export/ExportOrderModal";
 import { mapOrderToInvoiceData } from "./Details/helpers";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import {
    COURIER_STATUSES,
    buildCourierOptions,
@@ -143,7 +143,6 @@ const OrderTable = () => {
       ],
       [settings, orderStatusDefs],
    );
-   const { showSnackbar } = useSnackbar();
    const { printDocument } = usePrint();
    const [status, setStatus] = useState<{
       orderRow: OrderType;
@@ -210,7 +209,7 @@ const OrderTable = () => {
    const [bulkResults, setBulkResults] = useState<any>(null);
    const [exportModalOpen, setExportModalOpen] = useState(false);
    const [isUpdatingQuickEdit, setIsUpdatingQuickEdit] = useState(false);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
 
    const handleSingleInvoicePrint = React.useCallback(
       (orderRow: any) => {
@@ -523,13 +522,13 @@ const OrderTable = () => {
             loadOrders();
             return data;
          } catch (err: any) {
-            showSnackbar(err?.message || "Bulk action failed", "error");
+            toast.error(err?.message || "Bulk action failed");
             return null;
          } finally {
             setBulkWorking(false);
          }
       },
-      [bulkWorking, loadOrders, showSnackbar],
+      [bulkWorking, loadOrders],
    );
 
    // note info
@@ -1306,15 +1305,9 @@ const OrderTable = () => {
                         );
                         if (succeeded.length === 0) return;
                         if (failed.length > 0) {
-                           showSnackbar(
-                              `Courier submitted for ${succeeded.length} order(s); ${failed.length} failed: ${formatFailedOrdersSummary(failed)}`,
-                              "error",
-                           );
+                           toast.error(`Courier submitted for ${succeeded.length} order(s); ${failed.length} failed: ${formatFailedOrdersSummary(failed)}`);
                         } else {
-                           showSnackbar(
-                              `Courier submitted for ${succeeded.length} order(s)`,
-                              "success",
-                           );
+                           toast.success(`Courier submitted for ${succeeded.length} order(s)`);
                         }
                         handleBatchInvoicePrint(
                            selectCourierPrintRows(
@@ -1540,12 +1533,9 @@ const OrderTable = () => {
                         }),
                      );
                      setEditModal(null);
-                     showSnackbar("Order updated successfully", "success");
+                     toast.success("Order updated successfully");
                   } catch (err: any) {
-                     showSnackbar(
-                        err?.message || "Failed to update order",
-                        "error",
-                     );
+                     toast.error(err?.message || "Failed to update order");
                      throw err;
                   } finally {
                      setIsUpdatingQuickEdit(false);

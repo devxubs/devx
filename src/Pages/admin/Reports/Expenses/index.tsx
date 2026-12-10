@@ -5,7 +5,7 @@ import CustomTable from "@src/components/Table";
 import DateRangePicker from "@src/components/DateRange";
 import React, { useEffect, useState, useCallback } from "react";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { ExpenseDetailModal } from "@src/components/EntityDetailModals/EntityModals";
 import { fetchAllReportRows, reportParams } from "../reportExport";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
@@ -19,7 +19,6 @@ import { filterRowsBySearch } from "@src/lib/tableSearch";
 
 const Expenses = () => {
    const { formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
@@ -43,10 +42,10 @@ const Expenses = () => {
             const data = await res.json();
             setReport(data);
          } else {
-            showSnackbar("Failed to load expenses report", "error");
+            toast.error("Failed to load expenses report");
          }
       } catch {
-         showSnackbar("Failed to load expenses report", "error");
+         toast.error("Failed to load expenses report");
       }
       setLoading(false);
    }, [dateRange]);

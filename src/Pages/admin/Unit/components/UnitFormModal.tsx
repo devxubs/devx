@@ -13,7 +13,7 @@ import {
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import CustomModal from "@src/components/Modal";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { UnitFormValues, UnitType, unitSchema } from "../types";
 
 interface UnitFormModalProps {
@@ -29,7 +29,6 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
    selectedUnit,
    onSuccess,
 }) => {
-   const { showSnackbar } = useSnackbar();
    const [apiError, setApiError] = useState<string | null>(null);
    const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -112,20 +111,17 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
             const errorMsg =
                responseData.error ||
                `Failed to ${selectedUnit ? "update" : "create"} unit (${res.status})`;
-            showSnackbar(errorMsg, "error");
+            toast.error(errorMsg);
             return;
          }
 
          // Successful creation or update — P3-2: confirm through the
          // central snackbar (failures already surface via apiError).
-         showSnackbar(
-            selectedUnit ? "Unit updated successfully." : "Unit created successfully.",
-            "success",
-         );
+         toast.success(selectedUnit ? "Unit updated successfully." : "Unit created successfully.");
          onSuccess();
          handleClose();
       } catch (err: any) {
-         showSnackbar(err?.message || "An unexpected network error occurred.", "error");
+         toast.error(err?.message || "An unexpected network error occurred.");
       } finally {
          setIsSubmitting(false);
       }

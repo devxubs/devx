@@ -21,7 +21,7 @@ import {
 import React, { useCallback, useEffect, useState } from "react";
 import AlertDialog from "@src/components/AlertDialog";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 const PAYMENT_METHODS = [
    "Cash",
@@ -58,7 +58,6 @@ const SupplierPaymentLedger = ({
    onSummaryChange,
 }: SupplierPaymentLedgerProps) => {
    const { formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [payments, setPayments] = useState<any[]>([]);
    const [summary, setSummary] = useState<any>(null);
    const [loading, setLoading] = useState(false);
@@ -184,12 +183,9 @@ const SupplierPaymentLedger = ({
          });
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data.message || data.error || "Failed to record payment");
-         showSnackbar(
-            credit > 0
+         toast.success(credit > 0
                ? `Payment recorded — ${formatCurrency(credit)} of return credit applied.`
-               : `Payment ${data.payment?.customId || ""} recorded.`,
-            "success"
-         );
+               : `Payment ${data.payment?.customId || ""} recorded.`);
          setAmount("");
          setApplyCredit("");
          setTxId("");
@@ -213,11 +209,11 @@ const SupplierPaymentLedger = ({
             { method: "DELETE" },
          );
          if (!res.ok) throw new Error("void failed");
-         showSnackbar(`Payment ${voidTarget.customId || ""} voided.`, "success");
+         toast.success(`Payment ${voidTarget.customId || ""} voided.`);
          await loadPayments();
          onDataChanged?.();
       } catch {
-         showSnackbar("Failed to void the payment. Please try again.", "error");
+         toast.error("Failed to void the payment. Please try again.");
       } finally {
          setVoidTarget(null);
       }

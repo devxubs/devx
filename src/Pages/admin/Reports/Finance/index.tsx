@@ -23,7 +23,7 @@ import CustomTable from "@src/components/Table";
 import DateRange from "@src/components/DateRange";
 import AnalyticsCard from "@cmp/AnalyticsCard";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { DEFAULT_FILTERS } from "@src/Pages/admin/Customers/components/customerFilterUtils";
 import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
@@ -33,7 +33,6 @@ import { filterRowsBySearch } from "@src/lib/tableSearch";
 const Finance = () => {
    const router = useRouter();
    const { formatCurrency, settings } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [report, setReport] = useState<any>(null);
    const [loading, setLoading] = useState(false);
    const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
@@ -46,10 +45,10 @@ const Finance = () => {
          if (res.ok) {
             setReport(await res.json());
          } else {
-            showSnackbar("Failed to load finance report", "error");
+            toast.error("Failed to load finance report");
          }
       } catch {
-         showSnackbar("Failed to load finance report", "error");
+         toast.error("Failed to load finance report");
       }
       setLoading(false);
    }, [dateRange]);

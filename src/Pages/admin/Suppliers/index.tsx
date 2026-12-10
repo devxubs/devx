@@ -15,7 +15,7 @@ import CustomModal from "@src/components/Modal";
 import CustomTable, { ColumnConfig } from "@src/components/Table";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { fetchAllPages } from "@src/lib/fetchAllPages";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
@@ -92,10 +92,9 @@ export const SuppliersProfile = ({ name, number }: SuppliersProfileProps) => {
 const Suppliers = () => {
    const theme = useTheme();
    const { formatCurrency } = useSettings();
-   const { showSnackbar } = useSnackbar();
    const [detailSupplierId, setDetailSupplierId] = useState<string | null>(null);
    const [loadError, setLoadError] = useState(false);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
 
    // Phase 2 (2.3): global-search deep link — /admin/suppliers?supplier=<id>
    React.useEffect(() => {
@@ -231,11 +230,11 @@ const Suppliers = () => {
          setLoadError(false);
       } catch {
          setLoadError(true);
-         showSnackbar("Failed to load suppliers. Please try again.", "error");
+         toast.error("Failed to load suppliers. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [showSnackbar]);
+   }, []);
 
    React.useEffect(() => {
       loadSuppliers();
@@ -281,12 +280,12 @@ const Suppliers = () => {
             },
          );
          if (!res.ok) throw new Error("save failed");
-         showSnackbar(edit ? "Supplier updated." : "Supplier added.", "success");
+         toast.success(edit ? "Supplier updated." : "Supplier added.");
          setEdit(null);
          loadSuppliers();
          setModalOpen(false);
       } catch {
-         showSnackbar("Failed to save the supplier. Please try again.", "error");
+         toast.error("Failed to save the supplier. Please try again.");
       }
    };
 
@@ -589,9 +588,9 @@ const Suppliers = () => {
                      const res = await fetch(`/api/suppliers/${deleteOpen.id}`, { method: "DELETE" });
                      if (!res.ok) throw new Error("delete failed");
                      setSuppliers(suppliers.filter((s) => s.id !== deleteOpen.id));
-                     showSnackbar("Supplier deleted.", "success");
+                     toast.success("Supplier deleted.");
                   } catch {
-                     showSnackbar("Failed to delete the supplier.", "error");
+                     toast.error("Failed to delete the supplier.");
                   }
                   setDeleteOpen(null);
                }

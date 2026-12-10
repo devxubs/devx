@@ -11,7 +11,7 @@ import {
    Typography,
 } from "@mui/material";
 import CustomModal from "@src/components/Modal";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 // Phase C2: shipment details + actions for one order. Actions
 // are server-gated (order_update); this panel only presents
@@ -29,7 +29,6 @@ export default function CourierShipmentPanel({
    const [shipments, setShipments] = React.useState<any[]>([]);
    const [loading, setLoading] = React.useState(false);
    const [error, setError] = React.useState<string | null>(null);
-   const { showSnackbar } = useSnackbar();
    const [workingId, setWorkingId] = React.useState<string | null>(null);
    const [adoptId, setAdoptId] = React.useState<Record<string, string>>({});
    const [returnReason, setReturnReason] = React.useState<
@@ -48,11 +47,11 @@ export default function CourierShipmentPanel({
          if (!res.ok) throw new Error(data?.error || "Failed to load shipments.");
          setShipments(data.shipments || []);
       } catch (err) {
-         showSnackbar(err instanceof Error ? err.message : "Failed to load.", "error");
+         toast.error(err instanceof Error ? err.message : "Failed to load.");
       } finally {
          setLoading(false);
       }
-   }, [order, showSnackbar]);
+   }, [order]);
 
    React.useEffect(() => {
       load();
@@ -76,7 +75,7 @@ export default function CourierShipmentPanel({
          if (!res.ok) throw new Error(data?.error || "Action failed.");
          await load();
       } catch (err) {
-         showSnackbar(err instanceof Error ? err.message : "Action failed.", "error");
+         toast.error(err instanceof Error ? err.message : "Action failed.");
          await load();
       } finally {
          setWorkingId(null);

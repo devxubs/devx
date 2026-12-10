@@ -3,7 +3,7 @@
 import { Button, Chip, Stack, Typography, useTheme } from "@mui/material";
 import AlertDialog from "@src/components/AlertDialog";
 import { TableSkeleton } from "@src/components/SkeletonLoader";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import Icon from "@src/components/Icon";
 import CustomTable, { MenuItem } from "@src/components/Table";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
@@ -120,7 +120,6 @@ const columns = [
 
 const Roles = () => {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const router = useRouter();
 
    const [rolesData, setRolesData] = useState<any[]>([]);
@@ -139,15 +138,15 @@ const Roles = () => {
             setRolesData(data);
          } else {
             setLoadError("Failed to load roles.");
-            showSnackbar("Failed to load roles. Please try again.", "error");
+            toast.error("Failed to load roles. Please try again.");
          }
       } catch {
          setLoadError("Failed to load roles.");
-         showSnackbar("Failed to load roles. Please try again.", "error");
+         toast.error("Failed to load roles. Please try again.");
       } finally {
          setLoading(false);
       }
-   }, [showSnackbar]);
+   }, []);
 
    React.useEffect(() => {
       loadRoles();
@@ -270,9 +269,9 @@ const Roles = () => {
                         try {
                            const res = await fetch(`/api/roles/${roleToDelete.id}`, { method: "DELETE" });
                            if (!res.ok) throw new Error("request failed");
-                           showSnackbar("Role deleted successfully.", "success");
+                           toast.success("Role deleted successfully.");
                         } catch {
-                           showSnackbar("Failed to delete the role.", "error");
+                           toast.error("Failed to delete the role.");
                         }
                         setRolesData((prev) =>
                            prev.filter((role) => role.id !== roleToDelete.id),

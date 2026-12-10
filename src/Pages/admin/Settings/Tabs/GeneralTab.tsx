@@ -16,7 +16,7 @@ import {
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import { uploadImageFile } from "@src/lib/uploadImage";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import SettingsField from "./SettingsField";
 
 interface GeneralTabProps {
@@ -72,7 +72,6 @@ const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 
 export default function GeneralTab({ values, onChange }: GeneralTabProps) {
    const theme = useTheme();
-   const { showSnackbar } = useSnackbar();
    const [logoUploading, setLogoUploading] = useState(false);
    const [logoError, setLogoError] = useState<string | null>(null);
    const [logoDragging, setLogoDragging] = useState(false);
@@ -99,7 +98,7 @@ export default function GeneralTab({ values, onChange }: GeneralTabProps) {
          // Only a successful upload touches the form value — a
          // failed or cancelled upload leaves the saved logo as is.
          onChange("logoUrl", url);
-         showSnackbar("Store logo uploaded successfully!", "success");
+         toast.success("Store logo uploaded successfully!");
       } catch (err) {
          setLogoError(
             err instanceof Error

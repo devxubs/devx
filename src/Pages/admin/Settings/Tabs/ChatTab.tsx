@@ -81,7 +81,7 @@ import {
    playNotificationSound,
    resolveNotificationPrefs,
 } from "@src/lib/notificationPrefs";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 
 /** Section heading — same hierarchy as the System tab. */
 function SectionHeader({
@@ -226,8 +226,7 @@ export default function ChatTab({
    const [formText, setFormText] = useState("");
    const [qrSaving, setQrSaving] = useState(false);
    const [qrFormError, setQrFormError] = useState<string | null>(null);
-   const { showSnackbar } = useSnackbar();
-   React.useEffect(() => { if (qrFormError) showSnackbar(qrFormError, "error"); }, [qrFormError, showSnackbar]);
+   React.useEffect(() => { if (qrFormError) toast.error(qrFormError); }, [qrFormError]);
 
    const resetForm = () => {
       setEditingId(null);

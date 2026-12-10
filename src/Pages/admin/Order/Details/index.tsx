@@ -9,7 +9,7 @@ import {
    Stack,
    Typography,
 } from "@mui/material";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import Icon from "@src/components/Icon";
 import CustomModal from "@src/components/Modal";
@@ -48,15 +48,14 @@ export default function OrderDetailsPage({ orderId }: OrderDetailsPageProps = {}
    } = useOrderDetails(orderId);
 
    // Modal states
-   const { showSnackbar } = useSnackbar();
    const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
 
    React.useEffect(() => {
       if (feedback) {
-         showSnackbar(feedback.message, feedback.type);
+         toast[feedback.type](feedback.message);
          setFeedback(null);
       }
-   }, [feedback, setFeedback, showSnackbar]);
+   }, [feedback, setFeedback]);
    const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
    const [isUpdatingQuickEdit, setIsUpdatingQuickEdit] = useState(false);
    // OBS-C4: direct cancel from the details page.

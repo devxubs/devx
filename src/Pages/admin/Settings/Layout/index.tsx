@@ -24,7 +24,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Header from "./Header";
 import CustomBox from "@src/components/CustomBox";
 import { useSettings } from "@src/lib/settingsContext";
-import { useSnackbar } from "@src/lib/snackbarContext";
+import { toast } from "sonner";
 import { isSettingsFormDirty } from "@src/lib/settingsDirty";
 import AlertDialog from "@src/components/AlertDialog";
 import { settingsDesignSx } from "./settingsDesign";
@@ -92,7 +92,7 @@ const tabMeta: Record<string, { title: string; subtitle: string; icon: string }>
    },
    courier: {
       title: "Courier",
-      subtitle: "Default courier status and provider connection status.",
+      subtitle: "Manage courier providers and delivery settings.",
       icon: "solar:delivery-bold",
    },
    system: {
@@ -203,7 +203,6 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [limitedMode, pageTab]);
-   const { showSnackbar } = useSnackbar();
    const [formValues, setFormValues] = useState<any>({});
    const [isSaving, setIsSaving] = useState(false);
    const [searchQuery, setSearchQuery] = useState("");
@@ -296,7 +295,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       return () => window.clearTimeout(timer);
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [highlightRequest, selectedTab]);
-   // P3-2: feedback goes through the central snackbar (useSnackbar).
+   // P3-2: feedback goes through Sonner toast.
 
    const [showSidebar, setShowSidebar] = useState(false);
 
@@ -393,36 +392,30 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             });
             const resData = await res.json().catch(() => null);
             if (!res.ok) {
-               showSnackbar(
-                  resData?.message
+               toast.error(resData?.message
                      ? `Failed to save settings: ${resData.message}`
-                     : "Failed to save settings. Please try again.",
-                  "error",
-               );
+                     : "Failed to save settings. Please try again.");
                return;
             }
-            showSnackbar("Settings saved successfully!", "success");
+            toast.success("Settings saved successfully!");
             await refreshSettings();
             return;
          }
          const success = await updateSettings(formValues);
          if (success) {
-            showSnackbar("Store settings saved and updated successfully!", "success");
+            toast.success("Store settings saved and updated successfully!");
             // The context now holds the saved settings; the sync
             // effect above re-populates the form and the baseline
             // from it, which clears the dirty state. On failure
             // nothing is touched — edits and the dirty state stay.
          } else {
             const serverError = getLastSaveError();
-            showSnackbar(
-               serverError
+            toast.error(serverError
                   ? `Failed to save settings: ${serverError}`
-                  : "Failed to save settings. Please try again.",
-               "error",
-            );
+                  : "Failed to save settings. Please try again.");
          }
       } catch {
-         showSnackbar("An unexpected error occurred while saving.", "error");
+         toast.error("An unexpected error occurred while saving.");
       } finally {
          setIsSaving(false);
       }
@@ -467,7 +460,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    const handleResetDefaults = async (): Promise<boolean> => {
       const ok = await resetSettings();
       if (ok) {
-         showSnackbar("Settings reset to factory defaults.", "success");
+         toast.success("Settings reset to factory defaults.");
       }
       return ok;
    };

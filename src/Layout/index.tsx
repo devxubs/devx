@@ -5,8 +5,8 @@ import Sidebar from "./Sidebar";
 import Header from "./Header";
 import SettingsModal from "./SettingsModal";
 import { usePathname } from "next/navigation";
-import { SnackbarProvider } from "@src/lib/snackbarContext";
 import SessionWatcher from "./SessionWatcher";
+import AppToaster from "@src/components/AppToaster";
 
 const Layout = ({ children }: { children: React.ReactNode }) => {
    const pathname = usePathname();
@@ -22,12 +22,11 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
    // visual (TableSkeleton / DataGrid overlay / page skeleton) for
    // the data it actually fetches.
    //
-   // P3-2: the layout also hosts the central SnackbarProvider for
-   // local CRUD action feedback (lib/snackbarContext) — distinct
-   // from the Header's server-notification toasts.
+   // Sonner Toaster (AppToaster) is the single notification system.
 
    return (
-      <SnackbarProvider>
+      <>
+         <AppToaster />
          <SessionWatcher />
          {/* Full-screen Settings modal (opened from the sidebar
              account popup); renders nothing until first opened. */}
@@ -74,7 +73,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                </>
             )}
          </Stack>
-      </SnackbarProvider>
+      </>
    );
 };
 
