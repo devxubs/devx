@@ -4,6 +4,7 @@ import { auditActorFromContext } from "@src/lib/audit";
 import { COURIER_PROVIDER_IDS, type CourierProviderId } from "@src/lib/courier/config";
 import { bookShipment, serializeShipment } from "@src/lib/courier/booking";
 import { courierErrorToHttp } from "@src/lib/courier/errors";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 
 // Courier live booking (Phase C1).
 //
@@ -21,6 +22,13 @@ const ORDER_UPDATE_CANDIDATES = ["orders", "order", "order_update"];
 export async function POST(request: NextRequest) {
    const gate = await requirePermission(request, ORDER_UPDATE_CANDIDATES);
    if (gate instanceof NextResponse) return gate;
+   const limited = courierRateLimit(
+      request,
+      "book",
+      auditActorFromContext(gate).id,
+      30,
+   );
+   if (limited) return limited;
 
    let body: any;
    try {

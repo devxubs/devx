@@ -107,6 +107,10 @@ describe("GET /api/courier/options payload", () => {
          defaultCourierName: "Pathao",
          defaultCourierStatus: "In Courier",
          liveBookingEnabled: false,
+         moduleEnabled: true,
+         defaultCourierNote: null,
+         defaultCodChargePercent: null,
+         defaultParcelWeightKg: null,
          // Phase C1: configured but switches off -> not bookable.
          bookableProviders: [],
       });

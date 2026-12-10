@@ -11,6 +11,7 @@ import { getPathaoAccessToken, resetPathaoTokenCache } from "@src/lib/courier/pa
 import { verifySteadfastCredentials } from "@src/lib/courier/steadfast";
 import type { SteadfastConfig } from "@src/lib/courier/config";
 import { CourierApiError } from "@src/lib/courier/errors";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 
 // Courier connection test (Phase 2) — ADMINISTRATOR ONLY.
 //
@@ -33,6 +34,13 @@ import { CourierApiError } from "@src/lib/courier/errors";
 async function handlePost(request: NextRequest) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
+   const limited = courierRateLimit(
+      request,
+      "test-connection",
+      auditActorFromContext(gate).id,
+      10,
+   );
+   if (limited) return limited;
 
    let body: unknown;
    try {

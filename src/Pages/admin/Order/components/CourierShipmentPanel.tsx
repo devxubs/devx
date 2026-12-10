@@ -103,6 +103,9 @@ export default function CourierShipmentPanel({
                const returnRequested = (s.events || []).some(
                   (e: any) => e.type === "RETURN_REQUESTED",
                );
+               const returnAmbiguous = (s.events || []).some(
+                  (e: any) => e.type === "RETURN_REQUEST_AMBIGUOUS",
+               );
                const terminal =
                   s.bookingState === "FAILED" ||
                   ["Delivered", "Returned", "Cancelled"].includes(
@@ -134,6 +137,14 @@ export default function CourierShipmentPanel({
                                  size="small"
                                  variant="outlined"
                                  label={s.shipmentState}
+                              />
+                           )}
+                           {returnAmbiguous && !terminal && (
+                              <Chip
+                                 size="small"
+                                 color="error"
+                                 variant="outlined"
+                                 label="Return outcome uncertain — check provider panel"
                               />
                            )}
                            {returnRequested && !terminal && (
@@ -271,7 +282,8 @@ export default function CourierShipmentPanel({
                         {s.bookingState === "BOOKED" &&
                            !terminal &&
                            s.provider === "steadfast" &&
-                           !returnRequested && (
+                           !returnRequested &&
+                           !returnAmbiguous && (
                               <Stack direction="row" spacing={1}>
                                  <TextField
                                     size="small"
@@ -304,6 +316,26 @@ export default function CourierShipmentPanel({
                               </Stack>
                            )}
 
+                        {returnAmbiguous && !terminal && (
+                           <Stack spacing={1}>
+                              <Typography variant="body2" color="text.secondary">
+                                 The return request outcome is uncertain.
+                                 Check the Steadfast merchant panel — do not
+                                 submit another return request until confirmed.
+                              </Typography>
+                              <Stack direction="row" spacing={1}>
+                                 <Button size="small" variant="contained" disabled={workingId === s.id}
+                                    onClick={() => act(s.id, { action: "return-reconcile", resolution: "panel_confirmed_exists" })}>
+                                    Panel confirms: return requested
+                                 </Button>
+                                 <Button size="small" color="error" variant="outlined" disabled={workingId === s.id}
+                                    onClick={() => act(s.id, { action: "return-reconcile", resolution: "panel_confirmed_missing" })}>
+                                    Panel confirms: not requested
+                                 </Button>
+                              </Stack>
+                           </Stack>
+                        )}
+
                         {(s.events || []).length > 0 && (
                            <>
                               <Divider />
@@ -317,7 +349,11 @@ export default function CourierShipmentPanel({
                                        {new Date(
                                           e.createdAt,
                                        ).toLocaleString()}{" "}
-                                       — {e.type}
+                                       — {({
+                                          RETURN_REQUEST_CLAIMED: "Return request in progress",
+                                          RETURN_REQUESTED: "Return requested",
+                                          RETURN_REQUEST_AMBIGUOUS: "Return outcome uncertain — panel confirmation required",
+                                       } as Record<string, string>)[e.type] || e.type}
                                        {e.providerStatus
                                           ? ` (${e.providerStatus})`
                                           : ""}

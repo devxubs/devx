@@ -5,11 +5,13 @@ import { prisma } from "@src/lib/prisma";
 import {
    reconcileAmbiguousShipment,
    refreshShipment,
+   reconcileAmbiguousReturn,
    requestSteadfastReturn,
    retryShipment,
    serializeShipment,
 } from "@src/lib/courier/booking";
 import { courierErrorToHttp } from "@src/lib/courier/errors";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 
 // Shipment actions (Phase C1): refresh / retry / reconcile /
 // return-request. Gate: order_update for every action, including
@@ -58,6 +60,8 @@ export async function POST(
    }
    const action = body?.action;
    const actor = auditActorFromContext(gate);
+   const limited = courierRateLimit(request, "shipment-action", actor.id, 60);
+   if (limited) return limited;
 
    try {
       let shipment: any;
@@ -81,6 +85,22 @@ export async function POST(
             shipment = await reconcileAmbiguousShipment(id, actor, resolution);
             break;
          }
+         case "return-reconcile": {
+            const resolution =
+               body.resolution === "panel_confirmed_exists"
+                  ? "panel_confirmed_exists" as const
+                  : body.resolution === "panel_confirmed_missing"
+                    ? "panel_confirmed_missing" as const
+                    : null;
+            if (!resolution) {
+               return NextResponse.json(
+                  { error: "resolution must be panel_confirmed_exists or panel_confirmed_missing." },
+                  { status: 400 },
+               );
+            }
+            shipment = await reconcileAmbiguousReturn(id, resolution, actor);
+            break;
+         }
          case "return-request":
             shipment = await requestSteadfastReturn(
                id,
@@ -92,7 +112,7 @@ export async function POST(
             return NextResponse.json(
                {
                   error:
-                     "action must be refresh, retry, reconcile, or return-request.",
+                     "action must be refresh, retry, reconcile, return-request, or return-reconcile.",
                },
                { status: 400 },
             );
@@ -109,7 +129,9 @@ export async function POST(
              code.includes("CONFIRM_REQUIRED") ||
              code === "COURIER_STATE_CONFLICT" ||
              code === "COURIER_CONSIGNMENT_CONFLICT" ||
-             code === "COURIER_RETURN_ALREADY_REQUESTED"
+             code === "COURIER_RETURN_ALREADY_REQUESTED" ||
+             code === "COURIER_RETURN_AMBIGUOUS" ||
+             code === "COURIER_RETURN_NOT_AMBIGUOUS"
            ? 409
            : code.includes("REASON_REQUIRED") ||
                code.includes("CONSIGNMENT_ID_REQUIRED") ||

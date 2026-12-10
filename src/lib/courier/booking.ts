@@ -1017,51 +1017,91 @@ export async function requestSteadfastReturn(
    // wins the claim, the other gets ALREADY_REQUESTED. A claim
    // older than the stale window (crashed process) is reclaimable.
    const RETURN_CLAIM_STALE_MS = 15 * 60 * 1000;
-   const expectedUpdatedAt = shipment.updatedAt;
-   const expectedBookingState = shipment.bookingState;
-   const expectedShipmentState = shipment.shipmentState ?? null;
-   const claim = await db.$transaction(async (tx: any) => {
-      const existingReturn = await tx.courierShipmentEvent.findFirst({
-         where: { shipmentId: shipment.id, type: "RETURN_REQUESTED" },
-      });
-      if (existingReturn) return null;
-      const existingClaim = await tx.courierShipmentEvent.findFirst({
-         where: { shipmentId: shipment.id, type: "RETURN_REQUEST_CLAIMED" },
-      });
-      if (existingClaim) {
-         const claimedAt = existingClaim.createdAt
-            ? new Date(existingClaim.createdAt).getTime()
-            : 0;
-         if (Date.now() - claimedAt < RETURN_CLAIM_STALE_MS) return null;
-         await tx.courierShipmentEvent.deleteMany({
-            where: { id: existingClaim.id, type: "RETURN_REQUEST_CLAIMED" },
+   // M2: a benign shipment touch (e.g. status refresh) between
+   // the initial read and the claim CAS must not be reported as
+   // ALREADY_REQUESTED. Claim outcomes are discriminated:
+   // duplicate (real return/claim exists), ambiguous (prior
+   // uncertain outcome blocks blind retry), conflict (CAS
+   // mismatch only — re-read and retry the claim once, then
+   // surface COURIER_STATE_CONFLICT).
+   let claim: any = null;
+   let current: any = shipment;
+   for (let attempt = 0; attempt < 2 && !claim; attempt++) {
+      if (attempt > 0) {
+         current = await db.courierShipment.findUnique({
+            where: { id: shipment.id },
          });
+         if (!current) {
+            throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+         }
+         if (
+            current.bookingState !== "BOOKED" ||
+            !current.consignmentId ||
+            isTerminalShipment(current.bookingState, current.shipmentState)
+         ) {
+            throw stateConflictError();
+         }
       }
-      const touched = await transitionShipment(
-         tx,
-         shipment.id,
-         {
-            bookingState: expectedBookingState,
-            shipmentState: expectedShipmentState,
-            ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
-         },
-         { updatedAt: new Date() },
-      );
-      if (!touched) return null;
-      return tx.courierShipmentEvent.create({
-         data: {
-            shipmentId: shipment.id,
-            type: "RETURN_REQUEST_CLAIMED",
-            providerStatus: null,
-            detail: { reason: reason.trim() },
-         },
+      const expectedUpdatedAt = current.updatedAt;
+      const expectedBookingState = current.bookingState;
+      const expectedShipmentState = current.shipmentState ?? null;
+      const outcome: any = await db.$transaction(async (tx: any) => {
+         const existingReturn = await tx.courierShipmentEvent.findFirst({
+            where: { shipmentId: shipment.id, type: "RETURN_REQUESTED" },
+         });
+         if (existingReturn) return { kind: "duplicate" };
+         const ambiguous = await tx.courierShipmentEvent.findFirst({
+            where: { shipmentId: shipment.id, type: "RETURN_REQUEST_AMBIGUOUS" },
+         });
+         if (ambiguous) return { kind: "ambiguous" };
+         const existingClaim = await tx.courierShipmentEvent.findFirst({
+            where: { shipmentId: shipment.id, type: "RETURN_REQUEST_CLAIMED" },
+         });
+         if (existingClaim) {
+            const claimedAt = existingClaim.createdAt
+               ? new Date(existingClaim.createdAt).getTime()
+               : 0;
+            if (Date.now() - claimedAt < RETURN_CLAIM_STALE_MS)
+               return { kind: "duplicate" };
+            await tx.courierShipmentEvent.deleteMany({
+               where: { id: existingClaim.id, type: "RETURN_REQUEST_CLAIMED" },
+            });
+         }
+         const touched = await transitionShipment(
+            tx,
+            shipment.id,
+            {
+               bookingState: expectedBookingState,
+               shipmentState: expectedShipmentState,
+               ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+            },
+            { updatedAt: new Date() },
+         );
+         if (!touched) return { kind: "conflict" };
+         const created = await tx.courierShipmentEvent.create({
+            data: {
+               shipmentId: shipment.id,
+               type: "RETURN_REQUEST_CLAIMED",
+               providerStatus: null,
+               detail: { reason: reason.trim() },
+            },
+         });
+         return { kind: "claimed", claim: created };
       });
-   });
-   if (!claim) {
-      throw bookingError(
-         "COURIER_RETURN_ALREADY_REQUESTED",
-         "A return has already been requested for this shipment — awaiting provider confirmation.",
-      );
+      if (outcome.kind === "claimed") claim = outcome.claim;
+      else if (outcome.kind === "duplicate") {
+         throw bookingError(
+            "COURIER_RETURN_ALREADY_REQUESTED",
+            "A return has already been requested for this shipment — awaiting provider confirmation.",
+         );
+      } else if (outcome.kind === "ambiguous") {
+         throw bookingError(
+            "COURIER_RETURN_AMBIGUOUS",
+            "A previous return request outcome is uncertain. Check the Steadfast merchant panel and confirm the outcome before any new return request — never retry blindly.",
+         );
+      } else if (attempt === 1) {
+         throw stateConflictError();
+      }
    }
    const factory =
       deps.providerFactory ??
@@ -1074,9 +1114,33 @@ export async function requestSteadfastReturn(
          reason: reason.trim(),
       });
    } catch (error) {
-      // Provider call failed: release the claim so a retry is
-      // possible. Best-effort — a stranded claim goes stale and
-      // is reclaimed above.
+      // M3: ambiguous failure (timeout/network/5xx/malformed
+      // response/unknown post-send) — Steadfast may have created
+      // the return request. Never release for blind retry:
+      // convert the claim to RETURN_REQUEST_AMBIGUOUS, which
+      // blocks new requests until panel confirmation via
+      // reconcileAmbiguousReturn. Only a definitive provider
+      // rejection (or pre-send config failure) releases the claim.
+      if (isAmbiguousBookingError(error)) {
+         await db.courierShipmentEvent
+            .updateMany({
+               where: { id: claim.id, type: "RETURN_REQUEST_CLAIMED" },
+               data: {
+                  type: "RETURN_REQUEST_AMBIGUOUS",
+                  detail: {
+                     reason: reason.trim(),
+                     ambiguous: true,
+                     errorKind:
+                        (error as { kind?: string })?.kind ?? "unknown",
+                  },
+               },
+            })
+            .catch(() => {});
+         throw bookingError(
+            "COURIER_RETURN_AMBIGUOUS",
+            "The return request outcome is uncertain — Steadfast may have received it. Check the Steadfast merchant panel and confirm the outcome before any new return request — never retry blindly.",
+         );
+      }
       await db.courierShipmentEvent
          .deleteMany({
             where: { id: claim.id, type: "RETURN_REQUEST_CLAIMED" },
@@ -1119,6 +1183,63 @@ export async function requestSteadfastReturn(
    });
 }
 
+
+/**
+ * Resolve an ambiguous return-request outcome after staff check
+ * the Steadfast merchant panel (M3). panel_confirmed_exists
+ * converts the ambiguous event to RETURN_REQUESTED;
+ * panel_confirmed_missing removes it so a fresh request is safe.
+ * Never calls the provider; never touches Order.status.
+ */
+export async function reconcileAmbiguousReturn(
+   shipmentId: string,
+   resolution: "panel_confirmed_exists" | "panel_confirmed_missing",
+   actor: AuditActor,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   return db.$transaction(async (tx: any) => {
+      const shipment = await tx.courierShipment.findUnique({
+         where: { id: shipmentId },
+      });
+      if (!shipment) {
+         throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+      }
+      const ambiguous = await tx.courierShipmentEvent.findFirst({
+         where: { shipmentId, type: "RETURN_REQUEST_AMBIGUOUS" },
+      });
+      if (!ambiguous) {
+         throw bookingError(
+            "COURIER_RETURN_NOT_AMBIGUOUS",
+            "This shipment has no uncertain return request to confirm.",
+         );
+      }
+      if (resolution === "panel_confirmed_exists") {
+         await tx.courierShipmentEvent.updateMany({
+            where: { id: ambiguous.id, type: "RETURN_REQUEST_AMBIGUOUS" },
+            data: {
+               type: "RETURN_REQUESTED",
+               detail: {
+                  ...(ambiguous.detail ?? {}),
+                  reconciled: "panel_confirmed_exists",
+               },
+            },
+         });
+      } else {
+         await tx.courierShipmentEvent.deleteMany({
+            where: { id: ambiguous.id, type: "RETURN_REQUEST_AMBIGUOUS" },
+         });
+      }
+      await auditShipment(
+         tx,
+         actor,
+         shipment,
+         "return_reconciled",
+         `Ambiguous return request for Steadfast shipment ${shipment.merchantRef} reconciled: ${resolution}`,
+      );
+      return shipment;
+   });
+}
 
 /** Decimal fields -> numbers for JSON responses. */
 export function serializeShipment(shipment: any) {

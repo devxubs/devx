@@ -3,6 +3,7 @@ import {
    bookShipment,
    reconcileAmbiguousShipment,
    refreshShipment,
+   reconcileAmbiguousReturn,
    requestSteadfastReturn,
    retryShipment,
 } from "@src/lib/courier/booking";
@@ -698,6 +699,85 @@ describe("C1 fix pass (H1-H3, M1-M6)", () => {
       expect(
          db._events.filter((e: any) => e.type === "RETURN_REQUEST_CLAIMED"),
       ).toHaveLength(0);
+   });
+
+   it("Phase2 M2: benign shipment touch before claim is not ALREADY_REQUESTED", async () => {
+      const db = fakeDb();
+      const client = okClient();
+      const shipment = await bookShipment(bookInput(), deps(db, client));
+      // Simulate a status refresh touching updatedAt between the
+      // initial read and the claim CAS.
+      const origFind = db.courierShipment.findUnique;
+      let first = true;
+      db.courierShipment.findUnique = async (args: any) => {
+         const row = await origFind(args);
+         if (first && row) {
+            first = false;
+            const snapshot = { ...row };
+            row.updatedAt = new Date(new Date(row.updatedAt).getTime() + 5000);
+            return snapshot;
+         }
+         return row;
+      };
+      const result = await requestSteadfastReturn(
+         shipment.id, "Refused", actor, deps(db, client),
+      );
+      expect(result.returnRequest).toBeTruthy();
+      expect(client.createReturnRequest).toHaveBeenCalledTimes(1);
+      expect(db._events.filter((e: any) => e.type === "RETURN_REQUESTED")).toHaveLength(1);
+   });
+
+   it("Phase2 M3: ambiguous return failure blocks blind retry until panel confirmation", async () => {
+      const db = fakeDb();
+      const client = okClient({
+         createReturnRequest: vi.fn(async () => {
+            throw new CourierApiError("steadfast", null, "t", "timeout");
+         }),
+      });
+      const shipment = await bookShipment(bookInput(), deps(db, client));
+      await expect(
+         requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client)),
+      ).rejects.toMatchObject({ code: "COURIER_RETURN_AMBIGUOUS" });
+      expect(db._events.filter((e: any) => e.type === "RETURN_REQUEST_AMBIGUOUS")).toHaveLength(1);
+      expect(db._events.filter((e: any) => e.type === "RETURN_REQUEST_CLAIMED")).toHaveLength(0);
+      // Blind retry blocked, provider not called again.
+      await expect(
+         requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client)),
+      ).rejects.toMatchObject({ code: "COURIER_RETURN_AMBIGUOUS" });
+      expect(client.createReturnRequest).toHaveBeenCalledTimes(1);
+      // Panel confirms it WAS requested -> RETURN_REQUESTED.
+      await reconcileAmbiguousReturn(shipment.id, "panel_confirmed_exists", actor, deps(db, client));
+      expect(db._events.filter((e: any) => e.type === "RETURN_REQUESTED")).toHaveLength(1);
+      await expect(
+         requestSteadfastReturn(shipment.id, "Again", actor, deps(db, client)),
+      ).rejects.toMatchObject({ code: "COURIER_RETURN_ALREADY_REQUESTED" });
+   });
+
+   it("Phase2 M3: panel-confirmed-missing clears ambiguity; definite rejection releases claim", async () => {
+      const db = fakeDb();
+      let calls = 0;
+      const client = okClient({
+         createReturnRequest: vi.fn(async () => {
+            calls++;
+            if (calls === 1) throw new CourierApiError("steadfast", null, "n", "network");
+            if (calls === 2) throw new CourierApiError("steadfast", 400, "rejected", "provider_rejected");
+            return { returnRequestId: "100", requestStatus: "pending", raw: {} };
+         }),
+      });
+      const shipment = await bookShipment(bookInput(), deps(db, client));
+      await expect(
+         requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client)),
+      ).rejects.toMatchObject({ code: "COURIER_RETURN_AMBIGUOUS" });
+      await reconcileAmbiguousReturn(shipment.id, "panel_confirmed_missing", actor, deps(db, client));
+      expect(db._events.filter((e: any) => e.type === "RETURN_REQUEST_AMBIGUOUS")).toHaveLength(0);
+      // Definite rejection: claim released, retry allowed.
+      await expect(
+         requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client)),
+      ).rejects.toMatchObject({ code: "COURIER_API_ERROR" });
+      expect(db._events.filter((e: any) => e.type === "RETURN_REQUEST_CLAIMED")).toHaveLength(0);
+      const ok = await requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client));
+      expect(ok.returnRequest.returnRequestId).toBe("100");
+      expect(calls).toBe(3);
    });
 
    it("M5: consignment ID unique conflict maps to conflict error", async () => {

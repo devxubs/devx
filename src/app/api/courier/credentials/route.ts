@@ -10,6 +10,7 @@ import {
    maybeReencryptStored,
    saveProviderCredentials,
 } from "@src/lib/courier/credentials";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 
 // Courier credential management (Phase 2) — ADMINISTRATOR ONLY.
 //
@@ -36,6 +37,10 @@ export async function GET(request: NextRequest) {
       await maybeReencryptStored(prisma, provider, actor, auditCtx);
    }
    const reveal = request.nextUrl.searchParams.get("reveal");
+   if (reveal) {
+      const limited = courierRateLimit(request, "credential-reveal", actor.id, 20);
+      if (limited) return limited;
+   }
    if (reveal && COURIER_PROVIDER_IDS.includes(reveal as CourierProviderId)) {
       const values = await getStoredCredentialValues(reveal as CourierProviderId);
       return NextResponse.json({ provider: reveal, values });
@@ -50,6 +55,13 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
+   const limited = courierRateLimit(
+      request,
+      "credential-save",
+      auditActorFromContext(gate).id,
+      20,
+   );
+   if (limited) return limited;
 
    let body: unknown;
    try {
