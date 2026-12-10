@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
-   Box, Button, Chip, Divider, Skeleton, Stack, Typography,
+   Box, Button, Divider, Skeleton, Stack, Typography,
 } from "@mui/material";
 import { toast } from "sonner";
 import Icon from "@src/components/Icon";
@@ -70,23 +70,6 @@ function StatusDot({ color }: { color: string }) {
    );
 }
 
-function Metric({ label, value, tone }: {
-   label: string; value: React.ReactNode; tone?: string;
-}) {
-   return (
-      <Box sx={{ minWidth: 0 }}>
-         <Typography variant="caption" color="text.secondary" component="p"
-            sx={{ lineHeight: 1.35, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {label}
-         </Typography>
-         <Typography variant="subtitle2" fontWeight={700} component="p"
-            sx={{ lineHeight: 1.35, color: tone || "text.primary" }}>
-            {value}
-         </Typography>
-      </Box>
-   );
-}
-
 function SummaryCard({ icon, label, value, caption, tone }: {
    icon: string; label: string; value: number; caption: string; tone?: string;
 }) {
@@ -107,22 +90,6 @@ function SummaryCard({ icon, label, value, caption, tone }: {
          </Typography>
       </Box>
    );
-}
-
-function providerStatus(p: ProviderHealth): { label: string; color: string; chipColor: "success" | "warning" | "default" } {
-   if (p.syncState === "unsupported") {
-      return { label: "Create-only · tracking unsupported", color: "text.disabled", chipColor: "default" };
-   }
-   if (p.syncState === "not_configured") {
-      return { label: "Not configured", color: "warning.main", chipColor: "warning" };
-   }
-   if (p.ambiguousShipments > 0 || p.exceptionShipments > 0) {
-      return { label: "Configured · attention needed", color: "error.main", chipColor: "warning" };
-   }
-   if (p.staleShipments > 0) {
-      return { label: "Configured · stale shipments", color: "warning.main", chipColor: "warning" };
-   }
-   return { label: "Configured", color: "success.main", chipColor: "success" };
 }
 
 export default function CourierSyncHealth() {
@@ -182,7 +149,6 @@ export default function CourierSyncHealth() {
          ambiguous: sum((p) => p.ambiguousShipments),
          exceptions: sum((p) => p.exceptionShipments),
          webhookFailed: sum((p) => (p.webhook?.failed || 0) + (p.webhook?.rejected || 0)),
-         configured: list.filter((p) => p.syncState === "configured").length,
       };
    }, [providers]);
 
@@ -275,7 +241,7 @@ export default function CourierSyncHealth() {
                      sx={{ flex: "1 1 150px", minWidth: 140, borderRadius: 1 }} />
                ))}
             </Stack>
-            {[0, 1, 2].map((i) => (
+            {[0, 1].map((i) => (
                <Skeleton key={i} variant="rounded" height={150} sx={{ borderRadius: 1 }} />
             ))}
          </Stack>
@@ -307,140 +273,6 @@ export default function CourierSyncHealth() {
                value={totals.exceptions} caption="Shipments needing attention"
                tone={totals.exceptions > 0 ? "error.main" : undefined} />
          </Stack>
-
-         {/* Provider monitoring */}
-         <Box>
-            <Typography variant="subtitle1" fontWeight={800}>
-               Providers
-            </Typography>
-            <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1.25 }}>
-               {totals.configured} of {providers.length} configured for tracking sync.
-               Unsupported synchronization is labelled, never shown as healthy.
-            </Typography>
-            {providers.length === 0 ? (
-               <Box sx={{ ...cardSx, p: 3, textAlign: "center" }}>
-                  <Typography variant="body2" color="text.secondary">
-                     No courier providers available.
-                  </Typography>
-               </Box>
-            ) : (
-               <Box sx={{
-                  display: "grid", gap: 1.5,
-                  gridTemplateColumns: { xs: "1fr", md: "repeat(2, 1fr)" },
-               }}>
-                  {providers.map((p) => {
-                     const status = providerStatus(p);
-                     return (
-                        <Box key={p.provider} sx={{ ...cardSx, p: 2 }}>
-                           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                              <StatusDot color={status.color} />
-                              <Typography variant="subtitle1" fontWeight={800} sx={{ mr: "auto" }}>
-                                 {p.label}
-                              </Typography>
-                              <Chip size="small" color={status.chipColor} variant="outlined" label={status.label} />
-                           </Stack>
-                           <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-                              {p.trackingSupported && (
-                                 <Chip size="small" variant="outlined" label="Tracking sync" />
-                              )}
-                              {p.pollingSupported && (
-                                 <Chip size="small" variant="outlined" label="Polling" />
-                              )}
-                              {p.webhookSupported ? (
-                                 <Chip size="small" variant="outlined"
-                                    color={p.webhookConfigured ? "success" : "warning"}
-                                    label={p.webhookConfigured ? "Webhook configured" : "Webhook not configured"} />
-                              ) : p.trackingSupported ? (
-                                 <Chip size="small" variant="outlined" label="No webhook support" />
-                              ) : null}
-                           </Stack>
-
-                           {p.trackingSupported ? (
-                              <>
-                                 <Box sx={{
-                                    display: "grid", gap: 1.25, mt: 1.75,
-                                    gridTemplateColumns: "repeat(3, 1fr)",
-                                 }}>
-                                    <Metric label="Active" value={p.activeShipments} />
-                                    <Metric label="Pending sync" value={p.pendingSync}
-                                       tone={p.pendingSync > 0 ? "warning.main" : undefined} />
-                                    <Metric label="Stale" value={p.staleShipments}
-                                       tone={p.staleShipments > 0 ? "warning.main" : undefined} />
-                                    <Metric label="Never synced" value={p.neverSyncedShipments}
-                                       tone={p.neverSyncedShipments > 0 ? "warning.main" : undefined} />
-                                    <Metric label="Ambiguous" value={p.ambiguousShipments}
-                                       tone={p.ambiguousShipments > 0 ? "error.main" : undefined} />
-                                    <Metric label="Exceptions" value={p.exceptionShipments}
-                                       tone={p.exceptionShipments > 0 ? "error.main" : undefined} />
-                                 </Box>
-                                 <Divider sx={{ my: 1.5 }} />
-                                 <Stack spacing={0.5}>
-                                    <Stack direction="row" justifyContent="space-between" spacing={1}>
-                                       <Typography variant="caption" color="text.secondary">Last successful sync</Typography>
-                                       <Typography variant="caption" fontWeight={600}>{when(p.lastSuccessfulSyncAt)}</Typography>
-                                    </Stack>
-                                    <Stack direction="row" justifyContent="space-between" spacing={1}>
-                                       <Typography variant="caption" color="text.secondary">Last failed sync</Typography>
-                                       <Typography variant="caption" fontWeight={600}
-                                          color={p.lastFailedSyncAt ? "error.main" : "text.primary"}>
-                                          {when(p.lastFailedSyncAt)}
-                                       </Typography>
-                                    </Stack>
-                                    {p.lastSyncFailure && (
-                                       <Typography variant="caption" color="error.main" component="p">
-                                          {p.lastSyncFailure}
-                                       </Typography>
-                                    )}
-                                 </Stack>
-                                 {p.webhook && (
-                                    <>
-                                       <Divider sx={{ my: 1.5 }} />
-                                       <Typography variant="caption" fontWeight={700}
-                                          sx={{ textTransform: "uppercase", letterSpacing: 0.4 }}>
-                                          Webhooks
-                                       </Typography>
-                                       <Box sx={{
-                                          display: "grid", gap: 1.25, mt: 0.75,
-                                          gridTemplateColumns: "repeat(4, 1fr)",
-                                       }}>
-                                          <Metric label="Received" value={p.webhook.received} />
-                                          <Metric label="Duplicates" value={p.webhook.duplicates} />
-                                          <Metric label="Rejected" value={p.webhook.rejected}
-                                             tone={p.webhook.rejected > 0 ? "warning.main" : undefined} />
-                                          <Metric label="Failed" value={p.webhook.failed}
-                                             tone={p.webhook.failed > 0 ? "error.main" : undefined} />
-                                       </Box>
-                                       <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.75 }}>
-                                          Last received: {when(p.webhook.lastReceivedAt)}
-                                       </Typography>
-                                    </>
-                                 )}
-                              </>
-                           ) : (
-                              <Box sx={{ mt: 1.5 }}>
-                                 <Typography variant="body2" color="text.secondary" component="p">
-                                    Create-only provider — no documented tracking/status API.
-                                    Booked shipments stay active until resolved manually;
-                                    synchronization health cannot be verified.
-                                 </Typography>
-                                 <Box sx={{
-                                    display: "grid", gap: 1.25, mt: 1.5,
-                                    gridTemplateColumns: "repeat(3, 1fr)",
-                                 }}>
-                                    <Metric label="Active" value={p.activeShipments} />
-                                    <Metric label="Ambiguous" value={p.ambiguousShipments}
-                                       tone={p.ambiguousShipments > 0 ? "error.main" : undefined} />
-                                    <Metric label="Exceptions" value={p.exceptionShipments}
-                                       tone={p.exceptionShipments > 0 ? "error.main" : undefined} />
-                                 </Box>
-                              </Box>
-                           )}
-                        </Box>
-                     );
-                  })}
-               </Box>
-            )}
-         </Box>
 
          {/* Failed & exception monitoring — actual records only */}
          <Box sx={{ ...cardSx, p: 2 }}>
