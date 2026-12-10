@@ -498,7 +498,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          case "appearance":
             return <AppearanceTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} />;
          case "courier":
-            return <CourierTab values={formValues} onConfigChange={handleConfigChange} />;
+            return <CourierTab values={formValues} onConfigChange={handleConfigChange} onSave={handleSave} />;
          case "chat":
             // ChatTab hosts the device-local chat preferences
             // for every role, plus the store-wide notification

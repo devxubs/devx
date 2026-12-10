@@ -207,9 +207,7 @@ export default function CourierCredentialModal({
          open={open}
          onClose={onClose}
          title={
-            editMode
-               ? `Edit ${health.label} Credentials`
-               : `Configure ${health.label}`
+            `Configure ${health.label} API`
          }
          closeIcon
          size="md"
@@ -359,7 +357,7 @@ export default function CourierCredentialModal({
                onClick={handleSave}
                disabled={saving}
             >
-               {saving ? "Saving…" : "Save Credentials"}
+               {saving ? "Saving…" : "Save Connection"}
             </Button>
          </Stack>
       </CustomModal>

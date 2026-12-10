@@ -421,6 +421,7 @@ export const COURIER_MODULE_ENABLED_KEY = "courierModuleEnabled";
 export const DEFAULT_COURIER_NOTE_KEY = "defaultCourierNote";
 export const DEFAULT_COD_CHARGE_PERCENT_KEY = "defaultCodChargePercent";
 export const DEFAULT_PARCEL_WEIGHT_KEY = "defaultParcelWeightKg";
+export const DEFAULT_SEND_ITEM_DESCRIPTION_KEY = "defaultSendItemDescription";
 
 function cfgRecord(customConfig: unknown): Record<string, unknown> {
    return customConfig && typeof customConfig === "object" && !Array.isArray(customConfig)
@@ -450,6 +451,10 @@ export function resolveDefaultParcelWeightKg(customConfig: unknown): number | nu
    return Number.isFinite(n) && n >= 0.5 && n <= 10 ? n : null;
 }
 
+export function resolveDefaultSendItemDescription(customConfig: unknown): boolean {
+   return cfgRecord(customConfig)[DEFAULT_SEND_ITEM_DESCRIPTION_KEY] === true;
+}
+
 export type CourierGeneralValidation = { ok: true } | { ok: false; message: string };
 
 /** Validate Phase 3 general courier keys inside a customConfig payload. */
@@ -472,6 +477,9 @@ export function validateCourierGeneralConfigInConfig(customConfig: unknown): Cou
             return { ok: false, message: `${DEFAULT_COD_CHARGE_PERCENT_KEY} must be between 0 and 100.` };
          }
       }
+   }
+   if (DEFAULT_SEND_ITEM_DESCRIPTION_KEY in cfg && typeof cfg[DEFAULT_SEND_ITEM_DESCRIPTION_KEY] !== "boolean") {
+      return { ok: false, message: `${DEFAULT_SEND_ITEM_DESCRIPTION_KEY} must be true or false.` };
    }
    if (DEFAULT_PARCEL_WEIGHT_KEY in cfg) {
       const v = cfg[DEFAULT_PARCEL_WEIGHT_KEY];

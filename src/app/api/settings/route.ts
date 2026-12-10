@@ -163,6 +163,7 @@ export async function GET(request: NextRequest) {
             "defaultCourierNote",
             "defaultCodChargePercent",
             "defaultParcelWeightKg",
+            "defaultSendItemDescription",
             "defaultExpenseCategory",
             "stockOutProductCanOrder",
             "outOfStockCanSubmitCourier",

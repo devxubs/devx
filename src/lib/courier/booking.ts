@@ -47,6 +47,7 @@ import {
    resolveCourierModuleEnabled,
    resolveDefaultCourierNote,
    resolveDefaultParcelWeightKg,
+   resolveDefaultSendItemDescription,
 } from "@src/lib/courierSubmission";
 
 export interface BookingDeps {
@@ -116,7 +117,11 @@ async function loadBookingDefaults(db: any, provider: CourierProviderId) {
       generalWeightKg: resolveDefaultParcelWeightKg(customConfig),
       invoicePrefix: typeof deliveryConfig?.invoicePrefix === "string" ? deliveryConfig.invoicePrefix : null,
       providerWeightKg: typeof deliveryConfig?.defaultWeightKg === "number" ? deliveryConfig.defaultWeightKg : null,
-      sendItemDescription: deliveryConfig?.sendItemDescription === true,
+      // Provider legacy override wins when explicitly set;
+      // otherwise the centralized general default applies.
+      sendItemDescription: typeof deliveryConfig?.sendItemDescription === "boolean"
+         ? deliveryConfig.sendItemDescription
+         : resolveDefaultSendItemDescription(customConfig),
       providerNote: typeof deliveryConfig?.defaultNote === "string" ? deliveryConfig.defaultNote : null,
    };
 }

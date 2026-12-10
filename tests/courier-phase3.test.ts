@@ -5,6 +5,7 @@ import {
    resolveCourierModuleEnabled,
    resolveDefaultCodChargePercent,
    resolveDefaultParcelWeightKg,
+   resolveDefaultSendItemDescription,
    validateCourierGeneralConfigInConfig,
 } from "@src/lib/courierSubmission";
 import { applyInvoicePrefix, validateDeliveryConfig } from "@src/lib/courier/providers";
@@ -35,6 +36,10 @@ describe("general courier config", () => {
       expect(validateCourierGeneralConfigInConfig({ courierModuleEnabled: "yes" }).ok).toBe(false);
       expect(validateCourierGeneralConfigInConfig({ defaultParcelWeightKg: 0.1 }).ok).toBe(false);
       expect(validateCourierGeneralConfigInConfig({ defaultCodChargePercent: 2, defaultCourierNote: "hi" }).ok).toBe(true);
+      expect(resolveDefaultSendItemDescription({ defaultSendItemDescription: true })).toBe(true);
+      expect(resolveDefaultSendItemDescription({})).toBe(false);
+      expect(validateCourierGeneralConfigInConfig({ defaultSendItemDescription: "yes" }).ok).toBe(false);
+      expect(validateCourierGeneralConfigInConfig({ defaultSendItemDescription: true }).ok).toBe(true);
    });
 });
 

@@ -4,7 +4,6 @@ import { Button, Stack, TextField, Typography } from "@mui/material";
 import { toast } from "sonner";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
-import CustomSwitch from "@src/components/CustomSwitch";
 import SettingsField from "./SettingsField";
 import { COURIER_REGISTRY_NAMES, isApiRegistryName } from "@src/lib/courierSubmission";
 import { PROVIDER_FIELDS } from "./CourierCredentialModal";
@@ -20,12 +19,15 @@ export interface CourierProviderView {
    createdAt: string; updatedAt: string;
 }
 
-export default function CourierProviderModal({ open, provider, readOnly, existingProviders, onSelectExisting, onClose, onSaved, extraContent }: {
-   open: boolean; provider: CourierProviderView | null; readOnly?: boolean;
+// Add Courier only. Provider names are immutable and come from
+// the predefined registry — no custom provider creation. Shared
+// settings live in General Courier Settings, invoice prefix in
+// the accordion, API credentials in the Configure modal.
+export default function CourierProviderModal({ open, existingProviders, onSelectExisting, onClose, onSaved }: {
+   open: boolean;
    existingProviders?: CourierProviderView[];
    onSelectExisting?: (provider: CourierProviderView) => void;
    onClose: () => void; onSaved: () => void;
-   extraContent?: React.ReactNode;
 }) {
    const [form, setForm] = useState<Record<string, any>>({});
    const [saving, setSaving] = useState(false);
@@ -34,20 +36,17 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
    const [credValues, setCredValues] = useState<Record<string, string>>({});
    useEffect(() => {
       if (!open) return;
-      setError(null); setSaving(false); setCredValues({}); setSelection(provider ? provider.name : null);
-      setForm(provider ? {
-         ...provider,
-         deliveryConfig: provider.deliveryConfig ?? {},
-      } : {
+      setError(null); setSaving(false); setCredValues({}); setSelection(null);
+      setForm({
          name: "", displayName: "", description: "", logoUrl: "", websiteUrl: "",
          supportPhone: "", supportEmail: "", supportAddress: "",
          integrationType: "MANUAL", adapterId: "steadfast", isActive: false,
          trackingEnabled: true, trackingUrlTemplate: "", sortOrder: 0, deliveryConfig: {},
       });
-   }, [open, provider]);
+   }, [open]);
    const set = (key: string, value: any) => setForm((f) => ({ ...f, [key]: value }));
 
-   const credFields = !provider && form.integrationType === "API" && form.adapterId
+   const credFields = form.integrationType === "API" && form.adapterId
       ? (PROVIDER_FIELDS[form.adapterId] ?? []) : [];
    const save = async () => {
       if (!String(form.name ?? "").trim()) { toast.error("Courier name is required."); return; }
@@ -58,8 +57,8 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
       }
       setSaving(true); setError(null);
       try {
-         const res = await fetch(provider ? `/api/courier/providers/${provider.id}` : "/api/courier/providers", {
-            method: provider ? "PUT" : "POST",
+         const res = await fetch("/api/courier/providers", {
+            method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(form),
          });
@@ -85,22 +84,15 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
       } finally { setSaving(false); }
    };
 
-   const text = (key: string, label: string, helper?: string) => (
-      <SettingsField key={key} width="full" label={label} helper={helper}>
-         <TextField size="small" fullWidth disabled={readOnly} value={form[key] ?? ""}
-            onChange={(e) => set(key, e.target.value)} />
-      </SettingsField>
-   );
-
    return (
       <CustomModal open={open} onClose={onClose} closeIcon size="md"
-         title={readOnly ? (provider?.displayName || provider?.name || "Courier") : provider ? `Edit ${provider.name}` : "Add Courier"}
+         title="Add Courier"
          sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}>
          <Stack spacing={2} sx={{ overflowY: "auto", py: 1, pr: 0.5 }}>
-            {!provider && !readOnly && (
-               <SettingsField width="full" label="Select Courier" helper="Steadfast and Pathao have API integrations. All other couriers are added as Manual providers (no API booking) until an integration is verified.">
+            {(
+               <SettingsField width="full" label="Select Courier" helper="Steadfast and Pathao have API integrations. Other registered couriers have no API booking until an integration is verified.">
                   <CustomAutocomplete arrow size="small"
-                     options={[...COURIER_REGISTRY_NAMES, "Manual / Custom Courier"]}
+                     options={[...COURIER_REGISTRY_NAMES]}
                      value={selection}
                      onChange={(next: any) => {
                         setSelection(next);
@@ -111,19 +103,15 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
                         if (next && isApiRegistryName(next)) {
                            setForm((f) => ({ ...f, name: next, displayName: `${next} Courier`,
                               integrationType: "API", adapterId: next.toLowerCase() }));
-                        } else if (next === "Manual / Custom Courier") {
-                           setForm((f) => ({ ...f, name: "", displayName: "", integrationType: "MANUAL", adapterId: null }));
                         } else if (next) {
                            // Registry courier without a verified API
-                           // adapter: manual provider, never fake API.
+                           // adapter: assignment only, never fake API.
                            setForm((f) => ({ ...f, name: next, displayName: next, integrationType: "MANUAL", adapterId: null }));
                         }
                      }} />
                </SettingsField>
             )}
-            {(provider || readOnly || selection) && (<>
-            <Typography variant="subtitle2" fontWeight={700}>Basic Information</Typography>
-            {text("name", "Courier Name *", "Assignment name written to orders. Must be unique.")}
+            {selection && (<>
             {credFields.length > 0 ? (<>
                <Typography variant="subtitle2" fontWeight={700}>API Credentials</Typography>
                {credFields.map((f) => (
@@ -137,27 +125,18 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
                <Typography variant="caption" color="text.secondary">
                   API credentials are managed in Configure and stored encrypted.
                </Typography>
-            ) : selection && selection !== "Manual / Custom Courier" ? (
+            ) : selection ? (
                <Typography variant="caption" color="text.secondary">
-                  {form.name} has no verified API integration in DevX POS yet. It will be added as a Manual courier for assignment only — no API booking or connection test.
+                  {form.name} has no verified API integration in DevX POS yet. It will be added for courier assignment only — no API booking or connection test.
                </Typography>
             ) : null}
-            {provider && (
-               <Typography variant="caption" color="text.secondary">
-                  Created {new Date(provider.createdAt).toLocaleString()} · Updated {new Date(provider.updatedAt).toLocaleString()}
-                  {provider.lastTestAt ? ` · Last test ${new Date(provider.lastTestAt).toLocaleString()}: ${provider.lastTestOk ? "passed" : "failed"}` : ""}
-               </Typography>
-            )}
             </>)}
-            {extraContent}
          </Stack>
          <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ pt: 2 }}>
             <Button variant="outlined" size="small" onClick={onClose} disabled={saving}>Cancel</Button>
-            {!readOnly && (
-               <Button variant="contained" size="small" onClick={() => void save()} disabled={saving}>
-                  {saving ? "Saving…" : "Save Courier"}
-               </Button>
-            )}
+            <Button variant="contained" size="small" onClick={() => void save()} disabled={saving}>
+               {saving ? "Saving…" : "Add Courier"}
+            </Button>
          </Stack>
       </CustomModal>
    );
