@@ -38,7 +38,7 @@ import InvoicesTab from "../Tabs/InvoicesTab";
 import PermissionsTab from "../Tabs/PermissionsTab";
 import AppearanceTab from "../Tabs/AppearanceTab";
 import SystemTab from "../Tabs/SystemTab";
-import CourierTab from "../Tabs/CourierTab";
+import CourierTab, { type CourierProviderEdit } from "../Tabs/CourierTab";
 import ChatTab from "../Tabs/ChatTab";
 import SecurityTab from "../Tabs/SecurityTab";
 import ProfileTab from "../Tabs/ProfileTab";
@@ -204,6 +204,12 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [limitedMode, pageTab]);
    const [formValues, setFormValues] = useState<any>({});
+   // Courier accordion (per-provider Invoice Prefix) edits live
+   // here, not in CourierTab, so unsaved changes survive panel
+   // and tab switching and are written by the main Settings
+   // Save below — one save operation, no autosave.
+   const [courierProviderEdits, setCourierProviderEdits] =
+      useState<Record<string, CourierProviderEdit>>({});
    const [isSaving, setIsSaving] = useState(false);
    const [searchQuery, setSearchQuery] = useState("");
    // Phase A (2026-12-05): settings search — selecting a
@@ -316,10 +322,14 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       }
    }, [settings]);
 
+   const courierEditsDirty = Object.values(courierProviderEdits).some(
+      (edit) =>
+         edit.invoicePrefix.trim() !== edit.originalInvoicePrefix.trim(),
+   );
    const isDirty =
       (canUpdate || limitedMode) &&
       !loading &&
-      isSettingsFormDirty(formValues, baseline);
+      (isSettingsFormDirty(formValues, baseline) || courierEditsDirty);
 
    // RP-4: warn on refresh / tab close / hard navigation while
    // dirty (the browser's native beforeunload prompt). The
@@ -351,6 +361,73 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             [key]: value,
          },
       }));
+   };
+
+   const handleCourierProviderEdit = (
+      provider: { id: string; name: string; deliveryConfig?: any },
+      invoicePrefix: string,
+   ) => {
+      setCourierProviderEdits((prev) => {
+         const existing = prev[provider.id];
+         return {
+            ...prev,
+            [provider.id]: {
+               invoicePrefix,
+               originalInvoicePrefix:
+                  existing?.originalInvoicePrefix ??
+                  provider.deliveryConfig?.invoicePrefix ??
+                  "",
+               deliveryConfig:
+                  existing?.deliveryConfig ?? provider.deliveryConfig ?? {},
+               providerName: provider.name,
+            },
+         };
+      });
+   };
+
+   // Writes only genuinely changed provider edits, sequentially,
+   // as part of the main save. Successful entries re-baseline in
+   // place (value stays visible, no longer dirty); failures stay
+   // dirty so nothing is silently lost.
+   const saveCourierProviderEdits = async (): Promise<string | null> => {
+      const dirty = Object.entries(courierProviderEdits).filter(
+         ([, edit]) =>
+            edit.invoicePrefix.trim() !== edit.originalInvoicePrefix.trim(),
+      );
+      for (const [providerId, edit] of dirty) {
+         const savedPrefix = edit.invoicePrefix.trim() || null;
+         try {
+            const res = await fetch(`/api/courier/providers/${providerId}`, {
+               method: "PUT",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({
+                  deliveryConfig: {
+                     ...edit.deliveryConfig,
+                     invoicePrefix: savedPrefix,
+                  },
+               }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+               return data?.error || `Could not save ${edit.providerName} settings.`;
+            }
+         } catch {
+            return `Could not save ${edit.providerName} settings.`;
+         }
+         setCourierProviderEdits((prev) => ({
+            ...prev,
+            [providerId]: {
+               ...prev[providerId],
+               invoicePrefix: savedPrefix ?? "",
+               originalInvoicePrefix: savedPrefix ?? "",
+               deliveryConfig: {
+                  ...prev[providerId].deliveryConfig,
+                  invoicePrefix: savedPrefix,
+               },
+            },
+         }));
+      }
+      return null;
    };
 
    const handleSave = async () => {
@@ -401,18 +478,28 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
             await refreshSettings();
             return;
          }
-         const success = await updateSettings(formValues);
-         if (success) {
-            toast.success("Store settings saved and updated successfully!");
-            // The context now holds the saved settings; the sync
-            // effect above re-populates the form and the baseline
-            // from it, which clears the dirty state. On failure
-            // nothing is touched — edits and the dirty state stay.
-         } else {
+         const formDirty = isSettingsFormDirty(formValues, baseline);
+         const success = formDirty ? await updateSettings(formValues) : true;
+         if (!success) {
             const serverError = getLastSaveError();
             toast.error(serverError
                   ? `Failed to save settings: ${serverError}`
                   : "Failed to save settings. Please try again.");
+            return;
+         }
+         // Same save operation: courier accordion edits are
+         // written now, under the main Save loading state. The
+         // context round-trip re-baselines the form; courier
+         // entries re-baseline in saveCourierProviderEdits.
+         const courierError = await saveCourierProviderEdits();
+         if (courierError) {
+            toast.error(
+               formDirty
+                  ? `Settings saved, but courier settings failed: ${courierError}`
+                  : `Failed to save courier settings: ${courierError}`,
+            );
+         } else {
+            toast.success("Store settings saved and updated successfully!");
          }
       } catch {
          toast.error("An unexpected error occurred while saving.");
@@ -430,6 +517,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
       if (baseline) {
          setFormValues(JSON.parse(JSON.stringify(baseline)));
       }
+      setCourierProviderEdits({});
       setDiscardOpen(false);
       // Embedded close flow: a close requested while dirty runs
       // through this same confirmation; confirming completes it.
@@ -460,6 +548,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
    const handleResetDefaults = async (): Promise<boolean> => {
       const ok = await resetSettings();
       if (ok) {
+         setCourierProviderEdits({});
          toast.success("Settings reset to factory defaults.");
       }
       return ok;
@@ -498,7 +587,7 @@ const Layout = ({ embedded = false, onClose, registerCloseHandler }: LayoutProps
          case "appearance":
             return <AppearanceTab values={formValues} onChange={handleChange} onConfigChange={handleConfigChange} />;
          case "courier":
-            return <CourierTab values={formValues} onConfigChange={handleConfigChange} onSave={handleSave} />;
+            return <CourierTab values={formValues} onConfigChange={handleConfigChange} providerEdits={courierProviderEdits} onProviderEditChange={handleCourierProviderEdit} />;
          case "chat":
             // ChatTab hosts the device-local chat preferences
             // for every role, plus the store-wide notification

@@ -87,7 +87,6 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
    E("courier", "Courier", "Courier Providers", "Steadfast and Pathao API credentials"),
    E("courier", "Courier", "Default Courier", "Courier name pre-filled when assigning orders"),
    E("courier", "Courier", "Default Courier Status"),
-   E("courier", "Courier", "Advanced Configuration"),
 
    // Notifications & System
    E("system", "Notifications & System", "Default Notification Sound", "Sound for non-chat notifications"),

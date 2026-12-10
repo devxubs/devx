@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import {
    Box,
    Button,
-   Chip,
    CircularProgress,
    Collapse,
    Divider,
@@ -33,10 +32,18 @@ import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
 
+export interface CourierProviderEdit {
+   invoicePrefix: string;
+   originalInvoicePrefix: string;
+   deliveryConfig: any;
+   providerName: string;
+}
+
 interface CourierTabProps {
    values: any;
    onConfigChange: (key: string, value: any) => void;
-   onSave?: () => void;
+   providerEdits: Record<string, CourierProviderEdit>;
+   onProviderEditChange: (provider: CourierProviderView, invoicePrefix: string) => void;
 }
 
 const COURIER_STATUS_OPTIONS: { value: string; name: string }[] = [
@@ -91,14 +98,6 @@ function SectionHeader({
       </Box>
    );
 }
-
-/** Small, subtle status chip — outlined, never a filled block. */
-const chipSx = {
-   height: 20,
-   fontSize: 10.5,
-   fontWeight: 600,
-   "& .MuiChip-label": { px: 0.75 },
-} as const;
 
 /** Compact row action (Configure / Edit / Test Connection). */
 const actionButtonSx = {
@@ -260,43 +259,32 @@ function EncryptionNotice({
  * Courier Settings below; legacy per-provider values in
  * deliveryConfig are still honored at booking time.
  */
-function ProviderSettingsForm({ provider, onSaved }: { provider: CourierProviderView; onSaved: () => void }) {
+function ProviderSettingsForm({
+   provider,
+   edit,
+   onEditChange,
+}: {
+   provider: CourierProviderView;
+   edit?: CourierProviderEdit;
+   onEditChange: (provider: CourierProviderView, invoicePrefix: string) => void;
+}) {
    const dc: any = provider.deliveryConfig ?? {};
-   const [invoicePrefix, setInvoicePrefix] = useState(dc.invoicePrefix ?? "");
-   const [saving, setSaving] = useState(false);
-   const save = async () => {
-      setSaving(true);
-      try {
-         const res = await fetch(`/api/courier/providers/${provider.id}`, {
-            method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ deliveryConfig: {
-               ...dc,
-               invoicePrefix: invoicePrefix.trim() || null,
-            } }),
-         });
-         const data = await res.json().catch(() => ({}));
-         if (!res.ok) throw new Error(data?.error || "Could not save courier settings.");
-         toast.success(`${provider.name} settings saved.`);
-         onSaved();
-      } catch (err) {
-         toast.error(err instanceof Error ? err.message : "Could not save courier settings.");
-      } finally { setSaving(false); }
-   };
+   // Controlled by the Settings page: edits live in the parent
+   // form state, survive panel/tab switching, and are written
+   // by the main Settings Save — no per-accordion save button
+   // and no autosave on open/close/change.
+   const invoicePrefix = edit?.invoicePrefix ?? dc.invoicePrefix ?? "";
    return (
       <Stack spacing={1.25} sx={{ pt: 1 }}>
          <SettingsField label="Invoice Prefix" helper="Tokens: {order_date}, {id_mask}. Prepended to the order reference.">
-            <TextField size="small" fullWidth value={invoicePrefix} onChange={(e) => setInvoicePrefix(e.target.value)} />
+            <TextField size="small" fullWidth value={invoicePrefix}
+               onChange={(e) => onEditChange(provider, e.target.value)} />
          </SettingsField>
-         <Box>
-            <Button size="small" variant="outlined" sx={actionButtonSx} disabled={saving} onClick={() => void save()}>
-               {saving ? "Saving…" : "Save Settings"}
-            </Button>
-         </Box>
       </Stack>
    );
 }
 
-export default function CourierTab({ values, onConfigChange, onSave }: CourierTabProps) {
+export default function CourierTab({ values, onConfigChange, providerEdits, onProviderEditChange }: CourierTabProps) {
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
@@ -306,7 +294,6 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
    const [configureTarget, setConfigureTarget] = useState<CourierProviderView | null>(null);
    const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
    const [testing, setTesting] = useState<string | null>(null);
-   const [advancedOpen, setAdvancedOpen] = useState(false);
    const [dynamicProviders, setDynamicProviders] = useState<CourierProviderView[]>([]);
    const [providerModal, setProviderModal] = useState<{ provider: CourierProviderView | null; readOnly: boolean } | null>(null);
    const [providerError, setProviderError] = useState<string | null>(null);
@@ -549,8 +536,9 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                                  </Typography>
                               )}
                               {credentials && (
-                                 <ProviderSettingsForm key={`${provider.id}-${provider.updatedAt}`}
-                                    provider={provider} onSaved={() => void loadProviders()} />
+                                 <ProviderSettingsForm key={provider.id}
+                                    provider={provider} edit={providerEdits[provider.id]}
+                                    onEditChange={onProviderEditChange} />
                               )}
                               {credentials && (
                                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap justifyContent="flex-end">
@@ -660,13 +648,6 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                      onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
                      inputProps={{ min: 0, max: 100, step: 0.1 }} />
                </SettingsField>
-            {onSave && (
-               <Box>
-                  <Button size="small" variant="outlined" sx={actionButtonSx} onClick={onSave}>
-                     Save Settings
-                  </Button>
-               </Box>
-            )}
          </Stack>
 
          <Divider />
@@ -675,7 +656,7 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
          <Stack spacing={1.5}>
             <SectionHeader
                title="Live API Booking"
-               description="Booking is explicit per order and never happens on courier selection. All switches default off; only an administrator can change them."
+               description="Booking is manual per order. All switches default off and are admin-controlled."
             />
             {credentials === null ? (
                <Typography variant="caption" color="text.secondary">
@@ -716,111 +697,8 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                         />
                      </Stack>
                   ))}
-                  <Typography variant="caption" color="text.secondary">
-                     Changes apply when Settings are saved. Enabling
-                     booking creates real parcels and charges — verify
-                     credentials and provider contracts first.
-                  </Typography>
                </Stack>
             )}
-         </Stack>
-
-         <Divider />
-
-         {/* ── Advanced Configuration (collapsed) ────────────── */}
-         <Stack spacing={1}>
-            <Stack
-               direction="row"
-               spacing={1}
-               alignItems="center"
-               role="button"
-               aria-expanded={advancedOpen}
-               onClick={() => setAdvancedOpen((v) => !v)}
-               sx={{ cursor: "pointer", width: "fit-content", borderRadius: 1 }}
-            >
-               <Typography variant="subtitle1" fontWeight={700}>
-                  Advanced Configuration
-               </Typography>
-               <Box
-                  sx={{
-                     display: "flex",
-                     color: "text.secondary",
-                     transform: advancedOpen ? "rotate(180deg)" : "none",
-                     transition: "transform 200ms ease",
-                  }}
-               >
-                  <Icon icon="solar:alt-arrow-down-bold" size="small" />
-               </Box>
-            </Stack>
-            <Collapse in={advancedOpen}>
-               <Stack spacing={1.5} sx={{ pt: 1 }}>
-                  <Stack spacing={0.5}>
-                     <Stack
-                        direction="row"
-                        spacing={1}
-                        alignItems="center"
-                     >
-                        <Typography variant="body2" fontWeight={600}>
-                           Live API booking
-                        </Typography>
-                        <Chip
-                           size="small"
-                           variant="outlined"
-                           label={status?.liveBookingEnabled ? "Enabled" : "Disabled"}
-                           sx={chipSx}
-                        />
-                     </Stack>
-                     {!status?.liveBookingEnabled && (
-                        <Typography
-                           variant="caption"
-                           color="text.secondary"
-                           component="p"
-                        >
-                           Booking stays disabled until the provider contracts
-                           are verified against live merchant accounts.
-                           Assignment records the courier name only.
-                        </Typography>
-                     )}
-                     <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        component="p"
-                     >
-                        A complete stored credential set takes precedence over
-                        environment variables (STEADFAST_* / PATHAO_*); the two
-                        are never mixed. Base URLs are restricted to official
-                        provider hosts.
-                     </Typography>
-                  </Stack>
-                  <Box>
-                     <Typography variant="body2" fontWeight={600} mb={0.5}>
-                        Internal courier statuses
-                     </Typography>
-                     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                        {COURIER_STATUSES.map((s) => (
-                           <Chip
-                              key={s}
-                              size="small"
-                              variant="outlined"
-                              label={s}
-                              sx={chipSx}
-                           />
-                        ))}
-                     </Stack>
-                  </Box>
-                  <Box>
-                     <Button
-                        variant="outlined"
-                        size="small"
-                        href="/admin/reports"
-                        startIcon={<Icon icon="solar:chart-2-bold-duotone" size="small" />}
-                        sx={actionButtonSx}
-                     >
-                        Open Reports — Courier tab
-                     </Button>
-                  </Box>
-               </Stack>
-            </Collapse>
          </Stack>
 
          <CustomModal open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} closeIcon size="sm"
