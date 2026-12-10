@@ -7,6 +7,8 @@ import {
    releaseReconcileLock,
 } from "@src/lib/courier/booking";
 import { loadAutomationConfig } from "@src/lib/courier/automation";
+import { auditActorFromContext } from "@src/lib/audit";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 import { runAutoRetries } from "@src/lib/courier/autoRetry";
 
 // Scheduled shipment reconciliation (Phase C3). Invoke every
@@ -15,10 +17,9 @@ import { runAutoRetries } from "@src/lib/courier/autoRetry";
 // Overlap guard is database-backed (atomic CAS on the
 // StoreSetting singleton, 10-minute expiry) and therefore safe
 // across multiple server instances sharing one database; the
-// in-process flag is only a fast path. State application is
-// idempotent, so even a lock lost to a mid-run Settings save
-// causes at most bounded duplicate status reads — never
-// duplicate bookings.
+// in-process flag is only a fast path. The settings route
+// preserves the stored lock across generic saves. State
+// application is idempotent.
 
 let running = false;
 
@@ -34,10 +35,14 @@ function cronAuthorized(request: NextRequest): boolean {
 }
 
 export async function POST(request: NextRequest) {
+   let actorId = "cron";
    if (!cronAuthorized(request)) {
       const gate = await requireAdmin(request);
       if (gate instanceof NextResponse) return gate;
+      actorId = auditActorFromContext(gate).id ?? "admin";
    }
+   const limited = courierRateLimit(request, "reconcile", actorId, 10);
+   if (limited) return limited;
    if (running) {
       return NextResponse.json(
          { ok: true, skipped: "already running" },

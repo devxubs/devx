@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@src/lib/auth";
+import { auditActorFromContext } from "@src/lib/audit";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 import { prisma } from "@src/lib/prisma";
 import { getAllProviderHealth } from "@src/lib/courier/credentials";
 import {
@@ -17,11 +19,15 @@ import {
 export async function GET(request: NextRequest) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
+   const limited = courierRateLimit(
+      request, "sync-health", auditActorFromContext(gate).id, 60,
+   );
+   if (limited) return limited;
 
-   const [shipments, health, auditRows] = await Promise.all([
+   const [scannedShipments, health, scannedAuditRows] = await Promise.all([
       prisma.courierShipment.findMany({
          orderBy: { createdAt: "desc" },
-         take: 2000,
+         take: 2001,
          select: {
             id: true, provider: true, bookingState: true,
             shipmentState: true, lastSyncAt: true, createdAt: true,
@@ -35,7 +41,7 @@ export async function GET(request: NextRequest) {
       prisma.auditLog.findMany({
          where: { entityType: "COURIER_WEBHOOK" },
          orderBy: { createdAt: "desc" },
-         take: 200,
+         take: 201,
          select: {
             entityId: true, entityCustomId: true,
             changes: true, createdAt: true,
@@ -43,6 +49,10 @@ export async function GET(request: NextRequest) {
       }).catch(() => []),
    ]);
 
+   const scanTruncated =
+      scannedShipments.length > 2000 || scannedAuditRows.length > 200;
+   const shipments = scannedShipments.slice(0, 2000);
+   const auditRows = scannedAuditRows.slice(0, 200);
    const configured: Partial<Record<SyncProviderId, boolean>> = {};
    for (const entry of health as any[]) {
       configured[entry.provider as SyncProviderId] =
@@ -71,6 +81,7 @@ export async function GET(request: NextRequest) {
       // and is never claimed here.
       cronSecretConfigured: Boolean(process.env.CRON_SECRET?.trim()),
       scannedShipments: shipments.length,
+      scanTruncated,
       generatedAt: new Date().toISOString(),
    });
 }

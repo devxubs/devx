@@ -50,7 +50,7 @@ import {
    resolvePathaoWeightKg,
 } from "./shipmentState";
 import type { CreateConsignmentInput } from "./types";
-import { applyInvoicePrefix } from "./providers";
+import { applyInvoicePrefix, hasActiveApiProvider } from "./providers";
 import { shipmentExceptionReasons } from "./shipmentView";
 import {
    resolveCourierModuleEnabled,
@@ -136,7 +136,8 @@ async function loadBookingDefaults(db: any, provider: CourierProviderId) {
    } catch { /* defaults are a convenience */ }
    try {
       const row = await db.courierProvider.findFirst({
-         where: { adapterId: provider }, select: { deliveryConfig: true },
+         where: { adapterId: provider, integrationType: "API", isActive: true },
+         select: { deliveryConfig: true },
       });
       deliveryConfig = row?.deliveryConfig ?? null;
    } catch { /* provider table may be unavailable */ }
@@ -175,6 +176,15 @@ async function assertBookable(
       throw bookingError(
          "COURIER_MODULE_DISABLED",
          "The courier module is disabled in Settings → Courier. Manual courier assignment remains available.",
+      );
+   }
+   // An active API CourierProvider row is required: env-only
+   // credentials (never added in Settings) or a deactivated
+   // provider must not book, even with switches on.
+   if (!(await hasActiveApiProvider(db, provider))) {
+      throw bookingError(
+         "COURIER_PROVIDER_NOT_ACTIVE",
+         `${PROVIDER_LABELS[provider]} is not an active API courier. Add and activate it in Settings \u2192 Courier before booking.`,
       );
    }
    if (!isProviderBookable(provider, configured, switches)) {
@@ -879,36 +889,56 @@ export async function applyProviderStatus(
    eventType = "STATUS_CHANGED",
 ): Promise<any> {
    const provider = shipment.provider as CourierProviderId;
-   const mapped = mapToShipmentState(provider, rawStatus);
+   const status = String(rawStatus ?? "").slice(0, 100);
+   const mapped = mapToShipmentState(provider, status);
    const next = mapped
       ? nextShipmentState(shipment.shipmentState, mapped)
       : null;
    const now = new Date();
    return db.$transaction(async (tx: any) => {
-      const data: Record<string, unknown> = {
-         providerStatus: rawStatus,
-         lastSyncAt: now,
-      };
+      let row: any;
       if (next) {
-         data.shipmentState = next;
+         const data: Record<string, unknown> = {
+            providerStatus: status,
+            lastSyncAt: now,
+            shipmentState: next,
+         };
          if (isTerminalShipment(shipment.bookingState, next)) {
             data.activeOrderKey = null;
          }
+         // H3: compare-and-set on the state we read. A concurrent
+         // transition (e.g. terminal) makes this a conflict instead
+         // of a stale overwrite / terminal regression.
+         row = await transitionShipment(
+            tx,
+            shipment.id,
+            {
+               bookingState: shipment.bookingState,
+               shipmentState: shipment.shipmentState ?? null,
+            },
+            data,
+         );
+         if (!row) throw stateConflictError();
+      } else {
+         // Non-applied observation (unknown status, same state, or
+         // stale/terminal regression): record the event only.
+         // providerStatus/lastSyncAt must NOT be overwritten by a
+         // status we did not apply. Still verify the row has not
+         // moved since it was read.
+         const current = await tx.courierShipment.findUnique({
+            where: { id: shipment.id },
+         }).catch(() => null);
+         if (
+            current &&
+            (current.bookingState !== shipment.bookingState ||
+               (current.shipmentState ?? null) !==
+                  (shipment.shipmentState ?? null))
+         ) {
+            throw stateConflictError();
+         }
+         row = current ?? shipment;
       }
-      // H3: compare-and-set on the state we read. A concurrent
-      // transition (e.g. terminal) makes this a conflict instead
-      // of a stale overwrite / terminal regression.
-      const row = await transitionShipment(
-         tx,
-         shipment.id,
-         {
-            bookingState: shipment.bookingState,
-            shipmentState: shipment.shipmentState ?? null,
-         },
-         data,
-      );
-      if (!row) throw stateConflictError();
-      await appendEvent(tx, shipment.id, eventType, rawStatus, {
+      await appendEvent(tx, shipment.id, eventType, status, {
          mappedState: mapped,
          appliedState: next,
       });
@@ -923,13 +953,13 @@ export async function applyProviderStatus(
          const seen = await tx.courierShipmentEvent.findFirst({
             where: { shipmentId: shipment.id, type: "RETURN_RECEIVED" },
          }).catch(() => null);
-         if (!seen) await appendEvent(tx, shipment.id, "RETURN_RECEIVED", rawStatus, { mappedState: mapped });
-      } else if (priorReturn && /return/i.test(String(rawStatus))) {
+         if (!seen) await appendEvent(tx, shipment.id, "RETURN_RECEIVED", status, { mappedState: mapped });
+      } else if (priorReturn && /return/i.test(status)) {
          const seen = await tx.courierShipmentEvent.findFirst({
             where: { shipmentId: shipment.id, type: "RETURN_IN_PROGRESS" },
          }).catch(() => null);
-         if (!seen || seen.providerStatus !== rawStatus)
-            await appendEvent(tx, shipment.id, "RETURN_IN_PROGRESS", rawStatus, { mappedState: mapped });
+         if (!seen || seen.providerStatus !== status)
+            await appendEvent(tx, shipment.id, "RETURN_IN_PROGRESS", status, { mappedState: mapped });
       }
       if (next) {
          await mirrorToOrder(tx, row);
@@ -2044,9 +2074,8 @@ export function serializeShipment(shipment: any) {
  * no lock exists or the existing lock expired (crash safety:
  * 10-minute expiry, far above a bounded batch's duration).
  * Release only removes the caller's own lock (owner token).
- * Note: an admin Settings save mid-run rewrites customConfig
- * and could drop the lock; worst case is a bounded duplicate
- * batch of idempotent status reads, never duplicate bookings.
+ * The settings route preserves the stored lock across generic
+ * settings saves, so a mid-run save cannot drop it.
  */
 export async function acquireReconcileLock(
    db: any = prisma,
@@ -2054,7 +2083,7 @@ export async function acquireReconcileLock(
    ttlMs = 10 * 60_000,
 ): Promise<string | null> {
    const now = Date.now();
-   const affected = await db.$executeRaw`
+   const tryAcquire = async (): Promise<number> => db.$executeRaw`
       UPDATE StoreSetting
       SET customConfig = JSON_SET(
          COALESCE(NULLIF(customConfig, ''), '{}'),
@@ -2073,7 +2102,43 @@ export async function acquireReconcileLock(
                 ) AS UNSIGNED
               ) < ${now}
         )`;
-   return affected === 1 ? owner : null;
+   let affected = await tryAcquire();
+   if (affected === 1) return owner;
+   // Missing singleton row: the CAS can never match, which used
+   // to report "already running" forever. Create the row with
+   // schema defaults (create-only upsert) and retry once; if it
+   // still cannot be acquired because the row is absent, throw
+   // so the caller reports the real problem instead of skipping.
+   if (typeof db.storeSetting?.findUnique === "function") {
+      const row = await db.storeSetting.findUnique({
+         where: { id: "default" }, select: { id: true },
+      }).catch(() => undefined);
+      if (row === null) {
+         if (typeof db.storeSetting.upsert !== "function") {
+            throw bookingError(
+               "COURIER_SETTINGS_ROW_MISSING",
+               "Store settings row is missing; save Settings once before running courier reconciliation.",
+            );
+         }
+         await db.storeSetting.upsert({
+            where: { id: "default" },
+            update: {},
+            create: { id: "default" },
+         });
+         affected = await tryAcquire();
+         if (affected === 1) return owner;
+         const after = await db.storeSetting.findUnique({
+            where: { id: "default" }, select: { id: true },
+         }).catch(() => undefined);
+         if (after === null) {
+            throw bookingError(
+               "COURIER_SETTINGS_ROW_MISSING",
+               "Store settings row could not be created; save Settings once before running courier reconciliation.",
+            );
+         }
+      }
+   }
+   return null;
 }
 
 export async function releaseReconcileLock(
@@ -2109,7 +2174,7 @@ export async function reconcileActiveShipments(
       concurrency?: number;
       now?: Date;
    } = {},
-): Promise<{ checked: number; updated: number; failed: number; skipped: number }> {
+): Promise<{ checked: number; updated: number; failed: number; skipped: number; scanned: number; scanTruncated: boolean }> {
    const db = deps.db ?? prisma;
    const batchSize = Math.min(Math.max(deps.batchSize ?? 50, 1), 100);
    // Create-only providers (Taratari Express) have no status
@@ -2122,7 +2187,12 @@ export async function reconcileActiveShipments(
    ).filter(
       (id) => !COURIER_CAPABILITY_DECLARATIONS[id].tracking,
    );
-   const active = await db.courierShipment.findMany({
+   // Anti-starvation: scan past interval-ineligible shipments
+   // (bounded) instead of letting the oldest batchSize rows —
+   // all recently synced for their provider — block due rows
+   // behind them every run.
+   const scanLimit = Math.min(batchSize * 10, 500);
+   const scanned = await db.courierShipment.findMany({
       where: {
          bookingState: "BOOKED",
          activeOrderKey: { not: null },
@@ -2132,15 +2202,17 @@ export async function reconcileActiveShipments(
             : {}),
       },
       orderBy: { lastSyncAt: "asc" },
-      take: batchSize,
+      take: scanLimit,
    });
    const now = deps.now ?? new Date();
-   const due = active.filter((shipment: any) => {
+   const eligible = scanned.filter((shipment: any) => {
       const interval = deps.syncIntervalMinutes?.[shipment.provider as CourierProviderId];
       if (!interval) return true;
       if (!shipment.lastSyncAt) return true;
       return now.getTime() - new Date(shipment.lastSyncAt).getTime() >= interval * 60_000;
    });
+   const due = eligible.slice(0, batchSize);
+   const active = scanned;
    let updated = 0;
    let failed = 0;
    const concurrency = Math.min(Math.max(deps.concurrency ?? 5, 1), 10);
@@ -2162,5 +2234,10 @@ export async function reconcileActiveShipments(
       }
    }
    await Promise.all(Array.from({ length: Math.min(concurrency, due.length) }, worker));
-   return { checked: due.length, updated, failed, skipped: active.length - due.length };
+   return {
+      checked: due.length, updated, failed,
+      skipped: active.length - due.length,
+      scanned: scanned.length,
+      scanTruncated: scanned.length >= scanLimit,
+   };
 }

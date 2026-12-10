@@ -32,14 +32,20 @@ export async function providerCandidates(db: any = prisma) {
    ]);
    const switches = resolveBookingSwitches(settings?.customConfig);
    return COURIER_PROVIDER_IDS.map((provider) => {
-      const row = rows.find((r: any) => r.adapterId === provider);
+      const healthEntry = health.find((h: any) => h.provider === provider);
       return {
          provider,
          label: PROVIDER_LABELS[provider],
-         configured: health.find((h: any) => h.provider === provider)?.effectiveConfigured === true,
-         // No provider row = not added in Settings = not active.
-         active: row ? row.isActive === true : false,
+         configured: healthEntry?.effectiveConfigured === true,
+         // No active API provider row = not added/deactivated in
+         // Settings = not active (env-only is not bookable).
+         active: rows.some(
+            (r: any) => r.adapterId === provider &&
+               r.integrationType === "API" && r.isActive === true,
+         ),
          bookingEnabled: switches.globalEnabled && switches.providerEnabled[provider],
+         cacheScope: typeof healthEntry?.cacheScope === "string"
+            ? healthEntry.cacheScope : "",
       };
    });
 }
@@ -52,7 +58,12 @@ export async function recommendForOrder(
    const db = deps.db ?? prisma;
    const config = await loadAutomationConfig(db);
    const candidates = await providerCandidates(db);
-   const configured = candidates.filter((c) => c.configured).map((c) => c.provider);
+   const configured = candidates
+      .filter((c) => c.configured && c.active)
+      .map((c) => c.provider);
+   const cacheScopes = Object.fromEntries(
+      candidates.map((c) => [c.provider, c.cacheScope]),
+   );
    const charges = await compareDeliveryCharges(
       {
          weightKg: input.weightKg ?? 1,
@@ -65,7 +76,7 @@ export async function recommendForOrder(
          if (!canCalculateDeliveryCharge(client)) throw new Error("unsupported");
          return client.calculateDeliveryCharge(q);
       }),
-      { configured },
+      { configured, cacheScopes },
    );
    const recommendations = recommendCouriers(input, candidates, charges, config.providerPriority);
    try {

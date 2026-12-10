@@ -124,6 +124,20 @@ export function validateProviderInput(input: ProviderInput, partial = false):
    if (typeof data.supportEmail === "string" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.supportEmail)) {
       return { ok: false, error: "Support email is not valid." };
    }
+   if (typeof data.trackingUrlTemplate === "string") {
+      // Tracking links are rendered as clickable hrefs for staff:
+      // https only, no embedded credentials. Placeholders are
+      // substituted with a dummy code for validation.
+      let valid = false;
+      try {
+         const parsed = new URL(
+            data.trackingUrlTemplate.replaceAll(/\{(?:trackingId|trackingCode|consignmentId)\}/g, "X"),
+         );
+         valid = parsed.protocol === "https:" && !!parsed.hostname &&
+            !parsed.username && !parsed.password;
+      } catch { valid = false; }
+      if (!valid) return { ok: false, error: "Tracking URL template must be a valid https:// URL without embedded credentials." };
+   }
    if (input.isActive !== undefined) data.isActive = input.isActive === true;
    else if (!partial) data.isActive = false; // newly added couriers start Inactive
    if (input.trackingEnabled !== undefined) data.trackingEnabled = input.trackingEnabled === true;
@@ -200,6 +214,47 @@ export async function providerReferenceCount(db: any, provider: { name: string; 
          : Promise.resolve(0),
    ]);
    return orders + shipments;
+}
+
+/**
+ * Adapter ids with an ACTIVE API CourierProvider row. Booking
+ * and the options endpoint require this row: credentials in env
+ * alone (provider never added in Settings, or deactivated) are
+ * NOT bookable. Fail-closed: any lookup error yields no active
+ * providers rather than assuming availability.
+ */
+export async function activeApiAdapterIds(
+   db: any = prisma,
+): Promise<Set<CourierProviderId>> {
+   try {
+      const rows = await db.courierProvider.findMany({
+         where: { integrationType: "API", isActive: true, adapterId: { not: null } },
+         select: { adapterId: true },
+      });
+      return new Set(
+         rows
+            .map((r: any) => r.adapterId)
+            .filter((id: unknown): id is CourierProviderId =>
+               SUPPORTED_ADAPTERS.includes(id as CourierProviderId)),
+      );
+   } catch {
+      return new Set();
+   }
+}
+
+export async function hasActiveApiProvider(
+   db: any,
+   provider: CourierProviderId,
+): Promise<boolean> {
+   try {
+      const row = await db.courierProvider.findFirst({
+         where: { adapterId: provider, integrationType: "API", isActive: true },
+         select: { id: true },
+      });
+      return !!row;
+   } catch {
+      return false;
+   }
 }
 
 /**

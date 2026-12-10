@@ -37,12 +37,17 @@ export async function GET(request: NextRequest) {
    const templates = await providerTemplates();
 
    if (orderId) {
-      const shipments = await prisma.courierShipment.findMany({
+      const rows = await prisma.courierShipment.findMany({
          where: { orderId },
          orderBy: { createdAt: "desc" },
+         take: 1001,
          include: { events: { orderBy: { createdAt: "asc" } } },
       });
-      return NextResponse.json({ shipments: enrichAll(shipments, templates) });
+      return NextResponse.json({
+         shipments: enrichAll(rows.slice(0, 1000), templates),
+         scanTruncated: rows.length > 1000,
+         scannedShipments: Math.min(rows.length, 1000),
+      });
    }
 
    const limit = Math.min(200, Math.max(1, Number(params.get("limit")) || 100));
@@ -61,15 +66,17 @@ export async function GET(request: NextRequest) {
    }
    // Bounded scan, then pure filtering for exception/sync/search
    // (stale is time-derived, not a stored column).
-   const rows = await prisma.courierShipment.findMany({
+   const scannedRows = await prisma.courierShipment.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      take: 1000,
+      take: 1001,
       include: {
          events: { orderBy: { createdAt: "asc" } },
          order: { select: { id: true, orderId: true } },
       },
    });
+   const scanTruncated = scannedRows.length > 1000;
+   const rows = scannedRows.slice(0, 1000);
    const filtered = filterShipments(rows, {
       exceptionOnly: params.get("exception") === "1" || params.get("exception") === "true",
       syncState: params.get("syncState"),
@@ -82,5 +89,7 @@ export async function GET(request: NextRequest) {
       limit,
       offset,
       exceptionCount: filterShipments(rows, { exceptionOnly: true }).length,
+      scanTruncated,
+      scannedShipments: rows.length,
    });
 }

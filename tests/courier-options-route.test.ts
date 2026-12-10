@@ -9,6 +9,7 @@ const requireAdmin = vi.fn();
 const requirePermission = vi.fn();
 const getConfiguredApiProviders = vi.fn();
 const findUnique = vi.fn();
+const providerFindMany = vi.fn();
 
 vi.mock("@src/lib/auth", () => ({
    requireAdmin: (...args: any[]) => requireAdmin(...args),
@@ -19,7 +20,10 @@ vi.mock("@src/lib/courier/credentials", () => ({
       getConfiguredApiProviders(...args),
 }));
 vi.mock("@src/lib/prisma", () => ({
-   prisma: { storeSetting: { findUnique: (...args: any[]) => findUnique(...args) } },
+   prisma: {
+      storeSetting: { findUnique: (...args: any[]) => findUnique(...args) },
+      courierProvider: { findMany: (...args: any[]) => providerFindMany(...args) },
+   },
 }));
 
 import { GET } from "@src/app/api/courier/options/route";
@@ -35,6 +39,11 @@ beforeEach(() => {
    getConfiguredApiProviders.mockResolvedValue([
       { provider: "pathao", label: "Pathao" },
    ]);
+   // Active API row for pathao; no manual rows.
+   providerFindMany.mockImplementation(async ({ where }: any) =>
+      where?.integrationType === "API"
+         ? [{ adapterId: "pathao" }]
+         : []);
    findUnique.mockResolvedValue({
       customConfig: {
          defaultCourierName: "Pathao",
@@ -89,8 +98,6 @@ describe("GET /api/courier/options payload", () => {
       expect(body).toEqual({
          apiProviders: [{ provider: "pathao", label: "Pathao" }],
          manualCouriers: [
-            "Delivery Tiger",
-            "PandaGo",
             "Manual/Direct",
             "Home Delivery",
             "Store Pickup",
@@ -134,7 +141,7 @@ describe("GET /api/courier/options payload", () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.apiProviders).toEqual([]);
-      expect(body.manualCouriers.length).toBe(6);
+      expect(body.manualCouriers.length).toBe(4);
       expect(body.liveBookingEnabled).toBe(false);
    });
 
@@ -148,5 +155,32 @@ describe("GET /api/courier/options payload", () => {
       expect(body.apiProviders).toEqual([
          { provider: "pathao", label: "Pathao" },
       ]);
+   });
+
+   it("env-only configured provider (no active API row) is not offered", async () => {
+      providerFindMany.mockImplementation(async ({ where }: any) =>
+         where?.integrationType === "API" ? [] : []);
+      findUnique.mockResolvedValue({
+         customConfig: {
+            courierLiveBookingEnabled: true,
+            courierBookingEnabledPathao: true,
+         },
+      });
+      const res = await GET(request());
+      const body = await res.json();
+      expect(body.apiProviders).toEqual([]);
+      expect(body.bookableProviders).toEqual([]);
+   });
+
+   it("active API row + switches on is bookable", async () => {
+      findUnique.mockResolvedValue({
+         customConfig: {
+            courierLiveBookingEnabled: true,
+            courierBookingEnabledPathao: true,
+         },
+      });
+      const res = await GET(request());
+      const body = await res.json();
+      expect(body.bookableProviders).toEqual(["pathao"]);
    });
 });

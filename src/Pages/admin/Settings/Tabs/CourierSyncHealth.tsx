@@ -51,6 +51,7 @@ export default function CourierSyncHealth() {
    const [providers, setProviders] = useState<ProviderHealth[] | null>(null);
    const [deadLetters, setDeadLetters] = useState<DeadLetter[]>([]);
    const [cronSecret, setCronSecret] = useState(false);
+   const [scanTruncated, setScanTruncated] = useState(false);
    const [failed, setFailed] = useState(false);
    const [running, setRunning] = useState(false);
 
@@ -62,6 +63,7 @@ export default function CourierSyncHealth() {
          setProviders(Array.isArray(data?.providers) ? data.providers : []);
          setDeadLetters(Array.isArray(data?.deadLetters) ? data.deadLetters : []);
          setCronSecret(Boolean(data?.cronSecretConfigured));
+         setScanTruncated(Boolean(data?.scanTruncated));
          setFailed(false);
       } catch {
          setFailed(true);
@@ -114,6 +116,11 @@ export default function CourierSyncHealth() {
                <Typography variant="caption" color="text.secondary" component="p">
                   Derived from shipment, event and webhook records. Unsupported sync is labelled, never shown as healthy.
                </Typography>
+               {scanTruncated && (
+                  <Typography variant="caption" color="warning.main" component="p">
+                     Scan truncated to the most recent records — counts may be incomplete.
+                  </Typography>
+               )}
             </Box>
             <Button size="small" variant="outlined" disabled={running}
                sx={{ height: 28, px: 1.25, fontSize: 12.5, textTransform: "none" }}

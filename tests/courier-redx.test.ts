@@ -287,7 +287,7 @@ function fakeDb() {
    const db: any = {
       _shipments: shipments, _events: events, _orders: orders,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async () => null },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
       order: {
          findUnique: async ({ where }: any) => orders[where.id] ?? null,
          update: async ({ where, data }: any) => Object.assign(orders[where.id], data),
@@ -322,6 +322,7 @@ function fakeDb() {
          },
          findFirst: async ({ where }: any) =>
             [...events].reverse().find((e) => e.shipmentId === where.shipmentId && e.type === where.type) ?? null,
+         findMany: async ({ where, take }: any) => [...events].reverse().filter((e) => e.type === where.type).slice(0, take ?? 50),
          update: async ({ where, data }: any) => {
             const row = events.find((e) => e.id === where.id);
             Object.assign(row, data); return row;

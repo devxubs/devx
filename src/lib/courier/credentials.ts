@@ -21,6 +21,7 @@
  * objects consumed by server-side provider calls. The health
  * projection below contains names, booleans and timestamps only.
  */
+import { createHash } from "crypto";
 import { prisma } from "../prisma";
 import {
    COURIER_PROVIDER_IDS,
@@ -271,6 +272,12 @@ export interface ProviderCredentialHealth {
    effectiveMissingKeys: string[];
    effectiveBaseUrl: string;
    effectiveBaseUrlTrusted: boolean;
+   /**
+    * Opaque hash of effective base URL + store/account identity,
+    * for charge-quote cache scoping only. Server-internal: the
+    * credentials route strips it before responding.
+    */
+   cacheScope: string;
    /** Per-key masked hint (last 4 chars) for admin UI; never the value. */
    maskedHints: Record<string, string>;
    stored: {
@@ -325,8 +332,19 @@ export async function resolveProviderHealth(
    const maskedHints: Record<string, string> = {};
    for (const key of requiredKeys(provider)) {
       const value = effectiveValues[key];
-      if (value) maskedHints[key] = maskCredentialHint(value);
+      if (value) maskedHints[key] = maskCredentialHint(value, key);
    }
+   const storeIdentity = [
+      effectiveValues.PATHAO_STORE_ID ?? "",
+      effectiveValues.ECOURIER_USER_ID ?? "",
+      effectiveValues.ECOURIER_PACKAGE_CODE ?? "",
+   ].join("|");
+   const cacheScope = createHash("sha256")
+      .update(
+         `${provider}|${source}|${effectiveBaseUrl}|${storeIdentity}|${stored.updatedAt ? new Date(stored.updatedAt).toISOString() : ""}`,
+      )
+      .digest("hex")
+      .slice(0, 16);
 
    return {
       provider,
@@ -337,6 +355,7 @@ export async function resolveProviderHealth(
       effectiveMissingKeys,
       effectiveBaseUrl,
       effectiveBaseUrlTrusted,
+      cacheScope,
       stored: {
          present: stored.present,
          health: stored.health,
@@ -487,9 +506,14 @@ export async function maybeReencryptStored(
 // Saving credentials (PUT)
 // ---------------------------------------------------------------------------
 
-/** "••••••••ABCD" — last 4 chars only; short values fully masked. */
-export function maskCredentialHint(value: string): string {
-   if (value.length <= 4) return "••••••••";
+/**
+ * "••••••••ABCD" — last 4 chars only for long non-password
+ * values. Passwords are always fully masked, and any value
+ * shorter than 12 chars is fully masked (revealing its last 4
+ * would expose a third or more of the secret).
+ */
+export function maskCredentialHint(value: string, keyName = ""): string {
+   if (/password/i.test(keyName) || value.length < 12) return "••••••••";
    return `••••••••${value.slice(-4)}`;
 }
 

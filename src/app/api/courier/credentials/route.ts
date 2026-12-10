@@ -45,7 +45,9 @@ export async function GET(request: NextRequest) {
       const values = await getStoredCredentialValues(reveal as CourierProviderId);
       return NextResponse.json({ provider: reveal, values });
    }
-   const providers = await getAllProviderHealth();
+   const providers = (await getAllProviderHealth()).map(
+      ({ cacheScope: _cacheScope, ...entry }) => entry,
+   );
    return NextResponse.json({
       encryption: getCourierEncryptionStatus(),
       providers,

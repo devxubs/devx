@@ -46,6 +46,13 @@ function fakeDb() {
       storeSetting: {
          findUnique: async () => ({ customConfig: {} }),
       },
+      _providerActive: true,
+      courierProvider: {
+         findFirst: async ({ where }: any) =>
+            db._providerActive
+               ? { id: "prov-1", adapterId: where.adapterId, integrationType: "API", isActive: true, deliveryConfig: null }
+               : null,
+      },
       order: {
          findUnique: async ({ where }: any) => orders[where.id] ?? null,
          update: async ({ where, data }: any) => {

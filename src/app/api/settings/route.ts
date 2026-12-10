@@ -13,6 +13,7 @@ import { validatePaymentMethodsInConfig } from "@src/lib/paymentMethods";
 import { validateCustomInvoiceTemplatesInConfig } from "@src/lib/customInvoiceTemplates";
 import { validateNotificationPrefsInConfig } from "@src/lib/notificationPrefs";
 import { validateQuickRepliesInConfig } from "@src/lib/quickReplies";
+import { preserveCourierCustomConfig } from "@src/lib/courier/settingsGuard";
 import {
    logAudit,
    auditActorFromContext,
@@ -602,7 +603,18 @@ export async function PUT(request: NextRequest) {
          // the stored quickReplies over whatever this request
          // carried. (2026-12-06 — closes the stale-tab
          // overwrite limitation.)
-         if (dataToUpdate.customConfig) {
+         if ("customConfig" in dataToUpdate) {
+            // A null / non-object customConfig body must not wipe
+            // server-owned keys (quickReplies, chatAutomations,
+            // courier switches/automation/lock): normalise to an
+            // object so the preservation below always applies.
+            if (
+               !dataToUpdate.customConfig ||
+               typeof dataToUpdate.customConfig !== "object" ||
+               Array.isArray(dataToUpdate.customConfig)
+            ) {
+               dataToUpdate.customConfig = {};
+            }
             const storedQR = (
                before?.customConfig as Record<string, unknown> | null
             )?.quickReplies;
@@ -622,6 +634,18 @@ export async function PUT(request: NextRequest) {
             if (storedAutomations !== undefined) {
                dataToUpdate.customConfig.chatAutomations = storedAutomations;
             }
+            // Courier live-booking switches + automation config
+            // are admin-owned and the reconcile lock is internal:
+            // a partial/stale settings save that omits them (or a
+            // non-admin save) must preserve the stored values
+            // instead of silently disabling booking/automation or
+            // dropping the lock. An admin explicitly sending a
+            // switch/automation key still wins.
+            preserveCourierCustomConfig(
+               before?.customConfig,
+               dataToUpdate.customConfig,
+               gate.isAdmin === true,
+            );
          }
          const result = await tx.storeSetting.upsert({
             where: { id: "default" },

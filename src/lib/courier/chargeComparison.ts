@@ -25,15 +25,38 @@ export type ChargeQuoter = (
 ) => Promise<{ deliveryCharge: number | null }>;
 
 const TTL_MS = 5 * 60_000;
+/** Hard bound: oldest entries are evicted (LRU) past this size. */
+export const CHARGE_CACHE_MAX_ENTRIES = 200;
 const cache = new Map<string, { at: number; quote: ChargeQuote }>();
+
+function cacheSet(key: string, entry: { at: number; quote: ChargeQuote }, now: number) {
+   // Prune expired entries first, then evict least-recently-used.
+   for (const [k, v] of cache) {
+      if (now - v.at >= TTL_MS) cache.delete(k);
+   }
+   cache.delete(key);
+   cache.set(key, entry);
+   while (cache.size > CHARGE_CACHE_MAX_ENTRIES) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+   }
+}
 
 export function clearChargeCache(): void {
    cache.clear();
 }
 
-function cacheKey(provider: string, input: DeliveryChargeInput): string {
+function cacheKey(
+   provider: string,
+   input: DeliveryChargeInput,
+   scope: string,
+): string {
    return [
       provider,
+      // Effective base URL + store/account hash: a credential or
+      // store change must never serve the previous account's quote.
+      scope,
       input.recipientCityId ?? "",
       input.recipientZoneId ?? "",
       input.recipientAreaId ?? "",
@@ -46,7 +69,12 @@ function cacheKey(provider: string, input: DeliveryChargeInput): string {
 export async function compareDeliveryCharges(
    input: DeliveryChargeInput,
    quoter: ChargeQuoter,
-   opts: { configured?: CourierProviderId[]; now?: number } = {},
+   opts: {
+      configured?: CourierProviderId[];
+      now?: number;
+      /** Per-provider effective baseUrl/store hash (see credentials). */
+      cacheScopes?: Partial<Record<CourierProviderId, string>>;
+   } = {},
 ): Promise<ChargeQuote[]> {
    const now = opts.now ?? Date.now();
    return Promise.all(
@@ -62,9 +90,14 @@ export async function compareDeliveryCharges(
                provider, available: false, deliveryCharge: null,
                source: "unavailable", reason: "Provider is not configured.",
             };
-         const key = cacheKey(provider, input);
+         const key = cacheKey(provider, input, opts.cacheScopes?.[provider] ?? "");
          const hit = cache.get(key);
-         if (hit && now - hit.at < TTL_MS) return { ...hit.quote, cached: true };
+         if (hit && now - hit.at < TTL_MS) {
+            cache.delete(key); // LRU refresh
+            cache.set(key, hit);
+            return { ...hit.quote, cached: true };
+         }
+         if (hit) cache.delete(key);
          try {
             const { deliveryCharge } = await quoter(provider, input);
             if (typeof deliveryCharge !== "number" || !Number.isFinite(deliveryCharge) || deliveryCharge < 0)
@@ -78,7 +111,7 @@ export async function compareDeliveryCharges(
                deliveryCharge: Math.round(deliveryCharge * 100) / 100,
                source: "provider_api",
             };
-            cache.set(key, { at: now, quote });
+            cacheSet(key, { at: now, quote }, now);
             return quote;
          } catch (err) {
             // Isolated failure; never cached, never leaks payloads.

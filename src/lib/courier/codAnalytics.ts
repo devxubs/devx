@@ -570,7 +570,10 @@ export function csvCell(value: unknown): string {
    return s;
 }
 
-export function codRowsToCsv(rows: Record<string, unknown>[]): string {
+export function codRowsToCsv(
+   rows: Record<string, unknown>[],
+   opts: { scanTruncated?: boolean } = {},
+): string {
    const cols = [
       "shipmentId", "provider", "merchantRef", "orderId", "consignmentId",
       "bookingState", "shipmentState", "createdAtDhaka", "expectedCodBDT",
@@ -578,7 +581,14 @@ export function codRowsToCsv(rows: Record<string, unknown>[]): string {
       "settlementStatus", "references", "reportedChargeBDT",
       "finalChargeEnteredBDT", "returnClass", "deliveryDurationHours",
    ];
-   const lines = [cols.join(",")];
+   const lines = opts.scanTruncated
+      ? [
+           csvCell(
+              "WARNING: scan truncated - only the most recent shipments were scanned; totals may be incomplete. Narrow the date range.",
+           ),
+           cols.join(","),
+        ]
+      : [cols.join(",")];
    for (const r of rows)
       lines.push([
          r.shipmentId, r.provider, r.merchantRef, r.orderId, r.consignmentId,

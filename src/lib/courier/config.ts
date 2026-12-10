@@ -131,7 +131,7 @@ export const COURIER_PROVIDER_IDS = Object.keys(
 //      resolver's effectiveConfigured; see credentials.ts).
 //   2. Verified — a connection test succeeded, where the
 //      provider supports one. Informational only; never a
-//      selection gate (Steadfast has no verification endpoint).
+//      selection gate.
 //   3. Bookable — booking is implemented for the provider AND
 //      an explicit admin-controlled enable flag is active.
 //
@@ -158,8 +158,10 @@ export const COURIER_PROVIDER_CAPABILITIES: Record<
    CourierProviderCapabilities
 > = {
    steadfast: {
-      // No verification endpoint in the unverified contract (D5).
-      testSupported: false,
+      // GET /get_balance is the documented non-mutating
+      // credential check (verifySteadfastCredentials) — aligned
+      // with capabilities.ts connectionTest: true.
+      testSupported: true,
       // Client implemented; contract NOT verified live (D5).
       bookingImplemented: true,
       statusSyncImplemented: true,

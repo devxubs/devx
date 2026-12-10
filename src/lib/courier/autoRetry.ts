@@ -60,17 +60,24 @@ export async function runAutoRetries(
    config: CourierAutomationConfig,
    actor: AuditActor = { id: null, label: "Courier automation" },
    deps: BookingDeps & { batchSize?: number; now?: Date } = {},
-): Promise<{ checked: number; attempted: number; succeeded: number; failed: number; skipped: number }> {
+): Promise<{ checked: number; attempted: number; succeeded: number; failed: number; skipped: number; scanned: number; scanTruncated: boolean }> {
    const db = deps.db ?? prisma;
-   const result = { checked: 0, attempted: 0, succeeded: 0, failed: 0, skipped: 0 };
+   const result = { checked: 0, attempted: 0, succeeded: 0, failed: 0, skipped: 0, scanned: 0, scanTruncated: false };
    if (!config.autoRetryEnabled) return result;
    const batch = Math.min(Math.max(deps.batchSize ?? 20, 1), 50);
+   // Anti-starvation: scan past ineligible FAILED rows (bounded)
+   // until `batch` attempts are made, instead of letting the
+   // oldest ineligible rows block eligible retries every run.
+   const scanLimit = Math.min(batch * 10, 250);
    const failed = await db.courierShipment.findMany({
       where: { bookingState: "FAILED" },
       orderBy: { updatedAt: "asc" },
-      take: batch,
+      take: scanLimit,
    });
+   result.scanned = failed.length;
+   result.scanTruncated = failed.length >= scanLimit;
    for (const shipment of failed) {
+      if (result.attempted >= batch) break;
       result.checked++;
       const events = await db.courierShipmentEvent.findMany({
          where: { shipmentId: shipment.id },

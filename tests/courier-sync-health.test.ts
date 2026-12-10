@@ -123,6 +123,7 @@ function fakeDb() {
       courierShipmentEvent: {
          findFirst: async ({ where }: any) =>
             [...events].reverse().find((e) => e.type === where.type) ?? null,
+         findMany: async ({ where, take }: any) => [...events].reverse().filter((e) => e.type === where.type).slice(0, take ?? 50),
          create: async ({ data }: any) => {
             const row = { id: `e${++seq}`, createdAt: new Date(), ...data };
             events.push(row); return row;

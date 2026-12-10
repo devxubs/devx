@@ -139,7 +139,7 @@ export function buildTrackingUrl(
    if (!replaced || /[{}]/.test(url)) return null;
    try {
       const parsed = new URL(url);
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+      if (parsed.protocol !== "https:") return null; // https only
       if (!parsed.hostname || parsed.username || parsed.password) return null;
       return parsed.toString();
    } catch {

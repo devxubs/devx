@@ -152,7 +152,7 @@ describe("configured API providers (Phase B availability)", () => {
 describe("provider capabilities and bookable tier (Phase B/C1)", () => {
    it("keeps configured, verified and bookable separate", () => {
       expect(COURIER_PROVIDER_CAPABILITIES.pathao.testSupported).toBe(true);
-      expect(COURIER_PROVIDER_CAPABILITIES.steadfast.testSupported).toBe(false);
+      expect(COURIER_PROVIDER_CAPABILITIES.steadfast.testSupported).toBe(true);
       // Phase C1 implemented the Pathao booking client.
       expect(COURIER_PROVIDER_CAPABILITIES.pathao.bookingImplemented).toBe(true);
    });

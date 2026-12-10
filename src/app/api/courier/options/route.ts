@@ -7,7 +7,7 @@ import {
    resolveBookingSwitches,
    type CourierProviderId,
 } from "@src/lib/courier/config";
-import { activeManualProviderNames } from "@src/lib/courier/providers";
+import { activeApiAdapterIds, activeManualProviderNames } from "@src/lib/courier/providers";
 import {
    MANUAL_COURIER_NAMES,
    resolveCourierModuleEnabled,
@@ -57,7 +57,15 @@ export async function GET(request: NextRequest) {
    // degrade to no API providers rather than erroring the dialog.
    let apiProviders: { provider: string; label: string }[] = [];
    try {
-      apiProviders = await getConfiguredApiProviders();
+      // Only providers with an active API CourierProvider row are
+      // offered: env-only credentials (never added) or a
+      // deactivated provider are not bookable, so the UI must
+      // not present them as API options either.
+      const [configured, activeIds] = await Promise.all([
+         getConfiguredApiProviders(),
+         activeApiAdapterIds(),
+      ]);
+      apiProviders = configured.filter((p) => activeIds.has(p.provider));
    } catch {
       apiProviders = [];
    }

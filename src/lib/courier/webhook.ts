@@ -58,6 +58,24 @@ export function verifyRedxWebhookToken(
    return tokenMatches(queryToken, expectedToken);
 }
 
+const MAX_CONSIGNMENT_ID_LENGTH = 64;
+const MAX_INVOICE_LENGTH = 100;
+const MAX_UPDATED_AT_LENGTH = 64;
+
+function cappedInvoice(v: unknown): string | null | undefined {
+   if (v === undefined || v === null) return null;
+   if (typeof v !== "string") return undefined; // malformed
+   const trimmed = v.trim();
+   if (!trimmed) return null;
+   return trimmed.length <= MAX_INVOICE_LENGTH ? trimmed : undefined;
+}
+
+function cappedUpdatedAt(v: unknown): string | null | undefined {
+   if (v === undefined || v === null) return null;
+   if (typeof v !== "string") return null;
+   return v.length <= MAX_UPDATED_AT_LENGTH ? v : undefined;
+}
+
 export interface SteadfastWebhookPayload {
    consignmentId: string;
    invoice: string | null;
@@ -77,19 +95,18 @@ export function parseSteadfastWebhook(
       !String(rawId).trim() ||
       typeof status !== "string" ||
       !status.trim() ||
-      status.length > 100
+      status.length > 100 ||
+      String(rawId).trim().length > MAX_CONSIGNMENT_ID_LENGTH ||
+      cappedInvoice(record.invoice) === undefined ||
+      cappedUpdatedAt(record.updated_at) === undefined
    ) {
       return null;
    }
    return {
       consignmentId: String(rawId).trim(),
-      invoice:
-         typeof record.invoice === "string" && record.invoice.trim()
-            ? record.invoice.trim()
-            : null,
+      invoice: cappedInvoice(record.invoice) ?? null,
       status: status.trim(),
-      updatedAt:
-         typeof record.updated_at === "string" ? record.updated_at : null,
+      updatedAt: cappedUpdatedAt(record.updated_at) ?? null,
    };
 }
 
@@ -160,17 +177,20 @@ async function processProviderWebhook(
       return { outcome: "unknown_shipment" };
    }
    const webhookKey = `${payload.consignmentId}|${payload.status}|${payload.updatedAt ?? ""}`;
-   const duplicate = await db.courierShipmentEvent.findFirst({
+   // Bounded dedup search over the latest 50 webhook events — a
+   // replay interleaved with newer statuses is still a duplicate,
+   // not just a replay of the most recent event.
+   const recentWebhooks = await db.courierShipmentEvent.findMany({
       where: { shipmentId: shipment.id, type: "WEBHOOK" },
       orderBy: { createdAt: "desc" },
-   });
-   // Duplicate detection against the most recent webhook event;
-   // monotonic state guard covers older replays.
-   if (
-      duplicate?.detail &&
-      typeof duplicate.detail === "object" &&
-      (duplicate.detail as any).webhookKey === webhookKey
-   ) {
+      take: 50,
+      select: { detail: true },
+   }).catch(() => []);
+   const isDuplicate = (recentWebhooks as any[]).some(
+      (e) => e?.detail && typeof e.detail === "object" &&
+         (e.detail as any).webhookKey === webhookKey,
+   );
+   if (isDuplicate) {
       // Record the duplicate delivery for sync-health visibility
       // as a system event; shipment state is NOT re-applied.
       try {
@@ -238,20 +258,18 @@ export function parseRedxWebhook(
       !String(rawId).trim() ||
       typeof status !== "string" ||
       !status.trim() ||
-      status.length > 100
+      status.length > 100 ||
+      String(rawId).trim().length > MAX_CONSIGNMENT_ID_LENGTH ||
+      cappedInvoice(record.invoice_number) === undefined ||
+      cappedUpdatedAt(record.timestamp) === undefined
    ) {
       return null;
    }
    return {
       consignmentId: String(rawId).trim(),
-      invoice:
-         typeof record.invoice_number === "string" &&
-         record.invoice_number.trim()
-            ? record.invoice_number.trim()
-            : null,
+      invoice: cappedInvoice(record.invoice_number) ?? null,
       status: status.trim(),
-      updatedAt:
-         typeof record.timestamp === "string" ? record.timestamp : null,
+      updatedAt: cappedUpdatedAt(record.timestamp) ?? null,
    };
 }
 

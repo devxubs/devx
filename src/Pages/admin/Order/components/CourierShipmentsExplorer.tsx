@@ -43,6 +43,7 @@ export default function CourierShipmentsExplorer({
    const [rows, setRows] = React.useState<any[]>([]);
    const [total, setTotal] = React.useState(0);
    const [exceptionCount, setExceptionCount] = React.useState(0);
+   const [scanTruncated, setScanTruncated] = React.useState(false);
    const [loading, setLoading] = React.useState(false);
    const [workingId, setWorkingId] = React.useState<string | null>(null);
 
@@ -64,6 +65,7 @@ export default function CourierShipmentsExplorer({
          setRows(data.shipments || []);
          setTotal(data.total || 0);
          setExceptionCount(data.exceptionCount || 0);
+         setScanTruncated(Boolean(data.scanTruncated));
       } catch (err) {
          toast.error(err instanceof Error ? err.message : "Failed to load shipments.");
       } finally {
@@ -120,6 +122,12 @@ export default function CourierShipmentsExplorer({
                      onChange={(e) => setExceptionOnly(e.target.checked)} />}
                   label="Exception queue only" />
             </Stack>
+            {scanTruncated && (
+               <Typography variant="body2" color="warning.main">
+                  Showing the most recent 1,000 matching shipments only — totals
+                  and exception counts may be incomplete. Narrow the filters.
+               </Typography>
+            )}
             {loading && <Typography variant="body2">Loading…</Typography>}
             {!loading && rows.length === 0 && (
                <Typography variant="body2" color="text.secondary">

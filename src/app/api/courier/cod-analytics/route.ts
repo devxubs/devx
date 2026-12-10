@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import { auditActorFromContext } from "@src/lib/audit";
+import { courierRateLimit } from "@src/lib/courier/rateLimit";
 import {
    aggregateCodAnalytics, codRowsToCsv, recordSettlement,
    resolveDiscrepancy, correctSettlement, CodError,
@@ -33,17 +34,22 @@ function errorResponse(err: unknown) {
       const status = err.code.endsWith("_NOT_FOUND") ? 404 : 400;
       return NextResponse.json({ error: err.message, code: err.code }, { status });
    }
-   console.error("COD analytics error:", err);
+   // No raw error logging: provider/DB errors can carry payload
+   // fragments. The client gets a sanitized message only.
    return NextResponse.json({ error: "COD analytics request failed." }, { status: 500 });
 }
 
 export async function GET(request: NextRequest) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
+   const limited = courierRateLimit(
+      request, "cod-analytics", auditActorFromContext(gate).id, 60,
+   );
+   if (limited) return limited;
    try {
-      const shipments = await prisma.courierShipment.findMany({
+      const scanned = await prisma.courierShipment.findMany({
          orderBy: { createdAt: "desc" },
-         take: SCAN_LIMIT,
+         take: SCAN_LIMIT + 1,
          select: {
             id: true, provider: true, merchantRef: true,
             consignmentId: true, bookingState: true, shipmentState: true,
@@ -57,20 +63,26 @@ export async function GET(request: NextRequest) {
             },
          },
       });
+      const scanTruncated = scanned.length > SCAN_LIMIT;
+      const shipments = scanned.slice(0, SCAN_LIMIT);
       const result = aggregateCodAnalytics(shipments as any, filtersFrom(request));
       if (request.nextUrl.searchParams.get("format") === "csv") {
-         return new NextResponse(codRowsToCsv(result.rows as any), {
-            headers: {
-               "Content-Type": "text/csv; charset=utf-8",
-               "Content-Disposition":
-                  'attachment; filename="courier-cod-analytics.csv"',
+         return new NextResponse(
+            codRowsToCsv(result.rows as any, { scanTruncated }),
+            {
+               headers: {
+                  "Content-Type": "text/csv; charset=utf-8",
+                  "Content-Disposition":
+                     'attachment; filename="courier-cod-analytics.csv"',
+                  "X-Scan-Truncated": scanTruncated ? "true" : "false",
+               },
             },
-         });
+         );
       }
       return NextResponse.json({
          ...result,
          scannedShipments: shipments.length,
-         scanTruncated: shipments.length >= SCAN_LIMIT,
+         scanTruncated,
          generatedAt: new Date().toISOString(),
       });
    } catch (err) {

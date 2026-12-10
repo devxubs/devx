@@ -19,7 +19,7 @@ function fakeDb() {
    };
    const db: any = { _shipments: shipments, _events: events, _orders: orders, _audits: audits,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async () => null },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
       order: { findUnique: async ({ where }: any) => orders[where.id] ?? null,
                update: async ({ where, data }: any) => Object.assign(orders[where.id], data) },
       courierShipment: {

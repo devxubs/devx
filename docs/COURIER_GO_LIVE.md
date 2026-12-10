@@ -50,3 +50,14 @@ confirmation.
 - Pathao location auto-resolve when city/zone/area not selected; selectors are API-ready, UI pickers are a C2 follow-up if auto-resolve proves inaccurate.
 - Bulk API booking intentionally not implemented (per-order explicit booking only; provider bulk endpoints not used).
 - Rate limiter is in-process (best-effort behind proxy; documented in `src/lib/rateLimit.ts`).
+
+## 9. Phase 8 addendum (2026-12-10)
+- Full production reference: `docs/COURIER_PRODUCTION.md` (capability matrix,
+  env reference, webhook/cron setup, security + launch gates).
+- REDX/eCourier/Taratari are implemented since this checklist was written;
+  REDX webhook token env is `REDX_WEBHOOK_TOKEN`. Taratari is create-only.
+- Automation switches (recommendation/assignment/auto-retry/sync) default
+  OFF; auto-retry never retries ambiguous/permanent failures.
+- COD settlements are staff-entered and unverified; delivered ≠ remitted.
+- No provider is sandbox- or live-verified yet; Browser QA for all phases
+  is still pending. Live booking remains OFF.

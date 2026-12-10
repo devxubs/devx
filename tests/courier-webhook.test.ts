@@ -91,6 +91,13 @@ function fakeDb() {
                .find(
                   (e) => e.shipmentId === where.shipmentId && e.type === where.type,
                ) ?? null,
+         findMany: async ({ where, take }: any) =>
+            [...events]
+               .reverse()
+               .filter(
+                  (e) => e.shipmentId === where.shipmentId && e.type === where.type,
+               )
+               .slice(0, take ?? 50),
          update: async ({ where, data }: any) => {
             const row = events.find((e) => e.id === where.id);
             Object.assign(row, data);
@@ -174,7 +181,10 @@ describe("scheduled reconciliation", () => {
          db,
          providerFactory: async () => client as any,
       });
-      expect(result).toEqual({ checked: 1, updated: 1, failed: 0, skipped: 0 });
+      expect(result).toEqual({
+         checked: 1, updated: 1, failed: 0, skipped: 0,
+         scanned: 1, scanTruncated: false,
+      });
       expect(db._shipment.shipmentState).toBe("In Courier");
    });
 });

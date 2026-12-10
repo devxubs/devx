@@ -11,7 +11,7 @@ function fakeDb(orderIds = ["o1", "o2", "o3"]) {
    for (const id of orderIds) orders[id] = { id, orderId: `ORD_${id}`, isDeleted: false, dueAmount: 500, customer: { name: "Cust", phone: "01711111111", address: "House 1 Dhaka" } };
    const db: any = { _shipments: shipments, _events: events, _orders: orders,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async () => null },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
       order: { findUnique: async ({ where }: any) => orders[where.id] ?? null,
                update: async ({ where, data }: any) => Object.assign(orders[where.id], data) },
       courierShipment: {

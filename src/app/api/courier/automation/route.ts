@@ -8,7 +8,10 @@ import {
 import { automationHistory, autoAssignOrder, loadAutomationConfig, providerCandidates } from "@src/lib/courier/automation";
 import { assignCourierToOrder } from "@src/lib/courier/assignment";
 import { runAutoRetries } from "@src/lib/courier/autoRetry";
-import { reconcileActiveShipments } from "@src/lib/courier/booking";
+import {
+   acquireReconcileLock, reconcileActiveShipments, releaseReconcileLock,
+} from "@src/lib/courier/booking";
+import { randomUUID } from "crypto";
 import { COURIER_CAPABILITY_DECLARATIONS } from "@src/lib/courier/capabilities";
 import { COURIER_PROVIDER_IDS, type CourierProviderId } from "@src/lib/courier/config";
 import { courierErrorToHttp } from "@src/lib/courier/errors";
@@ -48,7 +51,11 @@ export async function PUT(request: NextRequest) {
       const cfg = settings?.customConfig && typeof settings.customConfig === "object"
          ? { ...settings.customConfig } : {};
       cfg[COURIER_AUTOMATION_KEY] = config;
-      await tx.storeSetting.update({ where: { id: "default" }, data: { customConfig: cfg } });
+      await tx.storeSetting.upsert({
+         where: { id: "default" },
+         update: { customConfig: cfg },
+         create: { id: "default", customConfig: cfg },
+      });
       await logAudit(tx, {
          actor, action: "UPDATE", entityType: "SETTING", entityId: "courier-automation",
          summary: "Courier automation settings updated",
@@ -103,17 +110,37 @@ export async function POST(request: NextRequest) {
       if (action === "run-auto-retry" || action === "run-sync") {
          const gate = await requireAdmin(request);
          if (gate instanceof NextResponse) return gate;
+         const limited = courierRateLimit(
+            request, "automation-execute", auditActorFromContext(gate).id, 10,
+         );
+         if (limited) return limited;
          const config = await loadAutomationConfig();
-         if (action === "run-auto-retry") {
-            if (!config.autoRetryEnabled)
-               return NextResponse.json({ error: "Auto-retry is disabled." }, { status: 403 });
-            return NextResponse.json(await runAutoRetries(config, auditActorFromContext(gate)));
-         }
-         if (!config.trackingSyncEnabled)
+         if (action === "run-auto-retry" && !config.autoRetryEnabled)
+            return NextResponse.json({ error: "Auto-retry is disabled." }, { status: 403 });
+         if (action === "run-sync" && !config.trackingSyncEnabled)
             return NextResponse.json({ error: "Tracking synchronization is disabled." }, { status: 403 });
-         return NextResponse.json(await reconcileActiveShipments({
-            syncIntervalMinutes: config.syncIntervalMinutes,
-         }));
+         // Same DB reconcile lock as the cron route: manual
+         // automation execution must never overlap a scheduled
+         // reconcile/auto-retry batch (or another manual run).
+         const lockOwner = await acquireReconcileLock(undefined, randomUUID());
+         if (!lockOwner) {
+            return NextResponse.json(
+               { ok: true, skipped: "already running (another instance)" },
+               { status: 200 },
+            );
+         }
+         try {
+            if (action === "run-auto-retry") {
+               return NextResponse.json(
+                  await runAutoRetries(config, auditActorFromContext(gate)),
+               );
+            }
+            return NextResponse.json(await reconcileActiveShipments({
+               syncIntervalMinutes: config.syncIntervalMinutes,
+            }));
+         } finally {
+            await releaseReconcileLock(lockOwner).catch(() => {});
+         }
       }
       return NextResponse.json({ error: "Unknown action." }, { status: 400 });
    } catch (err) {

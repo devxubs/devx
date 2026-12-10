@@ -87,20 +87,65 @@ export function isBlockedIpv4(ip: string): boolean {
    return false;
 }
 
+/** Expand an IPv6 literal to its 8 hextets (embedded IPv4 tail
+ * becomes two hextets), or null when unparseable. */
+function expandIpv6(ip: string): number[] | null {
+   let text = ip.toLowerCase().trim();
+   const v4 = text.match(/(\d+\.\d+\.\d+\.\d+)$/);
+   if (v4) {
+      const octets = ipv4Octets(v4[1]);
+      if (!octets) return null;
+      const hi = ((octets[0] << 8) | octets[1]).toString(16);
+      const lo = ((octets[2] << 8) | octets[3]).toString(16);
+      text = `${text.slice(0, text.length - v4[1].length)}${hi}:${lo}`;
+   }
+   const halves = text.split("::");
+   if (halves.length > 2) return null;
+   const parseSide = (side: string): number[] | null => {
+      if (!side) return [];
+      const parts = side.split(":");
+      const out: number[] = [];
+      for (const part of parts) {
+         if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+         out.push(parseInt(part, 16));
+      }
+      return out;
+   };
+   const left = parseSide(halves[0]);
+   const right = halves.length === 2 ? parseSide(halves[1]) : [];
+   if (!left || !right) return null;
+   if (halves.length === 1) return left.length === 8 ? left : null;
+   const missing = 8 - left.length - right.length;
+   if (missing < 1) return null;
+   return [...left, ...Array(missing).fill(0), ...right];
+}
+
 export function isBlockedIpv6(ip: string): boolean {
-   const lower = ip.toLowerCase();
-   // IPv4-mapped / compatible forms: judge the embedded IPv4.
-   const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-   if (mapped) return isBlockedIpv4(mapped[1]);
-   if (lower === "::1" || lower === "::") return true; // loopback / unspecified
-   const firstHextet = lower.split(":")[0];
-   const first = parseInt(firstHextet || "0", 16);
-   if (Number.isNaN(first)) return true;
-   if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10
-   if ((first & 0xfe00) === 0xfc00) return true; // unique-local fc00::/7
-   if (first >= 0xff00) return true; // multicast ff00::/8
-   if (lower.startsWith("2001:db8:") || lower === "2001:db8::") return true; // documentation
-   if (lower.startsWith("::ffff:0:") || lower.startsWith("64:ff9b:")) return true; // translation prefixes — not expected for provider hosts
+   const h = expandIpv6(ip);
+   if (!h) return true; // unparseable -> fail closed
+   const embeddedV4 = `${h[6] >> 8}.${h[6] & 0xff}.${h[7] >> 8}.${h[7] & 0xff}`;
+   // IPv4-mapped ::ffff:0:0/96 — dotted AND hex forms
+   // (::ffff:7f00:1 is 127.0.0.1): judge the embedded IPv4.
+   if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 &&
+       h[4] === 0 && h[5] === 0xffff) {
+      return isBlockedIpv4(embeddedV4);
+   }
+   // IPv4-translated ::ffff:0:0:0/96 and NAT64 64:ff9b::/96 /
+   // 64:ff9b:1::/48 — translation prefixes, never provider hosts.
+   if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 &&
+       h[4] === 0xffff && h[5] === 0) return true;
+   if (h[0] === 0x64 && h[1] === 0xff9b) return true;
+   // IPv4-compatible / unspecified / loopback ::/96.
+   if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 &&
+       h[4] === 0 && h[5] === 0) return true;
+   if (h[0] === 0x100 && (h[1] & 0xffc0) === 0) return true; // discard 100::/64
+   if (h[0] === 0x2001 && h[1] === 0x0000) return true; // Teredo 2001::/32
+   if (h[0] === 0x2001 && h[1] === 0x0db8) return true; // documentation
+   if (h[0] === 0x2002) return true; // 6to4 2002::/16
+   if ((h[0] & 0xfe00) === 0xfc00) return true; // unique-local fc00::/7
+   if ((h[0] & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+   if ((h[0] & 0xffc0) === 0xfec0) return true; // site-local fec0::/10 (deprecated)
+   if ((h[0] & 0xff00) === 0xff00) return true; // multicast ff00::/8
    return false;
 }
 

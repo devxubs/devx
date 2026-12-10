@@ -494,7 +494,9 @@ describe("validate-before-save + masked hints", () => {
 
    it("mask hint never exposes short values", () => {
       expect(maskCredentialHint("abc")).toBe("••••••••");
-      expect(maskCredentialHint("abcdefgh")).toBe("••••••••efgh");
+      expect(maskCredentialHint("abcdefgh")).toBe("••••••••"); // short (<12) fully masked
+      expect(maskCredentialHint("abcdefghijkl")).toBe("••••••••ijkl");
+      expect(maskCredentialHint("a-very-long-password-value", "PATHAO_PASSWORD")).toBe("••••••••");
    });
 });
 
