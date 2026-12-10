@@ -14,6 +14,7 @@ import { fetchAllReportRows, reportParams } from "../reportExport";
 import { formatCompactNumber } from "@src/lib/utils";
 import { useFilterQuery } from "@src/handler/useFilterQuery";
 import { filterRowsBySearch } from "@src/lib/tableSearch";
+import CodAnalytics from "./CodAnalytics";
 
 const Courier = () => {
    const theme = useTheme();
@@ -363,6 +364,8 @@ const Courier = () => {
                </Stack>
             </Grid>
          </Grid>
+
+         <CodAnalytics />
 
          <OrderDetailModal
             open={Boolean(detailOrderId)}
