@@ -92,6 +92,7 @@ function fakeDb() {
                failureReason: null,
                bookedAt: null,
                lastSyncAt: null,
+               updatedAt: new Date(Date.now() + seq),
                createdAt: new Date(Date.now() + seq),
                ...data,
             };
@@ -119,7 +120,10 @@ function fakeDb() {
                   (!where.bookingState ||
                      s.bookingState === where.bookingState) &&
                   (!("shipmentState" in where) ||
-                     (s.shipmentState ?? null) === where.shipmentState),
+                     (s.shipmentState ?? null) === where.shipmentState) &&
+                  (!("updatedAt" in where) ||
+                     new Date(s.updatedAt).getTime() ===
+                        new Date(where.updatedAt).getTime()),
             );
             if (!row) return { count: 0 };
             if (
@@ -158,6 +162,32 @@ function fakeDb() {
             events.find(
                (e) => e.shipmentId === where.shipmentId && e.type === where.type,
             ) ?? null,
+         deleteMany: async ({ where }: any) => {
+            let count = 0;
+            for (let i = events.length - 1; i >= 0; i--) {
+               if (
+                  (!where.id || events[i].id === where.id) &&
+                  (!where.type || events[i].type === where.type)
+               ) {
+                  events.splice(i, 1);
+                  count++;
+               }
+            }
+            return { count };
+         },
+         updateMany: async ({ where, data }: any) => {
+            let count = 0;
+            for (const e of events) {
+               if (
+                  (!where.id || e.id === where.id) &&
+                  (!where.type || e.type === where.type)
+               ) {
+                  Object.assign(e, data);
+                  count++;
+               }
+            }
+            return { count };
+         },
       },
       auditLog: {
          create: async ({ data }: any) => {
@@ -641,6 +671,33 @@ describe("C1 fix pass (H1-H3, M1-M6)", () => {
             },
          }),
       ).rejects.toMatchObject({ code: "COURIER_BOOKING_DISABLED" });
+   });
+
+   it("Wave A: concurrent return requests — one provider call, one RETURN_REQUESTED", async () => {
+      const db = fakeDb();
+      const client = okClient({
+         createReturnRequest: vi.fn(async () => {
+            await new Promise((r) => setTimeout(r, 30));
+            return { returnRequestId: "99", requestStatus: "pending", raw: {} };
+         }),
+      });
+      const shipment = await bookShipment(bookInput(), deps(db, client));
+      const results = await Promise.allSettled([
+         requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client)),
+         requestSteadfastReturn(shipment.id, "Refused", actor, deps(db, client)),
+      ]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const rejected = results.find((r) => r.status === "rejected") as any;
+      expect(rejected.reason).toMatchObject({
+         code: "COURIER_RETURN_ALREADY_REQUESTED",
+      });
+      expect(client.createReturnRequest).toHaveBeenCalledTimes(1);
+      expect(
+         db._events.filter((e: any) => e.type === "RETURN_REQUESTED"),
+      ).toHaveLength(1);
+      expect(
+         db._events.filter((e: any) => e.type === "RETURN_REQUEST_CLAIMED"),
+      ).toHaveLength(0);
    });
 
    it("M5: consignment ID unique conflict maps to conflict error", async () => {

@@ -68,7 +68,7 @@ interface FieldSpec {
 // never present in the browser.
 export const PROVIDER_FIELDS: Record<string, FieldSpec[]> = {
    steadfast: [
-      { key: "STEADFAST_API_KEY", label: "API Key" },
+      { key: "STEADFAST_API_KEY", label: "API Key", secret: true },
       { key: "STEADFAST_SECRET_KEY", label: "Secret Key", secret: true },
    ],
    pathao: [

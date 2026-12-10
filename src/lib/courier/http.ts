@@ -12,6 +12,11 @@ import { CourierApiError } from "./errors";
 
 type FetchLike = typeof fetch;
 
+/** Hard caps (Wave A), mirrored in outbound.ts for the real transport. */
+export const MAX_COURIER_REQUEST_BODY_BYTES = 64 * 1024;
+export const MAX_COURIER_RESPONSE_BODY_BYTES = 1024 * 1024;
+const MAX_PROVIDER_MESSAGE_LENGTH = 200;
+
 export interface TimedJsonResponse {
    status: number;
    ok: boolean;
@@ -34,6 +39,18 @@ export async function fetchJsonWithTimeout(
    init: RequestInit,
    timeoutMs: number,
 ): Promise<TimedJsonResponse> {
+   if (
+      typeof init.body === "string" &&
+      new TextEncoder().encode(init.body).length >
+         MAX_COURIER_REQUEST_BODY_BYTES
+   ) {
+      throw new CourierApiError(
+         provider,
+         null,
+         `Outbound ${provider} call blocked: request body exceeds ${MAX_COURIER_REQUEST_BODY_BYTES} bytes.`,
+         "invalid_response",
+      );
+   }
    const controller = new AbortController();
    const timer = setTimeout(() => controller.abort(), timeoutMs);
    let status: number;
@@ -59,6 +76,16 @@ export async function fetchJsonWithTimeout(
       clearTimeout(timer);
    }
 
+   if (
+      new TextEncoder().encode(text).length > MAX_COURIER_RESPONSE_BODY_BYTES
+   ) {
+      throw new CourierApiError(
+         provider,
+         status,
+         `${provider} response exceeded ${MAX_COURIER_RESPONSE_BODY_BYTES} bytes and was rejected.`,
+         "invalid_response",
+      );
+   }
    if (!text) return { status, ok, data: null };
    try {
       return { status, ok, data: JSON.parse(text) as unknown };
@@ -77,11 +104,43 @@ export function isRecord(value: unknown): value is Record<string, any> {
    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Provider message from a parsed body, when it is a safe string. */
+/**
+ * Provider message from a parsed body, sanitized for client/log
+ * exposure (Wave A): control characters stripped, URLs and
+ * credential-shaped tokens redacted, length capped. Provider
+ * payloads are untrusted — they must never echo secrets, tokens
+ * or internal URLs back through our API errors.
+ */
 export function providerMessage(data: unknown): string | null {
    if (!isRecord(data)) return null;
    const message = data.message ?? data.error;
-   return typeof message === "string" && message.trim() ? message.trim() : null;
+   if (typeof message !== "string" || !message.trim()) return null;
+   const sanitized = message
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/https?:\/\/\S+/gi, "[url]")
+      // JWT-shaped strings, even when each segment is short.
+      .replace(
+         /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
+         "[redacted]",
+      )
+      .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+      // Authorization header values, including scheme + credential.
+      .replace(
+         /["']?\bauthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Digest|Token)?\s*[^\s"',}]+["']?/gi,
+         "authorization=[redacted]",
+      )
+      // Labeled credential values of any length, including
+      // JSON-quoted forms: "api_key": "value", token=..., secret=...,
+      // authorization: ...
+      .replace(
+         /["']?\b(api[-_ ]?key|secret[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|password|passwd|token|secret|authorization|auth)["']?\s*[:=]\s*["']?[^\s"',}]+["']?/gi,
+         "$1=[redacted]",
+      )
+      .replace(/\b[A-Za-z0-9+/=_-]{32,}\b/g, "[redacted]")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_PROVIDER_MESSAGE_LENGTH);
+   return sanitized || null;
 }
 
 /** Kind for an HTTP response that reached the provider. */

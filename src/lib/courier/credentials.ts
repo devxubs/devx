@@ -706,6 +706,7 @@ export async function saveProviderCredentials(
 
 /** Keys whose decrypted values must NEVER leave the server. */
 export const SENSITIVE_CREDENTIAL_KEYS = new Set([
+   "STEADFAST_API_KEY",
    "STEADFAST_SECRET_KEY",
    "PATHAO_CLIENT_SECRET",
    "PATHAO_PASSWORD",

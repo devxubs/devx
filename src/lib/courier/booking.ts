@@ -1009,11 +1009,55 @@ export async function requestSteadfastReturn(
    // M6: return-request is a provider write — same enable
    // switches as booking. (Read-only refresh stays allowed.)
    await assertBookable(db, "steadfast", deps);
-   // M4: one return request per non-terminal shipment.
-   const existingReturn = await db.courierShipmentEvent.findFirst({
-      where: { shipmentId: shipment.id, type: "RETURN_REQUESTED" },
+   // M4 + Wave A race fix: claim the return request atomically
+   // BEFORE the provider call. The claim transaction re-checks
+   // for an existing RETURN_REQUESTED/claim event and CAS-touches
+   // the shipment row (expected updatedAt + state), so two
+   // concurrent requests cannot both reach the provider: one
+   // wins the claim, the other gets ALREADY_REQUESTED. A claim
+   // older than the stale window (crashed process) is reclaimable.
+   const RETURN_CLAIM_STALE_MS = 15 * 60 * 1000;
+   const expectedUpdatedAt = shipment.updatedAt;
+   const expectedBookingState = shipment.bookingState;
+   const expectedShipmentState = shipment.shipmentState ?? null;
+   const claim = await db.$transaction(async (tx: any) => {
+      const existingReturn = await tx.courierShipmentEvent.findFirst({
+         where: { shipmentId: shipment.id, type: "RETURN_REQUESTED" },
+      });
+      if (existingReturn) return null;
+      const existingClaim = await tx.courierShipmentEvent.findFirst({
+         where: { shipmentId: shipment.id, type: "RETURN_REQUEST_CLAIMED" },
+      });
+      if (existingClaim) {
+         const claimedAt = existingClaim.createdAt
+            ? new Date(existingClaim.createdAt).getTime()
+            : 0;
+         if (Date.now() - claimedAt < RETURN_CLAIM_STALE_MS) return null;
+         await tx.courierShipmentEvent.deleteMany({
+            where: { id: existingClaim.id, type: "RETURN_REQUEST_CLAIMED" },
+         });
+      }
+      const touched = await transitionShipment(
+         tx,
+         shipment.id,
+         {
+            bookingState: expectedBookingState,
+            shipmentState: expectedShipmentState,
+            ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+         },
+         { updatedAt: new Date() },
+      );
+      if (!touched) return null;
+      return tx.courierShipmentEvent.create({
+         data: {
+            shipmentId: shipment.id,
+            type: "RETURN_REQUEST_CLAIMED",
+            providerStatus: null,
+            detail: { reason: reason.trim() },
+         },
+      });
    });
-   if (existingReturn) {
+   if (!claim) {
       throw bookingError(
          "COURIER_RETURN_ALREADY_REQUESTED",
          "A return has already been requested for this shipment — awaiting provider confirmation.",
@@ -1023,16 +1067,44 @@ export async function requestSteadfastReturn(
       deps.providerFactory ??
       ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
    const client = (await factory("steadfast")) as any;
-   const result = await client.createReturnRequest({
-      consignmentId: shipment.consignmentId,
-      reason: reason.trim(),
-   });
-   return db.$transaction(async (tx: any) => {
-      await appendEvent(tx, shipment.id, "RETURN_REQUESTED", null, {
-         returnRequestId: result.returnRequestId,
-         requestStatus: result.requestStatus,
+   let result: any;
+   try {
+      result = await client.createReturnRequest({
+         consignmentId: shipment.consignmentId,
          reason: reason.trim(),
       });
+   } catch (error) {
+      // Provider call failed: release the claim so a retry is
+      // possible. Best-effort — a stranded claim goes stale and
+      // is reclaimed above.
+      await db.courierShipmentEvent
+         .deleteMany({
+            where: { id: claim.id, type: "RETURN_REQUEST_CLAIMED" },
+         })
+         .catch(() => {});
+      throw error;
+   }
+   return db.$transaction(async (tx: any) => {
+      const { count } = await tx.courierShipmentEvent.updateMany({
+         where: { id: claim.id, type: "RETURN_REQUEST_CLAIMED" },
+         data: {
+            type: "RETURN_REQUESTED",
+            detail: {
+               returnRequestId: result.returnRequestId,
+               requestStatus: result.requestStatus,
+               reason: reason.trim(),
+            },
+         },
+      });
+      if (count === 0) {
+         // Claim was reclaimed while the provider call ran; the
+         // provider request exists, so record it regardless.
+         await appendEvent(tx, shipment.id, "RETURN_REQUESTED", null, {
+            returnRequestId: result.returnRequestId,
+            requestStatus: result.requestStatus,
+            reason: reason.trim(),
+         });
+      }
       const row = await tx.courierShipment.findUnique({
          where: { id: shipment.id },
       });

@@ -505,7 +505,8 @@ describe("secret key protection (hardening)", () => {
          { values: { STEADFAST_API_KEY: "api-visible-1234", STEADFAST_SECRET_KEY: "top-secret-value" } },
          ACTOR, undefined, ENC_ENV);
       const revealed = await getStoredCredentialValues("steadfast", db, ENC_ENV);
-      expect(revealed).toEqual({ STEADFAST_API_KEY: "api-visible-1234" });
+      expect(revealed).toEqual({});
+      expect(JSON.stringify(revealed)).not.toContain("api-visible-1234");
       expect(JSON.stringify(revealed)).not.toContain("top-secret-value");
       await saveProviderCredentials(db, "pathao", { values: PATHAO_VALUES }, ACTOR, undefined, ENC_ENV);
       const pathao = await getStoredCredentialValues("pathao", db, ENC_ENV);

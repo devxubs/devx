@@ -41,6 +41,11 @@ export interface ResolvedAddress {
 
 export type LookupAllFn = (hostname: string) => Promise<ResolvedAddress[]>;
 
+/** Hard caps (Wave A): courier payloads are small JSON documents. */
+export const MAX_COURIER_REQUEST_BODY_BYTES = 64 * 1024;
+export const MAX_COURIER_RESPONSE_BODY_BYTES = 1024 * 1024;
+export const DNS_RESOLUTION_TIMEOUT_MS = 5_000;
+
 /** Default resolver: all A/AAAA records, in resolver order. */
 export const defaultLookupAll: LookupAllFn = async (hostname) => {
    const records = await dns.promises.lookup(hostname, {
@@ -116,10 +121,23 @@ export async function resolveValidatedAddresses(
    provider: CourierProviderId,
    hostname: string,
    lookupAll: LookupAllFn = defaultLookupAll,
+   timeoutMs: number = DNS_RESOLUTION_TIMEOUT_MS,
 ): Promise<ResolvedAddress[]> {
    let addresses: ResolvedAddress[];
+   let timer: ReturnType<typeof setTimeout> | undefined;
    try {
-      addresses = await lookupAll(hostname);
+      // Bounded wait: a hanging resolver must fail safe (network
+      // error), never stall the request indefinitely.
+      addresses = await Promise.race([
+         lookupAll(hostname),
+         new Promise<never>((_, reject) => {
+            timer = setTimeout(
+               () => reject(new Error("DNS resolution timed out")),
+               timeoutMs,
+            );
+            timer.unref?.();
+         }),
+      ]);
    } catch {
       throw new CourierApiError(
          provider,
@@ -127,6 +145,10 @@ export async function resolveValidatedAddresses(
          `${provider} host "${hostname}" could not be resolved.`,
          "network",
       );
+   } finally {
+      // Never leave the timeout timer holding the event loop after
+      // resolution or rejection.
+      if (timer) clearTimeout(timer);
    }
    if (!addresses || addresses.length === 0) {
       throw new CourierApiError(
@@ -188,6 +210,17 @@ export async function secureCourierRequest(
          "network",
       );
    }
+   if (
+      init.body !== undefined &&
+      Buffer.byteLength(init.body, "utf8") > MAX_COURIER_REQUEST_BODY_BYTES
+   ) {
+      throw new CourierApiError(
+         provider,
+         null,
+         `Outbound ${provider} call blocked: request body exceeds ${MAX_COURIER_REQUEST_BODY_BYTES} bytes.`,
+         "invalid_response",
+      );
+   }
    const parsed = new URL(url);
    const hostname = parsed.hostname.toLowerCase();
    const addresses = await resolveValidatedAddresses(
@@ -234,7 +267,25 @@ export async function secureCourierRequest(
          },
          (res) => {
             const chunks: Buffer[] = [];
-            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            let receivedBytes = 0;
+            res.on("data", (chunk: Buffer) => {
+               receivedBytes += chunk.length;
+               if (receivedBytes > MAX_COURIER_RESPONSE_BODY_BYTES) {
+                  // Oversized provider response: stop reading and
+                  // fail closed instead of buffering unbounded data.
+                  (res as any).destroy?.();
+                  fail(
+                     new CourierApiError(
+                        provider,
+                        res.statusCode ?? null,
+                        `${provider} response exceeded ${MAX_COURIER_RESPONSE_BODY_BYTES} bytes and was rejected.`,
+                        "invalid_response",
+                     ),
+                  );
+                  return;
+               }
+               chunks.push(chunk);
+            });
             res.on("end", () => {
                if (settled) return;
                settled = true;
