@@ -34,6 +34,10 @@ export default function CourierShipmentPanel({
    const [returnReason, setReturnReason] = React.useState<
       Record<string, string>
    >({});
+   const [cancelReason, setCancelReason] = React.useState<Record<string, string>>({});
+   const [exceptionNote, setExceptionNote] = React.useState<Record<string, string>>({});
+   const [manualReturnReason, setManualReturnReason] = React.useState<Record<string, string>>({});
+   const [exchangeNote, setExchangeNote] = React.useState<Record<string, string>>({});
 
    const load = React.useCallback(async () => {
       if (!order) return;
@@ -147,6 +151,15 @@ export default function CourierShipmentPanel({
                                  label="Return outcome uncertain — check provider panel"
                               />
                            )}
+                           {s.returnStage && s.returnStage !== "none" && (
+                              <Chip size="small" variant="outlined" label={`Return: ${String(s.returnStage).replace(/_/g, " ")}`} />
+                           )}
+                           {s.exchange?.isExchange && (
+                              <Chip size="small" variant="outlined" label="Exchange shipment" />
+                           )}
+                           {s.exchange?.exchangeShipmentId && (
+                              <Chip size="small" variant="outlined" label="Exchange booked" />
+                           )}
                            {returnRequested && !terminal && (
                               <Chip
                                  size="small"
@@ -178,6 +191,27 @@ export default function CourierShipmentPanel({
                               : "—"}{" "}
                            · Attempts: {s.attemptCount}
                         </Typography>
+                        <Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center">
+                           {s.trackingUrl && (
+                              <Button size="small" variant="text" component="a"
+                                 href={s.trackingUrl} target="_blank" rel="noopener noreferrer">
+                                 Track parcel ↗
+                              </Button>
+                           )}
+                           {s.syncState === "stale" && (
+                              <Chip size="small" color="warning" variant="outlined"
+                                 label={`Stale sync — last update ${s.staleHours}h ago (status may not be current)`} />
+                           )}
+                           {s.syncState === "never" && s.bookingState === "BOOKED" && (
+                              <Chip size="small" color="warning" variant="outlined" label="Never synced" />
+                           )}
+                           {s.syncState === "unsupported" && s.bookingState === "BOOKED" && (
+                              <Chip size="small" variant="outlined" label="No status sync for this provider" />
+                           )}
+                           {(s.exceptionReasons || []).map((r: string) => (
+                              <Chip key={r} size="small" color="error" variant="outlined" label={r.replace(/_/g, " ")} />
+                           ))}
+                        </Stack>
                         {s.failureReason && (
                            <Typography variant="body2" color="text.secondary">{s.failureReason}</Typography>
                         )}
@@ -288,6 +322,37 @@ export default function CourierShipmentPanel({
                            </Stack>
                         )}
 
+                        {s.bookingState === "BOOKED" && !terminal && (
+                           <Stack spacing={1}>
+                              {(s.provider === "redx" || s.provider === "ecourier") ? (
+                                 <Typography variant="caption" color="text.secondary">
+                                    API cancellation{s.provider === "ecourier" ? " (eCourier: Initiated shipments only)" : ""} — success only on provider confirmation.
+                                 </Typography>
+                              ) : (
+                                 <Typography variant="caption" color="text.secondary">
+                                    {s.provider} has no documented cancel API. Cancel in the provider merchant panel first, then record manual confirmation below — this never fabricates a provider result.
+                                 </Typography>
+                              )}
+                              <Stack direction="row" spacing={1}>
+                                 <TextField size="small" label="Cancellation reason" sx={{ flex: 1 }}
+                                    value={cancelReason[s.id] || ""}
+                                    onChange={(e) => setCancelReason((prev) => ({ ...prev, [s.id]: e.target.value }))} />
+                                 {(s.provider === "redx" || s.provider === "ecourier") ? (
+                                    <Button size="small" color="error" variant="outlined" disabled={workingId === s.id}
+                                       onClick={() => act(s.id, { action: "cancel", reason: cancelReason[s.id] || null })}>
+                                       Cancel shipment
+                                    </Button>
+                                 ) : (
+                                    <Button size="small" color="error" variant="outlined"
+                                       disabled={workingId === s.id || !(cancelReason[s.id] || "").trim()}
+                                       onClick={() => act(s.id, { action: "manual-cancel-confirm", reason: cancelReason[s.id] })}>
+                                       Panel cancelled — confirm
+                                    </Button>
+                                 )}
+                              </Stack>
+                           </Stack>
+                        )}
+
                         {s.bookingState === "BOOKED" &&
                            !terminal &&
                            s.provider === "steadfast" &&
@@ -345,28 +410,80 @@ export default function CourierShipmentPanel({
                            </Stack>
                         )}
 
-                        {(s.events || []).length > 0 && (
+                        {s.bookingState === "BOOKED" && !terminal && s.provider !== "steadfast" && (
+                           <Stack spacing={1}>
+                              <Typography variant="caption" color="text.secondary">
+                                 {s.provider} has no documented return API. Request the return in the provider merchant panel, then record staff confirmation — never a fabricated provider result.
+                                 {s.provider === "taratari" ? " No status will sync automatically." : " Provider status may still sync."}
+                              </Typography>
+                              <Stack direction="row" spacing={1} flexWrap="wrap">
+                                 <TextField size="small" label="Return reason / panel note (required)" sx={{ flex: 1 }}
+                                    value={manualReturnReason[s.id] || ""}
+                                    onChange={(e) => setManualReturnReason((prev) => ({ ...prev, [s.id]: e.target.value }))} />
+                                 <Button size="small" variant="outlined"
+                                    disabled={workingId === s.id || !(manualReturnReason[s.id] || "").trim()}
+                                    onClick={() => act(s.id, { action: "manual-return-confirm", outcome: "requested", reason: manualReturnReason[s.id] })}>
+                                    Panel: return requested
+                                 </Button>
+                                 <Button size="small" variant="outlined"
+                                    disabled={workingId === s.id || !(manualReturnReason[s.id] || "").trim()}
+                                    onClick={() => act(s.id, { action: "manual-return-confirm", outcome: "received", reason: manualReturnReason[s.id] })}>
+                                    Panel: return received
+                                 </Button>
+                              </Stack>
+                           </Stack>
+                        )}
+
+                        {terminal && s.bookingState === "BOOKED" && (
+                           <Stack spacing={1}>
+                              <Typography variant="caption" color="text.secondary">
+                                 Exchange: book a linked replacement shipment with the same provider. Duplicate-safe; original history preserved. Delivered orders need Admin confirmation.
+                              </Typography>
+                              <Stack direction="row" spacing={1} flexWrap="wrap">
+                                 <TextField size="small" label="Exchange note (optional)" sx={{ flex: 1 }}
+                                    value={exchangeNote[s.id] || ""}
+                                    onChange={(e) => setExchangeNote((prev) => ({ ...prev, [s.id]: e.target.value }))} />
+                                 <Button size="small" variant="outlined" disabled={workingId === s.id}
+                                    onClick={() => act(s.id, {
+                                       action: "exchange-book",
+                                       exchangeKey: exchangeNote[s.id]?.trim() ? `panel-${s.id}` : `panel-${s.id}`,
+                                       note: exchangeNote[s.id] || null,
+                                       adminConfirmedRebook: true,
+                                    })}>
+                                    Book exchange shipment
+                                 </Button>
+                              </Stack>
+                           </Stack>
+                        )}
+
+                        {s.isException && (
+                           <Stack direction="row" spacing={1}>
+                              <TextField size="small" label="Exception resolution note (auditable)" sx={{ flex: 1 }}
+                                 value={exceptionNote[s.id] || ""}
+                                 onChange={(e) => setExceptionNote((prev) => ({ ...prev, [s.id]: e.target.value }))} />
+                              <Button size="small" variant="outlined"
+                                 disabled={workingId === s.id || !(exceptionNote[s.id] || "").trim()}
+                                 onClick={() => act(s.id, { action: "exception-resolve", note: exceptionNote[s.id] })}>
+                                 Record review
+                              </Button>
+                           </Stack>
+                        )}
+
+                        {(s.timeline || []).length > 0 && (
                            <>
                               <Divider />
                               <Stack spacing={0.25}>
-                                 {s.events.map((e: any) => (
-                                    <Typography
-                                       key={e.id}
-                                       variant="caption"
-                                       color="text.secondary"
-                                    >
-                                       {new Date(
-                                          e.createdAt,
-                                       ).toLocaleString()}{" "}
-                                       — {({
-                                          RETURN_REQUEST_CLAIMED: "Return request in progress",
-                                          RETURN_REQUESTED: "Return requested",
-                                          RETURN_REQUEST_AMBIGUOUS: "Return outcome uncertain — panel confirmation required",
-                                       } as Record<string, string>)[e.type] || e.type}
-                                       {e.providerStatus
-                                          ? ` (${e.providerStatus})`
-                                          : ""}
-                                    </Typography>
+                                 {(s.timeline || []).map((e: any) => (
+                                    <Stack key={e.id} direction="row" spacing={1} alignItems="flex-start">
+                                       <Chip size="small" variant={e.source === "provider" ? "filled" : "outlined"}
+                                          color={e.source === "provider" ? "primary" : "default"}
+                                          label={e.source === "provider" ? "Provider" : "System"}
+                                          sx={{ height: 18, fontSize: 10 }} />
+                                       <Typography variant="caption" color="text.secondary">
+                                          {new Date(e.createdAt).toLocaleString()} — {e.label}
+                                          {e.description ? ` · ${e.description}` : ""}
+                                       </Typography>
+                                    </Stack>
                                  ))}
                               </Stack>
                            </>

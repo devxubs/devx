@@ -3,16 +3,21 @@ import { requirePermission } from "@src/lib/auth";
 import { auditActorFromContext } from "@src/lib/audit";
 import { prisma } from "@src/lib/prisma";
 import {
+   bookExchangeShipment,
    cancelShipment,
+   confirmManualCancellation,
+   confirmManualReturn,
    reconcileAmbiguousShipment,
    refreshShipment,
    reconcileAmbiguousReturn,
    requestSteadfastReturn,
+   resolveShipmentException,
    retryShipment,
    serializeShipment,
 } from "@src/lib/courier/booking";
 import { courierErrorToHttp } from "@src/lib/courier/errors";
 import { courierRateLimit } from "@src/lib/courier/rateLimit";
+import { enrichShipment } from "@src/lib/courier/shipmentView";
 
 // Shipment actions (Phase C1): refresh / retry / reconcile /
 // return-request. Gate: order_update for every action, including
@@ -39,7 +44,16 @@ export async function GET(
          { status: 404 },
       );
    }
-   return NextResponse.json({ shipment: serializeShipment(shipment) });
+   let template: any = null;
+   try {
+      template = await prisma.courierProvider.findFirst({
+         where: { adapterId: shipment.provider },
+         select: { trackingEnabled: true, trackingUrlTemplate: true },
+      });
+   } catch { /* template is optional */ }
+   return NextResponse.json({
+      shipment: serializeShipment(enrichShipment(shipment, template)),
+   });
 }
 
 export async function POST(
@@ -109,6 +123,46 @@ export async function POST(
                actor,
             );
             break;
+         case "manual-cancel-confirm":
+            shipment = await confirmManualCancellation(
+               id,
+               typeof body.reason === "string" ? body.reason : null,
+               actor,
+            );
+            break;
+         case "exception-resolve":
+            shipment = await resolveShipmentException(
+               id,
+               typeof body.note === "string" ? body.note : null,
+               actor,
+            );
+            break;
+         case "manual-return-confirm": {
+            const outcome = body.outcome === "received" ? "received" as const
+               : body.outcome === "requested" ? "requested" as const : null;
+            if (!outcome) return NextResponse.json({ error: "outcome must be requested or received." }, { status: 400 });
+            shipment = await confirmManualReturn(id, outcome, typeof body.reason === "string" ? body.reason : null, actor);
+            break;
+         }
+         case "exchange-book":
+            shipment = await bookExchangeShipment(id, {
+               exchangeKey: String(body.exchangeKey || ""),
+               provider: body.provider || undefined,
+               actor,
+               actorIsAdmin: gate.isAdmin === true,
+               adminConfirmedRebook: body.adminConfirmedRebook === true,
+               weightKg: body.weightKg ?? null,
+               note: typeof body.note === "string" ? body.note : null,
+               recipientCityId: body.recipientCityId ?? null,
+               recipientZoneId: body.recipientZoneId ?? null,
+               recipientAreaId: body.recipientAreaId ?? null,
+               recipientCity: body.recipientCity ?? null,
+               recipientThana: body.recipientThana ?? null,
+               recipientArea: body.recipientArea ?? null,
+               recipientZip: body.recipientZip ?? null,
+               packageCode: body.packageCode ?? null,
+            });
+            break;
          case "return-request":
             shipment = await requestSteadfastReturn(
                id,
@@ -120,7 +174,7 @@ export async function POST(
             return NextResponse.json(
                {
                   error:
-                     "action must be refresh, retry, reconcile, cancel, return-request, or return-reconcile.",
+                     "action must be refresh, retry, reconcile, cancel, manual-cancel-confirm, return-request, return-reconcile, manual-return-confirm, exchange-book, or exception-resolve.",
                },
                { status: 400 },
             );
@@ -139,12 +193,18 @@ export async function POST(
              code === "COURIER_CONSIGNMENT_CONFLICT" ||
              code === "COURIER_RETURN_ALREADY_REQUESTED" ||
              code === "COURIER_RETURN_AMBIGUOUS" ||
-             code === "COURIER_RETURN_NOT_AMBIGUOUS"
+             code === "COURIER_EXCEPTION_NOT_ELIGIBLE" ||
+             code === "COURIER_RETURN_NOT_AMBIGUOUS" ||
+             code === "COURIER_EXCHANGE_NOT_ELIGIBLE"
            ? 409
            : code.includes("REASON_REQUIRED") ||
                code.includes("CONSIGNMENT_ID_REQUIRED") ||
                code.includes("RETURN_UNSUPPORTED") ||
-               code.includes("CANCEL_UNSUPPORTED")
+               code.includes("CANCEL_UNSUPPORTED") ||
+               code.includes("CANCEL_REASON_REQUIRED") ||
+               code.includes("CANCEL_API_REQUIRED") ||
+               code.includes("EXCEPTION_NOTE_REQUIRED") ||
+               code.includes("RETURN_API_REQUIRED")
              ? 400
              : code === "COURIER_BOOKING_DISABLED"
                ? 403

@@ -51,6 +51,7 @@ import {
 } from "./shipmentState";
 import type { CreateConsignmentInput } from "./types";
 import { applyInvoicePrefix } from "./providers";
+import { shipmentExceptionReasons } from "./shipmentView";
 import {
    resolveCourierModuleEnabled,
    resolveDefaultCourierNote,
@@ -904,6 +905,25 @@ export async function applyProviderStatus(
          mappedState: mapped,
          appliedState: next,
       });
+      // Phase 5 Batch D return progression: derived only from
+      // this provider observation + a prior recorded return
+      // request. Distinct provider statuses append once;
+      // receipt is recorded once. Never fabricated.
+      const priorReturn = await tx.courierShipmentEvent.findFirst({
+         where: { shipmentId: shipment.id, type: "RETURN_REQUESTED" },
+      }).catch(() => null);
+      if (priorReturn && mapped === "Returned") {
+         const seen = await tx.courierShipmentEvent.findFirst({
+            where: { shipmentId: shipment.id, type: "RETURN_RECEIVED" },
+         }).catch(() => null);
+         if (!seen) await appendEvent(tx, shipment.id, "RETURN_RECEIVED", rawStatus, { mappedState: mapped });
+      } else if (priorReturn && /return/i.test(String(rawStatus))) {
+         const seen = await tx.courierShipmentEvent.findFirst({
+            where: { shipmentId: shipment.id, type: "RETURN_IN_PROGRESS" },
+         }).catch(() => null);
+         if (!seen || seen.providerStatus !== rawStatus)
+            await appendEvent(tx, shipment.id, "RETURN_IN_PROGRESS", rawStatus, { mappedState: mapped });
+      }
       if (next) {
          await mirrorToOrder(tx, row);
          await auditShipment(
@@ -953,9 +973,33 @@ export async function refreshShipment(
    const factory =
       deps.providerFactory ??
       ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
-   const client = await factory(shipment.provider);
-   const status = await client.getStatus(shipment.consignmentId);
-   return applyProviderStatus(db, shipment, status.providerStatus, actor, "SYNC");
+   try {
+      const client = await factory(shipment.provider);
+      const status = await client.getStatus(shipment.consignmentId);
+      return await applyProviderStatus(db, shipment, status.providerStatus, actor, "SYNC");
+   } catch (err) {
+      // Sync-health visibility (Batch C): record the failed sync
+      // as a system event with a sanitized, truncated message.
+      // State is untouched — a failed read never changes
+      // shipmentState, activeOrderKey, or Order.status, and the
+      // shipment stays eligible for the next reconcile run.
+      try {
+         await db.courierShipmentEvent.create({
+            data: {
+               shipmentId: shipment.id,
+               type: "SYNC_FAILED",
+               providerStatus: shipment.providerStatus ?? null,
+               detail: {
+                  error: String(
+                     err instanceof CourierError ? err.message : "Status sync failed.",
+                  ).slice(0, 200),
+                  code: err instanceof CourierError ? err.code : null,
+               },
+            },
+         });
+      } catch { /* visibility only */ }
+      throw err;
+   }
 }
 
 /**
@@ -1536,6 +1580,439 @@ export async function reconcileAmbiguousReturn(
          `Ambiguous return request for Steadfast shipment ${shipment.merchantRef} reconciled: ${resolution}`,
       );
       return shipment;
+   });
+}
+
+/* ---- Phase 5 Batch D: return progression / manual return / exchange ---- */
+
+/**
+ * Staff-confirmed manual return workflow for providers with NO
+ * documented return API (Pathao/REDX/eCourier/Taratari).
+ * "requested" records that staff requested the return in the
+ * provider panel (state unchanged; outcome syncs from provider
+ * status where tracking exists). "received" records staff
+ * panel confirmation that the parcel came back and moves the
+ * shipment to Returned. Distinct event types — never a fake
+ * provider response. Steadfast must use the real return API.
+ * Ambiguous Steadfast returns stay locked in reconcile.
+ */
+export async function confirmManualReturn(
+   shipmentId: string,
+   outcome: "requested" | "received",
+   reason: string | null,
+   actor: AuditActor,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   if (!reason?.trim())
+      throw bookingError("COURIER_RETURN_REASON_REQUIRED", "A return reason / panel confirmation note is required.");
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+      include: { events: true },
+   });
+   if (!shipment) throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   if (getCapabilityDeclaration(shipment.provider as CourierProviderId).returnRequest)
+      throw bookingError("COURIER_RETURN_API_REQUIRED", `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} supports API return requests; use Request return instead of manual confirmation.`);
+   const events: any[] = shipment.events || [];
+   if (events.some((e: any) => e.type === "RETURN_REQUEST_AMBIGUOUS"))
+      throw bookingError("COURIER_RETURN_AMBIGUOUS", "A previous return request outcome is uncertain — reconcile it before recording a manual return.");
+   if (shipment.bookingState !== "BOOKED")
+      throw bookingError("COURIER_RETURN_NOT_ELIGIBLE", "Only a booked shipment can have a return recorded.");
+   if (outcome === "requested") {
+      if (isTerminalShipment(shipment.bookingState, shipment.shipmentState))
+         throw bookingError("COURIER_RETURN_NOT_ELIGIBLE", "This shipment is already terminal; a return cannot be requested.");
+      if (events.some((e: any) => ["RETURN_MANUAL_REQUESTED", "RETURN_REQUESTED"].includes(e.type)))
+         throw bookingError("COURIER_RETURN_ALREADY_REQUESTED", "A return has already been recorded for this shipment.");
+      return db.$transaction(async (tx: any) => {
+         await appendEvent(tx, shipmentId, "RETURN_MANUAL_REQUESTED", shipment.providerStatus ?? null, {
+            reason: reason.trim(), confirmedBy: actor.label ?? actor.id ?? null,
+            guidance: "Requested in provider merchant panel; no documented return API for this provider.",
+         });
+         await auditShipment(tx, actor, shipment, "return_manual_requested",
+            `Manual return requested in provider panel for ${shipment.merchantRef}: ${reason.trim()}`);
+         return tx.courierShipment.findUnique({ where: { id: shipmentId }, include: { events: { orderBy: { createdAt: "asc" } } } });
+      });
+   }
+   // received
+   if (shipment.shipmentState === "Returned" || events.some((e: any) => e.type === "RETURN_MANUAL_RECEIVED"))
+      throw bookingError("COURIER_RETURN_ALREADY_REQUESTED", "This return has already been recorded as received.");
+   if (isTerminalShipment(shipment.bookingState, shipment.shipmentState))
+      throw bookingError("COURIER_RETURN_NOT_ELIGIBLE", "This shipment is already terminal; return receipt cannot be recorded.");
+   return db.$transaction(async (tx: any) => {
+      const row = await transitionShipment(tx, shipmentId,
+         { bookingState: "BOOKED", shipmentState: shipment.shipmentState ?? null },
+         { shipmentState: "Returned", activeOrderKey: null, lastSyncAt: new Date() });
+      if (!row) throw stateConflictError();
+      await appendEvent(tx, shipmentId, "RETURN_MANUAL_RECEIVED", shipment.providerStatus ?? null, {
+         reason: reason.trim(), confirmedBy: actor.label ?? actor.id ?? null,
+      });
+      await mirrorToOrder(tx, row);
+      await auditShipment(tx, actor, row, "return_manual_received",
+         `Manual return received confirmed in provider panel for ${shipment.merchantRef}: ${reason.trim()}`);
+      return tx.courierShipment.findUnique({ where: { id: shipmentId }, include: { events: { orderBy: { createdAt: "asc" } } } });
+   });
+}
+
+/**
+ * Exchange = a new outbound shipment for the same order,
+ * linked to the original via event detail (no schema change).
+ * The original must be terminal (Delivered/Returned/Cancelled):
+ * the activeOrderKey unique prevents a parallel active parcel
+ * without a schema change, so exchange-before-return-received
+ * would need a separate schema proposal. Duplicate prevention:
+ * deterministic idempotency key exchange:<parent>:<exchangeKey>
+ * plus an EXCHANGE_BOOKED event check on the parent. Reuses
+ * bookShipment capability/switch/COD/ambiguity handling.
+ * Inventory restocking is out of courier scope.
+ */
+export async function bookExchangeShipment(
+   parentShipmentId: string,
+   input: {
+      exchangeKey: string;
+      provider?: CourierProviderId;
+      actor: AuditActor;
+      actorIsAdmin: boolean;
+      adminConfirmedRebook?: boolean;
+      weightKg?: number | null;
+      note?: string | null;
+      recipientCityId?: number | null;
+      recipientZoneId?: number | null;
+      recipientAreaId?: number | null;
+      recipientCity?: string | null;
+      recipientThana?: string | null;
+      recipientArea?: string | null;
+      recipientZip?: string | null;
+      packageCode?: string | null;
+   },
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   if (!input.exchangeKey?.trim() || input.exchangeKey.length > 80)
+      throw bookingError("COURIER_IDEMPOTENCY_KEY_REQUIRED", "An exchangeKey of at most 80 characters is required.");
+   const parent = await db.courierShipment.findUnique({
+      where: { id: parentShipmentId },
+      include: { events: true },
+   });
+   if (!parent) throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Original shipment not found.");
+   const idempotencyKey = `exchange:${parentShipmentId}:${input.exchangeKey.trim()}`;
+   const priorEvent = (parent.events || []).find(
+      (e: any) => e.type === "EXCHANGE_BOOKED" && e.detail?.exchangeKey === input.exchangeKey.trim(),
+   );
+   if (priorEvent?.detail?.exchangeShipmentId) {
+      const existing = await db.courierShipment.findUnique({ where: { id: priorEvent.detail.exchangeShipmentId } });
+      if (existing) return existing;
+   }
+   if (!isTerminalShipment(parent.bookingState, parent.shipmentState) || parent.bookingState === "FAILED")
+      throw bookingError("COURIER_EXCHANGE_NOT_ELIGIBLE",
+         "Exchange booking requires the original shipment to be Delivered, Returned or Cancelled first. A parallel active exchange parcel would require a schema change (active-shipment uniqueness) and separate approval.");
+   const provider = input.provider ?? (parent.provider as CourierProviderId);
+   const exchange = await bookShipment({
+      orderId: parent.orderId,
+      provider,
+      idempotencyKey,
+      actor: input.actor,
+      actorIsAdmin: input.actorIsAdmin,
+      adminConfirmedRebook: input.adminConfirmedRebook,
+      weightKg: input.weightKg ?? parent.weightKg ?? null,
+      note: input.note ?? `Exchange for shipment ${parent.merchantRef}`,
+      recipientCityId: input.recipientCityId ?? parent.recipientCityId ?? null,
+      recipientZoneId: input.recipientZoneId ?? parent.recipientZoneId ?? null,
+      recipientAreaId: input.recipientAreaId ?? parent.recipientAreaId ?? null,
+      recipientCity: input.recipientCity ?? null,
+      recipientThana: input.recipientThana ?? null,
+      recipientArea: input.recipientArea ?? null,
+      recipientZip: input.recipientZip ?? null,
+      packageCode: input.packageCode ?? null,
+   }, deps);
+   // Link both directions in event detail; idempotent on resubmit.
+   await db.$transaction(async (tx: any) => {
+      const already = await tx.courierShipmentEvent.findFirst({
+         where: { shipmentId: parentShipmentId, type: "EXCHANGE_BOOKED" },
+      }).catch(() => null);
+      if (!already || already.detail?.exchangeKey !== input.exchangeKey.trim()) {
+         await appendEvent(tx, parentShipmentId, "EXCHANGE_BOOKED", null, {
+            exchangeKey: input.exchangeKey.trim(),
+            exchangeShipmentId: exchange.id,
+            exchangeMerchantRef: exchange.merchantRef,
+            provider,
+         });
+         await appendEvent(tx, exchange.id, "EXCHANGE_LINKED", null, {
+            exchangeKey: input.exchangeKey.trim(),
+            parentShipmentId,
+            parentMerchantRef: parent.merchantRef,
+         });
+         await auditShipment(tx, input.actor, exchange, "exchange_booked",
+            `Exchange shipment ${exchange.merchantRef} booked for original ${parent.merchantRef}`);
+      }
+   }).catch(() => { /* linkage visibility only; booking already idempotent */ });
+   return exchange;
+}
+
+/* ---- Phase 5 Batch A: bulk booking / retry / cancellation ---- */
+
+export const MAX_BULK_COURIER_ITEMS = 50;
+
+export interface BulkBookItem extends Omit<BookShipmentInput, "provider" | "idempotencyKey" | "actor" | "actorIsAdmin"> {}
+export interface BulkResult {
+   orderId?: string;
+   shipmentId?: string;
+   ok: boolean;
+   outcome: "booked" | "failed" | "ambiguous" | "ineligible" | "retried" | "cancelled" | "manual_required" | "manual_confirmed";
+   code?: string;
+   error?: string;
+   guidance?: string;
+   shipment?: any;
+}
+
+function bulkErrorResult(base: Partial<BulkResult>, err: unknown): BulkResult {
+   const code = (err as any)?.code as string | undefined;
+   return {
+      ...base,
+      ok: false,
+      outcome: code === "COURIER_CANCEL_UNSUPPORTED" ? "manual_required" : "ineligible",
+      code,
+      error: err instanceof Error ? err.message : "Courier action failed.",
+      ...(code === "COURIER_CANCEL_UNSUPPORTED"
+         ? { guidance: err instanceof Error ? err.message : undefined }
+         : {}),
+   } as BulkResult;
+}
+
+function assertBulkSize(ids: unknown[], label: string) {
+   if (!Array.isArray(ids) || ids.length === 0)
+      throw bookingError("COURIER_BULK_EMPTY", `At least one ${label} is required.`);
+   if (ids.length > MAX_BULK_COURIER_ITEMS)
+      throw bookingError(
+         "COURIER_BULK_TOO_LARGE",
+         `Bulk courier actions accept at most ${MAX_BULK_COURIER_ITEMS} items per request.`,
+      );
+}
+
+/** Pre-flight eligibility without any provider call. */
+export async function preflightBulkBooking(
+   provider: CourierProviderId,
+   items: BulkBookItem[],
+   actor: AuditActor,
+   actorIsAdmin: boolean,
+   deps: BookingDeps = {},
+): Promise<Map<string, BulkResult>> {
+   const db = deps.db ?? prisma;
+   const results = new Map<string, BulkResult>();
+   await assertBookable(db, provider, deps);
+   const defaults = await loadBookingDefaults(db, provider);
+   const seen = new Set<string>();
+   for (const item of items) {
+      if (seen.has(item.orderId)) {
+         results.set(item.orderId, { orderId: item.orderId, ok: false, outcome: "ineligible", code: "COURIER_BULK_DUPLICATE_ORDER", error: "Duplicate order in bulk request." });
+         continue;
+      }
+      seen.add(item.orderId);
+      try {
+         const input: BookShipmentInput = {
+            ...item, provider, idempotencyKey: "preflight", actor, actorIsAdmin,
+            weightKg: item.weightKg ?? defaults.providerWeightKg ?? defaults.generalWeightKg,
+            note: item.note?.trim() ? item.note : defaults.providerNote ?? defaults.generalNote,
+         };
+         const order = await loadOrder(db, item.orderId);
+         validateOrderForBooking(order, provider, input);
+         const prior = await db.courierShipment.findMany({ where: { orderId: item.orderId }, orderBy: { createdAt: "desc" } });
+         const active = prior.find((r: any) => !isTerminalShipment(r.bookingState, r.shipmentState));
+         if (active) throw bookingError("COURIER_ALREADY_ACTIVE", `Order already has an active ${PROVIDER_LABELS[active.provider as CourierProviderId]} shipment (${active.merchantRef}).`);
+         const delivered = prior.find((r: any) => r.shipmentState === "Delivered");
+         if (delivered && !(actorIsAdmin && item.adminConfirmedRebook))
+            throw bookingError("COURIER_DELIVERED_REBOOK_CONFIRMATION_REQUIRED", "Order was already delivered; rebooking requires explicit Admin confirmation.");
+      } catch (err) {
+         results.set(item.orderId, bulkErrorResult({ orderId: item.orderId }, err));
+      }
+   }
+   return results;
+}
+
+export async function bulkBookShipments(
+   input: { provider: CourierProviderId; batchKey: string; items: BulkBookItem[]; actor: AuditActor; actorIsAdmin: boolean },
+   deps: BookingDeps = {},
+): Promise<{ results: BulkResult[]; summary: Record<string, number> }> {
+   assertBulkSize(input.items, "order");
+   if (!input.batchKey?.trim() || input.batchKey.length > 100)
+      throw bookingError("COURIER_IDEMPOTENCY_KEY_REQUIRED", "A batchKey of at most 100 characters is required.");
+   // Pre-flight first: ineligible rows never reach the provider.
+   // Duplicate orderIds keep only the first occurrence eligible.
+   const preflight = await preflightBulkBooking(input.provider, input.items, input.actor, input.actorIsAdmin, deps);
+   const results: BulkResult[] = [];
+   const seen = new Set<string>();
+   for (const item of input.items) {
+      if (seen.has(item.orderId)) {
+         results.push({ orderId: item.orderId, ok: false, outcome: "ineligible", code: "COURIER_BULK_DUPLICATE_ORDER", error: "Duplicate order in bulk request." });
+         continue;
+      }
+      seen.add(item.orderId);
+      // Deterministic-key resubmission returns the original
+      // shipment (pre-flight would otherwise call it active).
+      const db = deps.db ?? prisma;
+      const existing = await db.courierShipment.findUnique({
+         where: { idempotencyKey: `${input.batchKey}:${item.orderId}` },
+      }).catch(() => null);
+      if (existing && existing.orderId === item.orderId && existing.provider === input.provider) {
+         results.push({
+            orderId: item.orderId, shipmentId: existing.id,
+            ok: existing.bookingState === "BOOKED",
+            outcome: existing.bookingState === "BOOKED" ? "booked" : existing.bookingState === "BOOKING" ? "ambiguous" : "failed",
+            shipment: serializeShipment(existing),
+         });
+         continue;
+      }
+      const blocked = preflight.get(item.orderId);
+      if (blocked) { results.push(blocked); continue; }
+      try {
+         // Deterministic per-order key: resubmitting the same
+         // batch returns originals, never duplicate parcels.
+         // Sequential single bookings only — never a provider
+         // bulk endpoint (Pathao bulk returns no tracking IDs).
+         const shipment = await bookShipment({
+            ...item,
+            provider: input.provider,
+            idempotencyKey: `${input.batchKey}:${item.orderId}`,
+            actor: input.actor,
+            actorIsAdmin: input.actorIsAdmin,
+         }, deps);
+         results.push({
+            orderId: item.orderId, shipmentId: shipment.id,
+            ok: shipment.bookingState === "BOOKED",
+            outcome: shipment.bookingState === "BOOKED" ? "booked" : shipment.bookingState === "BOOKING" ? "ambiguous" : "failed",
+            ...(shipment.bookingState !== "BOOKED" ? { error: shipment.failureReason || undefined } : {}),
+            shipment: serializeShipment(shipment),
+         });
+      } catch (err) {
+         results.push(bulkErrorResult({ orderId: item.orderId }, err));
+      }
+   }
+   return { results, summary: summarizeBulk(results) };
+}
+
+function summarizeBulk(results: BulkResult[]): Record<string, number> {
+   const summary: Record<string, number> = { total: results.length, ok: 0 };
+   for (const r of results) {
+      if (r.ok) summary.ok++;
+      summary[r.outcome] = (summary[r.outcome] || 0) + 1;
+   }
+   return summary;
+}
+
+export async function bulkRetryShipments(
+   shipmentIds: string[], actor: AuditActor, deps: BookingDeps = {},
+): Promise<{ results: BulkResult[]; summary: Record<string, number> }> {
+   assertBulkSize(shipmentIds, "shipment");
+   const results: BulkResult[] = [];
+   for (const id of [...new Set(shipmentIds)]) {
+      try {
+         // retryShipment enforces FAILED-only (ambiguous BOOKING
+         // stays blocked), preserves persisted COD, CAS-claims.
+         // Staff-initiated only; nothing auto-retries here.
+         const shipment = await retryShipment(id, actor, deps);
+         results.push({
+            shipmentId: id, orderId: shipment.orderId,
+            ok: shipment.bookingState === "BOOKED",
+            outcome: shipment.bookingState === "BOOKED" ? "retried" : shipment.bookingState === "BOOKING" ? "ambiguous" : "failed",
+            ...(shipment.bookingState !== "BOOKED" ? { error: shipment.failureReason || undefined } : {}),
+            shipment: serializeShipment(shipment),
+         });
+      } catch (err) {
+         results.push(bulkErrorResult({ shipmentId: id }, err));
+      }
+   }
+   return { results, summary: summarizeBulk(results) };
+}
+
+/**
+ * Staff-confirmed manual cancellation for providers with NO
+ * documented cancel API. Records a distinct event — never a
+ * fabricated provider response. Capable providers must use
+ * the real cancel API instead.
+ */
+export async function confirmManualCancellation(
+   shipmentId: string, reason: string | null, actor: AuditActor, deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   if (!reason?.trim())
+      throw bookingError("COURIER_CANCEL_REASON_REQUIRED", "A cancellation reason / panel confirmation note is required.");
+   const shipment = await db.courierShipment.findUnique({ where: { id: shipmentId } });
+   if (!shipment) throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   if (getCapabilityDeclaration(shipment.provider as CourierProviderId).cancelShipment)
+      throw bookingError("COURIER_CANCEL_API_REQUIRED", `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} supports API cancellation; use Cancel instead of manual confirmation.`);
+   if (shipment.bookingState !== "BOOKED" || isTerminalShipment(shipment.bookingState, shipment.shipmentState))
+      throw bookingError("COURIER_CANCEL_NOT_ELIGIBLE", "Only a booked, non-terminal shipment can be manually confirmed cancelled.");
+   return db.$transaction(async (tx: any) => {
+      const row = await transitionShipment(tx, shipmentId,
+         { bookingState: "BOOKED", shipmentState: shipment.shipmentState ?? null },
+         { shipmentState: "Cancelled", activeOrderKey: null, lastSyncAt: new Date() });
+      if (!row) throw stateConflictError();
+      await appendEvent(tx, shipmentId, "CANCEL_CONFIRMED_MANUAL", null, { reason: reason.trim(), confirmedBy: actor.label ?? actor.id ?? null });
+      await mirrorToOrder(tx, row);
+      await auditShipment(tx, actor, row, "cancel_confirmed_manual", `Manual cancellation confirmed in provider panel for ${shipment.merchantRef}: ${reason.trim()}`);
+      return row;
+   });
+}
+
+export async function bulkCancelShipments(
+   shipmentIds: string[],
+   opts: { reason?: string | null; manualConfirmed?: boolean },
+   actor: AuditActor, deps: BookingDeps = {},
+): Promise<{ results: BulkResult[]; summary: Record<string, number> }> {
+   assertBulkSize(shipmentIds, "shipment");
+   const results: BulkResult[] = [];
+   for (const id of [...new Set(shipmentIds)]) {
+      try {
+         if (opts.manualConfirmed) {
+            const shipment = await confirmManualCancellation(id, opts.reason ?? null, actor, deps);
+            results.push({ shipmentId: id, orderId: shipment.orderId, ok: true, outcome: "manual_confirmed", shipment: serializeShipment(shipment) });
+         } else {
+            // cancelShipment: capability-gated, provider-confirmed
+            // state only (REDX; eCourier Initiated-only enforced
+            // by provider rejection). Unsupported -> manual_required.
+            const shipment = await cancelShipment(id, opts.reason ?? null, actor, deps);
+            results.push({ shipmentId: id, orderId: shipment.orderId, ok: shipment.shipmentState === "Cancelled", outcome: shipment.shipmentState === "Cancelled" ? "cancelled" : "failed", shipment: serializeShipment(shipment) });
+         }
+      } catch (err) {
+         results.push(bulkErrorResult({ shipmentId: id }, err));
+      }
+   }
+   return { results, summary: summarizeBulk(results) };
+}
+
+/**
+ * Phase 5 Batch B: staff exception resolution. Records an
+ * auditable internal event + audit row ONLY — it never changes
+ * booking/shipment state, never unlocks an ambiguous booking,
+ * never touches Order.status, and never fabricates a provider
+ * outcome. State changes still require provider confirmation,
+ * refresh, reconcile, retry, or manual-cancel confirmation.
+ */
+export async function resolveShipmentException(
+   shipmentId: string, note: string | null, actor: AuditActor, deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   if (!note?.trim())
+      throw bookingError("COURIER_EXCEPTION_NOTE_REQUIRED", "A resolution note is required.");
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+      include: { events: { orderBy: { createdAt: "asc" } } },
+   });
+   if (!shipment) throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   const reasons = shipmentExceptionReasons(shipment);
+   if (reasons.length === 0)
+      throw bookingError("COURIER_EXCEPTION_NOT_ELIGIBLE", "This shipment is not currently in the exception queue.");
+   return db.$transaction(async (tx: any) => {
+      await appendEvent(tx, shipmentId, "EXCEPTION_RESOLVED", shipment.providerStatus ?? null, {
+         note: note.trim().slice(0, 500),
+         reasons,
+         reviewedBy: actor.label ?? actor.id ?? null,
+      });
+      await auditShipment(tx, actor, shipment, "exception_resolved",
+         `Exception reviewed for ${shipment.merchantRef} (${reasons.join(", ")}): ${note.trim().slice(0, 200)}`);
+      return tx.courierShipment.findUnique({
+         where: { id: shipmentId },
+         include: { events: { orderBy: { createdAt: "asc" } } },
+      });
    });
 }
 

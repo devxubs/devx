@@ -62,7 +62,9 @@ import {
 import { useCourierOptions } from "@src/lib/useCourierOptions";
 import { OrderDetailModal, CustomerProfileModal } from "./components";
 import CourierBookingModal from "./components/CourierBookingModal";
+import BulkCourierModal from "./components/BulkCourierModal";
 import CourierShipmentPanel from "./components/CourierShipmentPanel";
+import CourierShipmentsExplorer from "./components/CourierShipmentsExplorer";
 
 const statusColor: Record<
    string,
@@ -181,6 +183,8 @@ const OrderTable = () => {
    // Phase C2: explicit API booking + shipment management.
    const [bookingOrder, setBookingOrder] = useState<any>(null);
    const [shipmentOrder, setShipmentOrder] = useState<any>(null);
+   const [bulkCourierOrders, setBulkCourierOrders] = useState<any[] | null>(null);
+   const [shipmentsExplorerOpen, setShipmentsExplorerOpen] = useState(false);
    const [bulkCourier, setBulkCourier] = useState("");
    const [bulkCourierStatus, setBulkCourierStatus] = useState("");
    // Phase B: configured API providers + manual names + defaults
@@ -990,6 +994,31 @@ const OrderTable = () => {
                         <Icon icon="solar:delivery-bold" size="small" />
                      </IconButton>
                   </Tooltip>
+                  <Tooltip title="Courier shipments & exception queue" disableInteractive>
+                     <IconButton
+                        aria-label="Courier shipments and exception queue"
+                        onClick={() => setShipmentsExplorerOpen(true)}
+                     >
+                        <Icon icon="solar:clipboard-list-bold" size="small" />
+                     </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Bulk courier booking / retry / cancel (API)" disableInteractive>
+                     <IconButton
+                        aria-label="Bulk courier booking retry cancel"
+                        disabled={bulkWorking}
+                        onClick={() => {
+                           setSelectedOrders(selectedRows);
+                           setBulkCourierOrders(selectedRows.map((r: any) => ({
+                              id: r.id,
+                              orderId: r.orderId || r.id,
+                              customerName: r.customer?.name || "",
+                              dueAmount: r.pricing?.dueAmount ?? 0,
+                           })));
+                        }}
+                     >
+                        <Icon icon="solar:box-bold" size="small" />
+                     </IconButton>
+                  </Tooltip>
                   {/* O7: bulk delete — soft-delete to the Bin via
                       POST /api/orders/bulk action "delete", behind
                       the existing AlertDialog confirmation. */}
@@ -1598,9 +1627,19 @@ const OrderTable = () => {
             onClose={() => setBookingOrder(null)}
             onBooked={() => loadOrders()}
          />
+         <BulkCourierModal
+            orders={bulkCourierOrders}
+            onClose={() => setBulkCourierOrders(null)}
+            onDone={() => loadOrders()}
+         />
          <CourierShipmentPanel
             order={shipmentOrder}
             onClose={() => setShipmentOrder(null)}
+         />
+         <CourierShipmentsExplorer
+            open={shipmentsExplorerOpen}
+            onClose={() => setShipmentsExplorerOpen(false)}
+            onOpenOrder={(o) => { setShipmentsExplorerOpen(false); setShipmentOrder(o); }}
          />
 
          <ExportOrderModal

@@ -32,6 +32,7 @@ import {
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
+import CourierSyncHealth from "./CourierSyncHealth";
 
 interface CourierTabProps {
    values: any;
@@ -577,6 +578,13 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                </Box>
             )}
          </Stack>
+
+         {credentials && (
+            <>
+               <Divider />
+               <CourierSyncHealth />
+            </>
+         )}
 
          <Divider />
 

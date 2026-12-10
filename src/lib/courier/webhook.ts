@@ -103,6 +103,42 @@ export async function processSteadfastWebhook(
    return processProviderWebhook(payload, "steadfast", "Steadfast webhook", db);
 }
 
+/**
+ * Dead-letter visibility (Phase 5 Batch C): rejected/failed
+ * webhook deliveries are recorded as sanitized AuditLog rows —
+ * provider, outcome and consignment ID only; never the token,
+ * payload, or message text. Recovery is a status refresh /
+ * reconciliation against the provider, never payload replay
+ * (the payload is deliberately not stored).
+ */
+export async function recordWebhookOutcome(
+   db: any,
+   provider: string,
+   outcome:
+      | "rejected_auth"
+      | "invalid_payload"
+      | "unknown_shipment"
+      | "processing_failed",
+   consignmentId?: string | null,
+): Promise<void> {
+   try {
+      await db?.auditLog?.create({
+         data: {
+            actorId: null,
+            actorLabel: `${provider} webhook`,
+            action: "UPDATE",
+            entityType: "COURIER_WEBHOOK",
+            entityId: provider,
+            entityCustomId: consignmentId ? String(consignmentId).slice(0, 64) : null,
+            summary: `${provider} webhook ${outcome.replace(/_/g, " ")}`,
+            changes: { provider, outcome },
+         },
+      });
+   } catch {
+      // Visibility must never break webhook handling itself.
+   }
+}
+
 async function processProviderWebhook(
    payload: SteadfastWebhookPayload,
    provider: string,
@@ -115,8 +151,12 @@ async function processProviderWebhook(
    const shipment = await db.courierShipment.findFirst({
       where: { provider, consignmentId: payload.consignmentId },
    });
-   if (!shipment) return { outcome: "unknown_shipment" };
+   if (!shipment) {
+      await recordWebhookOutcome(db, provider, "unknown_shipment", payload.consignmentId);
+      return { outcome: "unknown_shipment" };
+   }
    if (payload.invoice && payload.invoice !== shipment.merchantRef) {
+      await recordWebhookOutcome(db, provider, "unknown_shipment", payload.consignmentId);
       return { outcome: "unknown_shipment" };
    }
    const webhookKey = `${payload.consignmentId}|${payload.status}|${payload.updatedAt ?? ""}`;
@@ -131,6 +171,18 @@ async function processProviderWebhook(
       typeof duplicate.detail === "object" &&
       (duplicate.detail as any).webhookKey === webhookKey
    ) {
+      // Record the duplicate delivery for sync-health visibility
+      // as a system event; shipment state is NOT re-applied.
+      try {
+         await db.courierShipmentEvent.create({
+            data: {
+               shipmentId: shipment.id,
+               type: "WEBHOOK_DUPLICATE",
+               providerStatus: payload.status,
+               detail: { webhookKey },
+            },
+         });
+      } catch { /* visibility only */ }
       return { outcome: "duplicate" };
    }
    const before = shipment.shipmentState;
