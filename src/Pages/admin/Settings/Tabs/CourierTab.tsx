@@ -25,6 +25,9 @@ import {
    buildCourierOptions,
    resolveDefaultCourierName,
    resolveDefaultCourierStatus,
+   isApiRegistryName,
+   registryAdapterId,
+   isBlockedCourierName,
 } from "@src/lib/courierSubmission";
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
@@ -393,6 +396,29 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
       void loadProviders();
    };
 
+   // A registry courier added before its API adapter existed
+   // (e.g. REDX as manual) can be converted in place: same row,
+   // same name/history, now API with its adapter. Starts
+   // unconfigured/inactive until credentials are saved.
+   const convertToApi = async (provider: CourierProviderView) => {
+      const adapterId = registryAdapterId(provider.name);
+      if (!adapterId) return;
+      try {
+         const res = await fetch(`/api/courier/providers/${provider.id}`, {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ integrationType: "API", adapterId, isActive: false }),
+         });
+         const d = await res.json().catch(() => ({}));
+         if (!res.ok) throw new Error(d?.error || "Could not enable the API integration.");
+         toast.success(`${provider.name} API integration enabled — configure credentials to activate.`);
+         await loadProviders();
+         setConfigureTarget({ ...provider, integrationType: "API", adapterId, isActive: false });
+         setConfigureProvider(adapterId);
+      } catch (err) {
+         toast.error(err instanceof Error ? err.message : "Could not enable the API integration.");
+      }
+   };
+
    const runTest = async (provider: string) => {
       setTesting(provider);
       try {
@@ -433,7 +459,13 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
    // allowed, so a stored default naming an unconfigured
    // provider remains valid and editable.
    // Default Courier: only user-added, active, configured providers.
-   const defaultCourierOptions = dynamicProviders
+   // API-blocked providers are hidden from active Settings
+   // selection (owner cleanup 2026-12-10). Existing database
+   // rows/history are untouched — only display/selection hides.
+   const visibleProviders = dynamicProviders.filter(
+      (p) => !isBlockedCourierName(p.name),
+   );
+   const defaultCourierOptions = visibleProviders
       .filter((p) => p.isActive && (p.integrationType !== "API" ||
          Boolean(providers.find((sp) => sp.provider === p.adapterId)?.configured)))
       .map((p) => p.name);
@@ -463,13 +495,13 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                   Credential storage is unavailable: set COURIER_ENCRYPTION_KEY on the server and restart.
                </Typography>
             )}
-            {dynamicProviders.length === 0 ? (
+            {visibleProviders.length === 0 ? (
                <Typography variant="body2" color="text.secondary">
                   No couriers yet.{credentials ? " Use Add Courier to create one." : ""}
                </Typography>
             ) : (
                <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
-                  {dynamicProviders.map((provider, index) => {
+                  {visibleProviders.map((provider, index) => {
                      const expanded = expandedProvider === provider.id;
                      const isApi = provider.integrationType === "API";
                      const configured = isApi &&
@@ -522,6 +554,10 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                               )}
                               {credentials && (
                                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap justifyContent="flex-end">
+                                    {provider.integrationType !== "API" && isApiRegistryName(provider.name) && (
+                                       <Button size="small" variant="outlined" sx={actionButtonSx}
+                                          onClick={() => void convertToApi(provider)}>Enable API</Button>
+                                    )}
                                     {provider.integrationType === "API" && provider.adapterId && (
                                        <Button size="small" variant="outlined" sx={actionButtonSx}
                                           onClick={() => {
@@ -652,6 +688,9 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
                      ["courierLiveBookingEnabled", "Global live booking", "Master switch for all API courier booking."],
                      ["courierBookingEnabledSteadfast", "Steadfast booking", "Allow live Steadfast bookings (requires configured credentials)."],
                      ["courierBookingEnabledPathao", "Pathao booking", "Allow live Pathao bookings (requires configured credentials)."],
+                     ["courierBookingEnabledRedx", "REDX booking", "Allow live REDX bookings (requires configured credentials)."],
+                     ["courierBookingEnabledEcourier", "eCourier booking", "Allow live eCourier bookings (requires configured credentials)."],
+                     ["courierBookingEnabledTaratari", "Taratari Express booking", "Allow live Taratari Express bookings (requires configured credentials). Create-only: no status sync — shipments stay active until manual resolution."],
                   ].map(([key, label, helper]) => (
                      <Stack
                         key={key}
@@ -799,7 +838,7 @@ export default function CourierTab({ values, onConfigChange, onSave }: CourierTa
          </CustomModal>
          <CourierProviderModal
             open={providerModal !== null}
-            existingProviders={dynamicProviders}
+            existingProviders={visibleProviders}
             onSelectExisting={(existing) => {
                setProviderModal(null);
                setExpandedProvider(existing.id);

@@ -12,7 +12,7 @@ describe("dynamic courier providers", () => {
       if (r.ok) expect(r.data.adapterId).toBeNull();
    });
    it("API provider requires a supported adapter", () => {
-      expect(validateProviderInput({ name: "X", integrationType: "API", adapterId: "redx" }).ok).toBe(false);
+      expect(validateProviderInput({ name: "X", integrationType: "API", adapterId: "paperfly" }).ok).toBe(false) // BLOCKED: no adapter;
       const r = validateProviderInput({ name: "X", integrationType: "API", adapterId: "pathao" });
       expect(r.ok).toBe(true);
       if (r.ok) expect(r.data.credentialKey).toBe("pathao");
@@ -34,12 +34,17 @@ describe("dynamic courier providers", () => {
       expect(upsert).toHaveBeenCalledTimes(2);
       for (const call of upsert.mock.calls) expect((call as any)[0].update).toEqual({});
    });
-   it("active manual names come from the database", async () => {
+   it("active manual names come from the database, blocked hidden", async () => {
       const db = { courierProvider: {
          upsert: vi.fn(async () => ({})),
-         findMany: vi.fn(async () => [{ name: "Alpha" }, { name: "Beta" }]),
+         findMany: vi.fn(async () => [{ name: "Alpha" }, { name: "Paperfly" }, { name: "Beta" }]),
       } };
       expect(await activeManualProviderNames(db)).toEqual(["Alpha", "Beta"]);
+   });
+   it("blocked providers cannot be created or renamed into", () => {
+      expect(validateProviderInput({ name: "Paperfly", integrationType: "MANUAL" }).ok).toBe(false);
+      expect(validateProviderInput({ name: "s a paribahan", integrationType: "MANUAL" }).ok).toBe(false);
+      expect(validateProviderInput({ name: "Steadfast", integrationType: "API", adapterId: "steadfast" }).ok).toBe(true);
    });
    it("reference count covers orders and shipments", async () => {
       const db = {

@@ -9,7 +9,15 @@ import {
 } from "@src/lib/courier/credentials";
 import { getPathaoAccessToken, resetPathaoTokenCache } from "@src/lib/courier/pathao";
 import { verifySteadfastCredentials } from "@src/lib/courier/steadfast";
-import type { SteadfastConfig } from "@src/lib/courier/config";
+import type {
+   EcourierConfig,
+   RedxConfig,
+   SteadfastConfig,
+   TaratariConfig,
+} from "@src/lib/courier/config";
+import { verifyRedxCredentials } from "@src/lib/courier/redx";
+import { verifyEcourierCredentials } from "@src/lib/courier/ecourier";
+import { verifyTaratariCredentials } from "@src/lib/courier/taratari";
 import { CourierApiError } from "@src/lib/courier/errors";
 import { courierRateLimit } from "@src/lib/courier/rateLimit";
 
@@ -30,6 +38,14 @@ import { courierRateLimit } from "@src/lib/courier/rateLimit";
 //
 // Steadfast: GET /get_balance — documented non-mutating
 // authenticated endpoint; creates nothing.
+// REDX: GET /areas — documented non-mutating authenticated
+// endpoint; creates nothing.
+// eCourier: POST /packages — documented non-mutating
+// authenticated endpoint; also verifies the configured
+// package_code is assigned. Creates nothing.
+// Taratari Express: GET /get-balance — documented
+// non-mutating authenticated endpoint; creates nothing.
+// (Create-only provider: no status endpoint exists to test.)
 
 async function handlePost(request: NextRequest) {
    const gate = await requireAdmin(request);
@@ -104,6 +120,106 @@ async function handlePost(request: NextRequest) {
                error instanceof CourierApiError && error.status
                   ? `Steadfast rejected the saved credentials (HTTP ${error.status}).`
                   : "Steadfast verification could not be completed.",
+         });
+      }
+   }
+
+   if (provider === "redx") {
+      const resolvedRx = await resolveProviderConfig("redx", prisma);
+      if (!resolvedRx.config) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            code: "NOT_CONFIGURED",
+            message:
+               "No complete credential set is saved or configured for REDX.",
+         });
+      }
+      try {
+         await verifyRedxCredentials(resolvedRx.config as RedxConfig);
+         return NextResponse.json({
+            provider,
+            verified: true,
+            source: resolvedRx.source,
+            message: "REDX accepted the saved credentials (area lookup).",
+         });
+      } catch (error) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            source: resolvedRx.source,
+            message:
+               error instanceof CourierApiError && error.status
+                  ? `REDX rejected the saved credentials (HTTP ${error.status}).`
+                  : "REDX verification could not be completed.",
+         });
+      }
+   }
+
+   if (provider === "ecourier") {
+      const resolvedEc = await resolveProviderConfig("ecourier", prisma);
+      if (!resolvedEc.config) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            code: "NOT_CONFIGURED",
+            message:
+               "No complete credential set is saved or configured for eCourier.",
+         });
+      }
+      try {
+         await verifyEcourierCredentials(resolvedEc.config as EcourierConfig);
+         return NextResponse.json({
+            provider,
+            verified: true,
+            source: resolvedEc.source,
+            message:
+               "eCourier accepted the saved credentials (assigned packages).",
+         });
+      } catch (error) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            source: resolvedEc.source,
+            message:
+               error instanceof CourierApiError && error.status
+                  ? `eCourier rejected the saved credentials (HTTP ${error.status}).`
+                  : "eCourier verification could not be completed.",
+         });
+      }
+   }
+
+   if (provider === "taratari") {
+      const resolvedTt = await resolveProviderConfig("taratari", prisma);
+      if (!resolvedTt.config) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            code: "NOT_CONFIGURED",
+            message:
+               "No complete credential set is saved or configured for Taratari Express.",
+         });
+      }
+      try {
+         await verifyTaratariCredentials(
+            resolvedTt.config as TaratariConfig,
+         );
+         return NextResponse.json({
+            provider,
+            verified: true,
+            source: resolvedTt.source,
+            message:
+               "Taratari Express accepted the saved credentials (balance check).",
+         });
+      } catch (error) {
+         return NextResponse.json({
+            provider,
+            verified: false,
+            source: resolvedTt.source,
+            message:
+               error instanceof CourierApiError && error.status
+                  ? `Taratari Express rejected the saved credentials (HTTP ${error.status}).`
+                  : "Taratari Express verification could not be completed.",
          });
       }
    }

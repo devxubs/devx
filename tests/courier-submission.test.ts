@@ -4,6 +4,9 @@ import {
    COURIER_NAMES,
    COURIER_STATUSES,
    MANUAL_COURIER_NAMES,
+   ACTIVE_COURIER_REGISTRY_NAMES,
+   BLOCKED_COURIER_NAMES,
+   isBlockedCourierName,
    buildCourierOptions,
    resolveDefaultCourierSelection,
    normalizeCourierStatus,
@@ -244,8 +247,8 @@ describe("default courier name (Courier Center)", () => {
    it("offers the same names the bulk dialog offers", () => {
       expect(COURIER_NAMES).toContain("Steadfast");
       expect(COURIER_NAMES).toContain("Pathao");
-      // Phase B: 2 API labels + 9 manual names, unified.
-      expect(COURIER_NAMES.length).toBe(16);
+      // 5 API labels + 6 manual names, unified (13 blocked hidden).
+      expect(COURIER_NAMES.length).toBe(11);
    });
 
    it("resolves the stored name, trimmed, or null when unset/invalid", () => {
@@ -276,15 +279,7 @@ describe("default courier name (Courier Center)", () => {
 describe("unified courier names and options (Phase B)", () => {
    it("manual names are complete, deduplicated, and API-free", () => {
       expect([...MANUAL_COURIER_NAMES]).toEqual([
-         "RedX",
-         "E-Courier",
-         "Paperfly",
-         "CarryBee",
          "Delivery Tiger",
-         "Sundarban",
-         "SA Paribahan",
-         "Janani Express",
-         "Karatoa Courier",
          "PandaGo",
          "Manual/Direct",
          "Home Delivery",
@@ -297,8 +292,28 @@ describe("unified courier names and options (Phase B)", () => {
       for (const label of API_COURIER_NAMES) {
          expect(MANUAL_COURIER_NAMES).not.toContain(label);
       }
-      expect([...API_COURIER_NAMES]).toEqual(["Steadfast", "Pathao"]);
+      expect([...API_COURIER_NAMES]).toEqual([
+         "Steadfast",
+         "Pathao",
+         "REDX",
+         "eCourier",
+         "Taratari Express",
+      ]);
       expect(new Set(COURIER_NAMES).size).toBe(COURIER_NAMES.length);
+   });
+
+   it("13 blocked providers hidden from active selection, metadata kept", () => {
+      expect(BLOCKED_COURIER_NAMES).toHaveLength(13);
+      expect([...ACTIVE_COURIER_REGISTRY_NAMES]).toEqual([...API_COURIER_NAMES]);
+      for (const name of BLOCKED_COURIER_NAMES) {
+         expect(isBlockedCourierName(name)).toBe(true);
+         expect(COURIER_NAMES).not.toContain(name);
+         expect(ACTIVE_COURIER_REGISTRY_NAMES).not.toContain(name);
+      }
+      expect(isBlockedCourierName("SA Paribahan")).toBe(true);
+      expect(isBlockedCourierName("Janani Express")).toBe(true);
+      const groups = buildCourierOptions([], ["Paperfly", "Alpha", "DigiBox"]);
+      expect(groups.manual).toEqual(["Alpha"]);
    });
 
    it("only configured providers appear in the API group", () => {

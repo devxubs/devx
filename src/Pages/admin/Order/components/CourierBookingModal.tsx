@@ -43,6 +43,11 @@ export default function CourierBookingModal({
    const options = useCourierOptions();
    const [provider, setProvider] = React.useState("");
    const [weightKg, setWeightKg] = React.useState("1");
+   const [ecCity, setEcCity] = React.useState("");
+   const [ecThana, setEcThana] = React.useState("");
+   const [ecArea, setEcArea] = React.useState("");
+   const [ecZip, setEcZip] = React.useState("");
+   const [ttArea, setTtArea] = React.useState("");
    const [note, setNote] = React.useState("");
    const [working, setWorking] = React.useState(false);
    const [error, setError] = React.useState<string | null>(null);
@@ -91,7 +96,18 @@ export default function CourierBookingModal({
                orderId: order.id,
                provider,
                idempotencyKey: idempotencyKey.current,
-               weightKg: provider === "pathao" ? Number(weightKg) : null,
+               weightKg: provider === "pathao" || provider === "redx" ? Number(weightKg) : null,
+               ...(provider === "ecourier"
+                  ? {
+                       recipientCity: ecCity.trim(),
+                       recipientThana: ecThana.trim(),
+                       recipientArea: ecArea.trim(),
+                       recipientZip: ecZip.trim(),
+                    }
+                  : {}),
+               ...(provider === "taratari"
+                  ? { recipientArea: ttArea.trim() }
+                  : {}),
                note: note.trim() || null,
                adminConfirmedRebook: deliveredConfirmed,
             }),
@@ -173,7 +189,7 @@ export default function CourierBookingModal({
                         </MenuItem>
                      ))}
                   </TextField>
-                  {provider === "pathao" && (
+                  {(provider === "pathao" || provider === "redx") && (
                      <TextField
                         label="Parcel weight (kg)"
                         type="number"
@@ -181,9 +197,43 @@ export default function CourierBookingModal({
                         onChange={(e) => setWeightKg(e.target.value)}
                         size="small"
                         fullWidth
-                        inputProps={{ min: 0.5, max: 10, step: 0.1 }}
-                        helperText={`Default ${options.defaultParcelWeightKg ?? 1} kg. Allowed range 0.5–10 kg.`}
+                        inputProps={provider === "pathao" ? { min: 0.5, max: 10, step: 0.1 } : { min: 0.1, step: 0.1 }}
+                        helperText={provider === "pathao" ? `Default ${options.defaultParcelWeightKg ?? 1} kg. Allowed range 0.5–10 kg.` : `Default ${options.defaultParcelWeightKg ?? 1} kg.`}
                      />
+                  )}
+                  {provider === "ecourier" && (
+                     <>
+                        <Typography variant="caption" color="text.secondary">
+                           eCourier requires recipient city, thana, area and
+                           zip (each max 40 characters), and the address
+                           itself must be 40 characters or shorter.
+                        </Typography>
+                        <TextField label="Recipient city *" size="small" fullWidth
+                           value={ecCity} onChange={(e) => setEcCity(e.target.value)}
+                           inputProps={{ maxLength: 40 }} />
+                        <TextField label="Recipient thana *" size="small" fullWidth
+                           value={ecThana} onChange={(e) => setEcThana(e.target.value)}
+                           inputProps={{ maxLength: 40 }} />
+                        <TextField label="Recipient area *" size="small" fullWidth
+                           value={ecArea} onChange={(e) => setEcArea(e.target.value)}
+                           inputProps={{ maxLength: 40 }} />
+                        <TextField label="Recipient zip *" size="small" fullWidth
+                           value={ecZip} onChange={(e) => setEcZip(e.target.value)}
+                           inputProps={{ maxLength: 20 }} />
+                     </>
+                  )}
+                  {provider === "taratari" && (
+                     <>
+                        <Typography variant="caption" color="text.secondary">
+                           Taratari Express requires the recipient area
+                           name (from its area list) — it is never guessed
+                           from the address. Create-only: there is no
+                           status sync, so the shipment stays active until
+                           resolved manually.
+                        </Typography>
+                        <TextField label="Recipient area *" size="small" fullWidth
+                           value={ttArea} onChange={(e) => setTtArea(e.target.value)} />
+                     </>
                   )}
                   <TextField
                      label="Note (optional)"
@@ -227,6 +277,9 @@ export default function CourierBookingModal({
                      disabled={
                         working ||
                         !provider ||
+                        (provider === "ecourier" &&
+                           (!ecCity.trim() || !ecThana.trim() || !ecArea.trim() || !ecZip.trim())) ||
+                        (provider === "taratari" && !ttArea.trim()) ||
                         (needsDeliveredConfirm && !deliveredConfirmed)
                      }
                   >

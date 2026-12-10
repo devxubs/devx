@@ -5,7 +5,11 @@ import { toast } from "sonner";
 import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import SettingsField from "./SettingsField";
-import { COURIER_REGISTRY_NAMES, isApiRegistryName } from "@src/lib/courierSubmission";
+import {
+   ACTIVE_COURIER_REGISTRY_NAMES,
+   isApiRegistryName,
+   registryAdapterId,
+} from "@src/lib/courierSubmission";
 import { PROVIDER_FIELDS } from "./CourierCredentialModal";
 
 export interface CourierProviderView {
@@ -90,9 +94,9 @@ export default function CourierProviderModal({ open, existingProviders, onSelect
          sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}>
          <Stack spacing={2} sx={{ overflowY: "auto", py: 1, pr: 0.5 }}>
             {(
-               <SettingsField width="full" label="Select Courier" helper="Steadfast and Pathao have API integrations. Other registered couriers have no API booking until an integration is verified.">
+               <SettingsField width="full" label="Select Courier" helper="Steadfast, Pathao, REDX, eCourier and Taratari Express (create-only — no status sync) have API integrations.">
                   <CustomAutocomplete arrow size="small"
-                     options={[...COURIER_REGISTRY_NAMES]}
+                     options={[...ACTIVE_COURIER_REGISTRY_NAMES]}
                      value={selection}
                      onChange={(next: any) => {
                         setSelection(next);
@@ -101,8 +105,9 @@ export default function CourierProviderModal({ open, existingProviders, onSelect
                         );
                         if (existing && onSelectExisting) { onSelectExisting(existing); return; }
                         if (next && isApiRegistryName(next)) {
-                           setForm((f) => ({ ...f, name: next, displayName: `${next} Courier`,
-                              integrationType: "API", adapterId: next.toLowerCase() }));
+                           setForm((f) => ({ ...f, name: next,
+                              displayName: next === "Taratari Express" ? next : `${next} Courier`,
+                              integrationType: "API", adapterId: registryAdapterId(next) }));
                         } else if (next) {
                            // Registry courier without a verified API
                            // adapter: assignment only, never fake API.

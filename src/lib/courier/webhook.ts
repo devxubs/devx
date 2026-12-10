@@ -11,6 +11,14 @@
  * public Pathao webhook is exposed — scheduled polling covers
  * Pathao tracking instead (see reconcile route).
  *
+ * REDX (Phase 3 Step 2): official docs specify a callback URL
+ * with credentials in query parameters
+ * (https://example.com/callback?token=<token>) POSTing
+ * { tracking_number, timestamp, status, message_en, message_bn,
+ * invoice_number, delivery_type }. The token is the
+ * REDX_WEBHOOK_TOKEN server env value, constant-time compared,
+ * never logged. No signature/HMAC is documented.
+ *
  * Protections: authentication, payload validation, shipment
  * matching by consignment ID + invoice, unknown-shipment
  * rejection, duplicate-event detection (consignment+status+
@@ -22,16 +30,32 @@ import { createHash, timingSafeEqual } from "crypto";
 import { prisma } from "@src/lib/prisma";
 import { applyProviderStatus } from "./booking";
 
+function tokenMatches(
+   providedToken: string | null | undefined,
+   expectedToken: string | undefined,
+): boolean {
+   if (!expectedToken || !providedToken) return false;
+   const provided = createHash("sha256").update(providedToken.trim()).digest();
+   const expected = createHash("sha256").update(expectedToken).digest();
+   return timingSafeEqual(provided, expected);
+}
+
 export function verifyWebhookToken(
    authorizationHeader: string | null,
    expectedToken: string | undefined,
 ): boolean {
-   if (!expectedToken || !authorizationHeader) return false;
+   if (!authorizationHeader) return false;
    const match = authorizationHeader.match(/^Bearer\s+(.+)$/i);
    if (!match) return false;
-   const provided = createHash("sha256").update(match[1].trim()).digest();
-   const expected = createHash("sha256").update(expectedToken).digest();
-   return timingSafeEqual(provided, expected);
+   return tokenMatches(match[1], expectedToken);
+}
+
+/** REDX documented scheme: token in the callback URL query. */
+export function verifyRedxWebhookToken(
+   queryToken: string | null,
+   expectedToken: string | undefined,
+): boolean {
+   return tokenMatches(queryToken, expectedToken);
 }
 
 export interface SteadfastWebhookPayload {
@@ -76,8 +100,20 @@ export async function processSteadfastWebhook(
    | { outcome: "applied" | "duplicate" | "recorded" }
    | { outcome: "unknown_shipment" }
 > {
+   return processProviderWebhook(payload, "steadfast", "Steadfast webhook", db);
+}
+
+async function processProviderWebhook(
+   payload: SteadfastWebhookPayload,
+   provider: string,
+   label: string,
+   db: any,
+): Promise<
+   | { outcome: "applied" | "duplicate" | "recorded" }
+   | { outcome: "unknown_shipment" }
+> {
    const shipment = await db.courierShipment.findFirst({
-      where: { provider: "steadfast", consignmentId: payload.consignmentId },
+      where: { provider, consignmentId: payload.consignmentId },
    });
    if (!shipment) return { outcome: "unknown_shipment" };
    if (payload.invoice && payload.invoice !== shipment.merchantRef) {
@@ -102,7 +138,7 @@ export async function processSteadfastWebhook(
       db,
       shipment,
       payload.status,
-      { id: null, label: "Steadfast webhook" },
+      { id: null, label },
       "WEBHOOK",
    );
    // Stamp the dedup key onto the event just written.
@@ -127,4 +163,52 @@ export async function processSteadfastWebhook(
    return {
       outcome: updated.shipmentState !== before ? "applied" : "recorded",
    };
+}
+
+export interface RedxWebhookPayload {
+   consignmentId: string;
+   invoice: string | null;
+   status: string;
+   updatedAt: string | null;
+}
+
+/** Parse the documented REDX callback payload. Message text is
+ * deliberately dropped — only IDs/status/timestamp are kept. */
+export function parseRedxWebhook(
+   body: unknown,
+): RedxWebhookPayload | null {
+   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+   const record = body as Record<string, unknown>;
+   const rawId = record.tracking_number;
+   const status = record.status;
+   if (
+      (typeof rawId !== "string" && typeof rawId !== "number") ||
+      !String(rawId).trim() ||
+      typeof status !== "string" ||
+      !status.trim() ||
+      status.length > 100
+   ) {
+      return null;
+   }
+   return {
+      consignmentId: String(rawId).trim(),
+      invoice:
+         typeof record.invoice_number === "string" &&
+         record.invoice_number.trim()
+            ? record.invoice_number.trim()
+            : null,
+      status: status.trim(),
+      updatedAt:
+         typeof record.timestamp === "string" ? record.timestamp : null,
+   };
+}
+
+export async function processRedxWebhook(
+   payload: RedxWebhookPayload,
+   db: any = prisma,
+): Promise<
+   | { outcome: "applied" | "duplicate" | "recorded" }
+   | { outcome: "unknown_shipment" }
+> {
+   return processProviderWebhook(payload, "redx", "REDX webhook", db);
 }

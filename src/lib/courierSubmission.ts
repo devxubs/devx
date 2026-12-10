@@ -36,13 +36,16 @@ export type CourierStatus = (typeof COURIER_STATUSES)[number];
  * truth for every courier picker — bulk assignment, order
  * create, Quick Edit, and Settings → Delivery Defaults.
  *
- * API providers (Steadfast, Pathao) are offered as API options
- * ONLY when their credentials are configured (the server
- * decides; see GET /api/courier/options). Their canonical
- * labels are exactly "Steadfast" and "Pathao" — the strings
- * written to Order.courier. Manual couriers are name-only
- * workflows; RedX, Paperfly, Sundarban and E-Courier are NOT
- * live integrations and are never presented as such.
+ * API providers (Steadfast, Pathao, REDX, eCourier,
+ * Taratari Express) are offered as API options ONLY when their
+ * credentials are configured (the server decides; see
+ * GET /api/courier/options). Their canonical labels are exactly
+ * "Steadfast", "Pathao", "REDX", "eCourier" and
+ * "Taratari Express" — the strings written to Order.courier.
+ * Taratari Express is create-only (no documented status API).
+ * Manual couriers are name-only workflows; Paperfly and
+ * CarryBee are BLOCKED (panel-gated official docs) and are
+ * never presented as live integrations.
  *
  * Assignment dialogs are free-text (freeSolo), so these lists
  * are a convenience, never a restriction: custom manual names
@@ -50,13 +53,46 @@ export type CourierStatus = (typeof COURIER_STATUSES)[number];
  * legacy Quick Edit string "Steadfast Courier") are never
  * normalised or rewritten by anything here.
  */
-export const API_COURIER_NAMES = ["Steadfast", "Pathao"] as const;
+export const API_COURIER_NAMES = [
+   "Steadfast",
+   "Pathao",
+   "REDX",
+   "eCourier",
+   "Taratari Express",
+] as const;
+
+/**
+ * API-blocked registry providers (owner cleanup 2026-12-10):
+ * no authoritative API documentation/access, so they are
+ * hidden from Courier Settings and every new/edit Order
+ * courier selector. Metadata stays in COURIER_REGISTRY_NAMES
+ * and capabilities.ts for a future verified integration.
+ * Historical Order.courier values and existing provider /
+ * shipment / event records are never deleted or rewritten.
+ */
+export const BLOCKED_COURIER_NAMES = [
+   "Paperfly", "CarryBee", "Sundarban", "RX Courier", "Bahok",
+   "DigiBox", "Courier Fast", "S A Paribahan", "AJR Courier",
+   "Janani Courier", "Shodagor Express", "Karatoa Courier",
+   "USB Courier",
+] as const;
+
+/** Legacy selector spellings of blocked providers. */
+const BLOCKED_COURIER_ALIASES = ["SA Paribahan", "Janani Express"];
+
+export function isBlockedCourierName(name: string): boolean {
+   const normalized = String(name || "").trim().toLowerCase();
+   return [...BLOCKED_COURIER_NAMES, ...BLOCKED_COURIER_ALIASES]
+      .some((blocked) => blocked.toLowerCase() === normalized);
+}
+
+/** Providers offered in active selection (Add Courier etc.). */
+export const ACTIVE_COURIER_REGISTRY_NAMES = API_COURIER_NAMES;
 
 // Fallback only, used when the dynamic provider table is
 // unavailable; active providers normally come from the database.
 export const MANUAL_COURIER_NAMES = [
-   "RedX", "E-Courier", "Paperfly", "CarryBee", "Delivery Tiger",
-   "Sundarban", "SA Paribahan", "Janani Express", "Karatoa Courier", "PandaGo",
+   "Delivery Tiger", "PandaGo",
    "Manual/Direct",
    "Home Delivery",
    "Store Pickup",
@@ -98,7 +134,8 @@ export function buildCourierOptions(
    const api = API_COURIER_NAMES.filter((label) => configured.has(label));
    const manualSource = manualNames && manualNames.length > 0 ? manualNames : MANUAL_COURIER_NAMES;
    const manual = [...new Set(manualSource.map((n) => String(n).trim()).filter(Boolean))].filter(
-      (name) => !(API_COURIER_NAMES as readonly string[]).includes(name),
+      (name) => !(API_COURIER_NAMES as readonly string[]).includes(name)
+         && !isBlockedCourierName(name),
    );
    return { api: [...api], manual: [...manual] };
 }
@@ -393,8 +430,11 @@ export function formatFailedOrdersSummary(
 
 /**
  * Phase 3 provider registry (owner-approved 2026-12-10): names
- * offered in the Add Courier dropdown. ONLY Steadfast/Pathao
- * have API adapters; every other registry name creates a MANUAL
+ * offered in the Add Courier dropdown. ONLY Steadfast/Pathao/
+ * REDX/eCourier/Taratari Express have API adapters (Taratari
+ * create-only; Shodagor/Karatoa/USB blocked — no official API
+ * contracts); every other registry name
+ * (incl. BLOCKED Paperfly/CarryBee) creates a MANUAL
  * provider (configuration-only/manual classification) — never
  * presented as API-connected. Adding is always explicit; the
  * provider list stays empty until the user adds one.
@@ -406,8 +446,25 @@ export const COURIER_REGISTRY_NAMES = [
    "Karatoa Courier", "USB Courier", "Taratari Express",
 ] as const;
 
+/**
+ * Registry name → server adapter id for API providers. Explicit
+ * mapping (never name.toLowerCase()): "Taratari Express" maps to
+ * "taratari", not "taratari express".
+ */
+export const API_REGISTRY_ADAPTER_IDS: Record<string, string> = {
+   Steadfast: "steadfast",
+   Pathao: "pathao",
+   REDX: "redx",
+   eCourier: "ecourier",
+   "Taratari Express": "taratari",
+};
+
+export function registryAdapterId(name: string): string | null {
+   return API_REGISTRY_ADAPTER_IDS[name] ?? null;
+}
+
 export function isApiRegistryName(name: string): boolean {
-   return name === "Steadfast" || name === "Pathao";
+   return registryAdapterId(name) !== null;
 }
 
 /**

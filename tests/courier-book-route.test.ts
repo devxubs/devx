@@ -85,7 +85,7 @@ describe("POST /api/courier/book authorization", () => {
    it("rejects invalid provider before service call", async () => {
       requirePermission.mockResolvedValue(staff);
       const res = await bookPOST(
-         bookRequest({ orderId: "o", provider: "redx", idempotencyKey: "k" }),
+         bookRequest({ orderId: "o", provider: "paperfly", idempotencyKey: "k" }),
       );
       expect(res.status).toBe(400);
       expect(bookShipment).not.toHaveBeenCalled();

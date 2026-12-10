@@ -22,9 +22,18 @@
  *   STEADFAST_API_KEY, STEADFAST_SECRET_KEY [, STEADFAST_BASE_URL]
  *   PATHAO_CLIENT_ID, PATHAO_CLIENT_SECRET, PATHAO_USERNAME,
  *   PATHAO_PASSWORD, PATHAO_STORE_ID [, PATHAO_BASE_URL]
+ *   REDX_ACCESS_TOKEN [, REDX_BASE_URL]
+ *   ECOURIER_API_KEY, ECOURIER_API_SECRET, ECOURIER_USER_ID,
+ *   ECOURIER_PACKAGE_CODE [, ECOURIER_BASE_URL]
+ *   TARATARI_API_KEY, TARATARI_SECRET_KEY [, TARATARI_BASE_URL]
  */
 
-export type CourierProviderId = "steadfast" | "pathao";
+export type CourierProviderId =
+   | "steadfast"
+   | "pathao"
+   | "redx"
+   | "ecourier"
+   | "taratari";
 
 export interface CourierProviderStatus {
    provider: CourierProviderId;
@@ -55,6 +64,43 @@ const PROVIDER_SPECS: Record<CourierProviderId, ProviderSpec> = {
       // Researched base (Packzy portal, "API Documentation V1").
       // Unverified against a live merchant account — D5.
       defaultBaseUrl: "https://portal.packzy.com/api/v1",
+   },
+   redx: {
+      id: "redx",
+      label: "REDX",
+      requiredEnv: ["REDX_ACCESS_TOKEN"],
+      baseUrlEnv: "REDX_BASE_URL",
+      // Official REDX OpenAPI docs (redx.com.bd/developer-api):
+      // production openapi.redx.com.bd/v1.0.0-beta, sandbox
+      // sandbox.redx.com.bd/v1.0.0-beta. Default is production;
+      // sandbox is selected explicitly via base URL override.
+      defaultBaseUrl: "https://openapi.redx.com.bd/v1.0.0-beta",
+   },
+   ecourier: {
+      id: "ecourier",
+      label: "eCourier",
+      // PACKAGE_CODE is the merchant-assigned package (from
+      // POST /packages); required so booking never guesses
+      // package eligibility. It is not a secret.
+      requiredEnv: [
+         "ECOURIER_API_KEY",
+         "ECOURIER_API_SECRET",
+         "ECOURIER_USER_ID",
+         "ECOURIER_PACKAGE_CODE",
+      ],
+      baseUrlEnv: "ECOURIER_BASE_URL",
+      // Official v5.5: live backoffice.ecourier.com.bd/api,
+      // sandbox staging.ecourier.com.bd/api.
+      defaultBaseUrl: "https://backoffice.ecourier.com.bd/api",
+   },
+   taratari: {
+      id: "taratari",
+      label: "Taratari Express",
+      requiredEnv: ["TARATARI_API_KEY", "TARATARI_SECRET_KEY"],
+      baseUrlEnv: "TARATARI_BASE_URL",
+      // Official docs (docs.taratariexpress.com.bd, read
+      // 2026-12-10): production only — no sandbox documented.
+      defaultBaseUrl: "https://taratariexpress.com.bd/api/v1",
    },
    pathao: {
       id: "pathao",
@@ -118,6 +164,31 @@ export const COURIER_PROVIDER_CAPABILITIES: Record<
       bookingImplemented: true,
       statusSyncImplemented: true,
    },
+   redx: {
+      // GET /areas is a documented non-mutating authenticated
+      // endpoint; it doubles as the connection test.
+      testSupported: true,
+      bookingImplemented: true,
+      statusSyncImplemented: true,
+   },
+   ecourier: {
+      // POST /packages is a documented non-mutating
+      // authenticated endpoint; it doubles as the test.
+      testSupported: true,
+      bookingImplemented: true,
+      statusSyncImplemented: true,
+   },
+   taratari: {
+      // GET /get-balance is a documented non-mutating
+      // authenticated endpoint; it doubles as the test.
+      testSupported: true,
+      // Create-only adapter (bulk create with 1 parcel). The
+      // official docs document NO tracking/status endpoint, so
+      // status sync is honestly unavailable — a booked shipment
+      // stays active until manual resolution.
+      bookingImplemented: true,
+      statusSyncImplemented: false,
+   },
    pathao: {
       // OAuth token issuance doubles as the connection test.
       testSupported: true,
@@ -143,6 +214,9 @@ export const COURIER_LIVE_BOOKING_KEY = "courierLiveBookingEnabled";
 export const COURIER_PROVIDER_BOOKING_KEYS: Record<CourierProviderId, string> = {
    steadfast: "courierBookingEnabledSteadfast",
    pathao: "courierBookingEnabledPathao",
+   redx: "courierBookingEnabledRedx",
+   ecourier: "courierBookingEnabledEcourier",
+   taratari: "courierBookingEnabledTaratari",
 };
 export const COURIER_BOOKING_SETTING_KEYS = [
    COURIER_LIVE_BOOKING_KEY,
@@ -165,10 +239,12 @@ export function resolveBookingSwitches(
          : {};
    return {
       globalEnabled: cfg[COURIER_LIVE_BOOKING_KEY] === true,
-      providerEnabled: {
-         steadfast: cfg[COURIER_PROVIDER_BOOKING_KEYS.steadfast] === true,
-         pathao: cfg[COURIER_PROVIDER_BOOKING_KEYS.pathao] === true,
-      },
+      providerEnabled: Object.fromEntries(
+         COURIER_PROVIDER_IDS.map((id) => [
+            id,
+            cfg[COURIER_PROVIDER_BOOKING_KEYS[id]] === true,
+         ]),
+      ) as Record<CourierProviderId, boolean>,
    };
 }
 
@@ -290,5 +366,62 @@ export function getPathaoConfig(
       password: readEnv(env, "PATHAO_PASSWORD") as string,
       storeId: readEnv(env, "PATHAO_STORE_ID") as string,
       baseUrl: getCourierBaseUrl("pathao", env),
+   };
+}
+
+export interface RedxConfig {
+   /** REDX API-ACCESS-TOKEN JWT (secret; never serialized). */
+   accessToken: string;
+   baseUrl: string;
+}
+
+export function getRedxConfig(
+   env: EnvLike = process.env,
+): RedxConfig | null {
+   if (!isProviderConfigured("redx", env)) return null;
+   return {
+      accessToken: readEnv(env, "REDX_ACCESS_TOKEN") as string,
+      baseUrl: getCourierBaseUrl("redx", env),
+   };
+}
+
+export interface EcourierConfig {
+   apiKey: string;
+   apiSecret: string;
+   userId: string;
+   /** Merchant-assigned package code (not a secret). */
+   packageCode: string;
+   baseUrl: string;
+}
+
+export function getEcourierConfig(
+   env: EnvLike = process.env,
+): EcourierConfig | null {
+   if (!isProviderConfigured("ecourier", env)) return null;
+   return {
+      apiKey: readEnv(env, "ECOURIER_API_KEY") as string,
+      apiSecret: readEnv(env, "ECOURIER_API_SECRET") as string,
+      userId: readEnv(env, "ECOURIER_USER_ID") as string,
+      packageCode: readEnv(env, "ECOURIER_PACKAGE_CODE") as string,
+      baseUrl: getCourierBaseUrl("ecourier", env),
+   };
+}
+
+export interface TaratariConfig {
+   /** Taratari Api-Key header value (secret; never serialized). */
+   apiKey: string;
+   /** Taratari Secret-Key header value (secret; never serialized). */
+   secretKey: string;
+   baseUrl: string;
+}
+
+export function getTaratariConfig(
+   env: EnvLike = process.env,
+): TaratariConfig | null {
+   if (!isProviderConfigured("taratari", env)) return null;
+   return {
+      apiKey: readEnv(env, "TARATARI_API_KEY") as string,
+      secretKey: readEnv(env, "TARATARI_SECRET_KEY") as string,
+      baseUrl: getCourierBaseUrl("taratari", env),
    };
 }

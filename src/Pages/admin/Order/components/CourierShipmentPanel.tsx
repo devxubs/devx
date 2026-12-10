@@ -181,9 +181,18 @@ export default function CourierShipmentPanel({
                         {s.failureReason && (
                            <Typography variant="body2" color="text.secondary">{s.failureReason}</Typography>
                         )}
+                        {s.provider === "taratari" && s.bookingState === "BOOKED" && (
+                           <Typography variant="body2" color="text.secondary">
+                              Taratari Express has no tracking/status API,
+                              so this shipment cannot sync and stays active
+                              until resolved manually (check the Taratari
+                              Express panel).
+                           </Typography>
+                        )}
 
                         <Stack direction="row" spacing={1} flexWrap="wrap">
-                           {s.bookingState === "BOOKED" && (
+                           {s.bookingState === "BOOKED" &&
+                              s.provider !== "taratari" && (
                               <Button
                                  size="small"
                                  variant="outlined"

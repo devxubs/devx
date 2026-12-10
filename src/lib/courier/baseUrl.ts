@@ -35,6 +35,22 @@ const TRUSTED_BASES: Record<CourierProviderId, TrustedBaseSpec> = {
       hosts: ["api-hermes.pathao.com", "courier-api-sandbox.pathao.com"],
       allowedPaths: [""],
    },
+   redx: {
+      // Official REDX OpenAPI hosts (production + sandbox).
+      hosts: ["openapi.redx.com.bd", "sandbox.redx.com.bd"],
+      allowedPaths: ["/v1.0.0-beta"],
+   },
+   ecourier: {
+      // Official v5.5 hosts (live + sandbox), base path /api.
+      hosts: ["backoffice.ecourier.com.bd", "staging.ecourier.com.bd"],
+      allowedPaths: ["/api"],
+   },
+   taratari: {
+      // Official docs host only (no sandbox documented),
+      // base path /api/v1. Exact host — subdomains rejected.
+      hosts: ["taratariexpress.com.bd"],
+      allowedPaths: ["/api/v1"],
+   },
 };
 
 /** The trusted hosts for a provider (for UI helper text). */
@@ -103,7 +119,11 @@ function checkParsed(
    if (parsed.username || parsed.password) {
       return fail("Courier API URLs must not contain credentials.");
    }
-   if (parsed.search || parsed.hash) {
+   // Base URLs never carry a query; request URLs may (REDX
+   // charge/area lookups are documented query-parameter GETs).
+   // Host + path allowlisting still applies either way, and
+   // fragments are always rejected.
+   if (parsed.hash || (isBase && parsed.search)) {
       return fail("Courier API URLs must not contain a query string or fragment.");
    }
    if (parsed.port && parsed.port !== "443") {
@@ -132,7 +152,10 @@ function checkParsed(
          return fail(`Path "${path || "/"}" is outside the approved ${provider} API path.`);
       }
    }
-   return { ok: true, url: `https://${hostname}${path}` };
+   return {
+      ok: true,
+      url: `https://${hostname}${path}${isBase ? "" : parsed.search}`,
+   };
 }
 
 /** Boolean convenience for health reporting. */

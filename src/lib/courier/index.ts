@@ -16,16 +16,28 @@ import type { CourierProvider, CreateConsignmentInput } from "./types";
 import { CourierAlreadyBookedError, CourierError } from "./errors";
 import { createSteadfastProvider } from "./steadfast";
 import { createPathaoProvider } from "./pathao";
+import { createRedxProvider } from "./redx";
+import { createEcourierProvider } from "./ecourier";
+import { createTaratariProvider } from "./taratari";
 import { resolveProviderConfig } from "./credentials";
-import type { PathaoConfig, SteadfastConfig } from "./config";
+import type {
+   EcourierConfig,
+   PathaoConfig,
+   RedxConfig,
+   SteadfastConfig,
+   TaratariConfig,
+} from "./config";
 
 export * from "./config";
 export * from "./errors";
 export * from "./types";
+export * from "./capabilities";
 export * from "./shipmentState";
 export {
    mapSteadfastStatus,
    mapPathaoStatus,
+   mapRedxStatus,
+   mapEcourierStatus,
    mapToShipmentState,
 } from "./statusMap";
 export {
@@ -49,9 +61,35 @@ export {
  * mix (see credentials.ts). Async because resolution reads the
  * credential store. Still dormant: no route calls this yet.
  */
+export {
+   createRedxProvider,
+   parseRedxCreateResponse,
+   parseRedxStatusResponse,
+   parseRedxAreasResponse,
+   parseRedxPickupStoresResponse,
+   parseRedxChargeResponse,
+} from "./redx";
+export {
+   createTaratariProvider,
+   parseTaratariCreateResponse,
+   parseTaratariAreasResponse,
+   parseTaratariBalanceResponse,
+} from "./taratari";
+export {
+   createEcourierProvider,
+   ecourierProductId,
+   parseEcourierCreateResponse,
+   parseEcourierTrackResponse,
+   parseEcourierPackagesResponse,
+   parseEcourierLocationList,
+} from "./ecourier";
+
 export type AnyCourierProvider =
    | ReturnType<typeof createSteadfastProvider>
-   | ReturnType<typeof createPathaoProvider>;
+   | ReturnType<typeof createPathaoProvider>
+   | ReturnType<typeof createRedxProvider>
+   | ReturnType<typeof createEcourierProvider>
+   | ReturnType<typeof createTaratariProvider>;
 
 export async function getCourierProvider(
    id: CourierProviderId,
@@ -70,6 +108,12 @@ export async function getCourierProvider(
          return createSteadfastProvider(config as SteadfastConfig | null);
       case "pathao":
          return createPathaoProvider(config as PathaoConfig | null);
+      case "redx":
+         return createRedxProvider(config as RedxConfig | null);
+      case "ecourier":
+         return createEcourierProvider(config as EcourierConfig | null);
+      case "taratari":
+         return createTaratariProvider(config as TaratariConfig | null);
    }
 }
 

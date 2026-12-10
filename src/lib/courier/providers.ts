@@ -6,6 +6,7 @@
  */
 import { prisma } from "@src/lib/prisma";
 import { COURIER_PROVIDER_IDS, type CourierProviderId } from "./config";
+import { isBlockedCourierName } from "@src/lib/courierSubmission";
 
 export const SUPPORTED_ADAPTERS = COURIER_PROVIDER_IDS;
 
@@ -93,6 +94,12 @@ export function validateProviderInput(input: ProviderInput, partial = false):
    if (!partial || input.name !== undefined) {
       const name = optText(input.name, 80);
       if (!name) return { ok: false, error: "Courier name is required." };
+      // API-blocked providers are hidden from active selection
+      // (owner cleanup 2026-12-10): cannot be created or renamed
+      // into. Existing historical rows are untouched.
+      if (isBlockedCourierName(name)) {
+         return { ok: false, error: "This courier is not available for selection." };
+      }
       data.name = name;
    }
    if (!partial || input.integrationType !== undefined) {
@@ -181,7 +188,7 @@ export async function activeManualProviderNames(db: any = prisma): Promise<strin
          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
          select: { name: true },
       });
-      return rows.map((r: any) => r.name);
+      return rows.map((r: any) => r.name).filter((name: string) => !isBlockedCourierName(name));
    } catch { return null; }
 }
 

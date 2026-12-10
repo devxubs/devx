@@ -3,6 +3,7 @@ import { requirePermission } from "@src/lib/auth";
 import { auditActorFromContext } from "@src/lib/audit";
 import { prisma } from "@src/lib/prisma";
 import {
+   cancelShipment,
    reconcileAmbiguousShipment,
    refreshShipment,
    reconcileAmbiguousReturn,
@@ -101,6 +102,13 @@ export async function POST(
             shipment = await reconcileAmbiguousReturn(id, resolution, actor);
             break;
          }
+         case "cancel":
+            shipment = await cancelShipment(
+               id,
+               typeof body.reason === "string" ? body.reason : null,
+               actor,
+            );
+            break;
          case "return-request":
             shipment = await requestSteadfastReturn(
                id,
@@ -112,7 +120,7 @@ export async function POST(
             return NextResponse.json(
                {
                   error:
-                     "action must be refresh, retry, reconcile, return-request, or return-reconcile.",
+                     "action must be refresh, retry, reconcile, cancel, return-request, or return-reconcile.",
                },
                { status: 400 },
             );
@@ -135,7 +143,8 @@ export async function POST(
            ? 409
            : code.includes("REASON_REQUIRED") ||
                code.includes("CONSIGNMENT_ID_REQUIRED") ||
-               code.includes("RETURN_UNSUPPORTED")
+               code.includes("RETURN_UNSUPPORTED") ||
+               code.includes("CANCEL_UNSUPPORTED")
              ? 400
              : code === "COURIER_BOOKING_DISABLED"
                ? 403

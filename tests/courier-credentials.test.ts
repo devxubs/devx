@@ -179,7 +179,7 @@ describe("saving credentials (PUT semantics)", () => {
       if (!unknown.ok) expect(unknown.status).toBe(400);
 
       const overlong = await saveProviderCredentials(
-         db, "pathao", { values: { ...PATHAO_VALUES, PATHAO_PASSWORD: "x".repeat(513) } }, ACTOR, undefined, ENC_ENV,
+         db, "pathao", { values: { ...PATHAO_VALUES, PATHAO_PASSWORD: "x".repeat(2049) } }, ACTOR, undefined, ENC_ENV,
       );
       expect(overlong.ok).toBe(false);
 

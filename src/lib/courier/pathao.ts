@@ -31,12 +31,22 @@
 import type { PathaoConfig } from "./config";
 import { missingEnvKeys } from "./config";
 import type {
+   AreaLookupCapableCourierProvider,
+   AreaLookupInput,
+   ConnectionTestCapableCourierProvider,
    ConsignmentStatusResult,
    CourierProvider,
    CreateConsignmentInput,
    CreateConsignmentResult,
+   DeliveryChargeCapableCourierProvider,
+   DeliveryChargeInput,
 } from "./types";
-import { CourierApiError, CourierNotConfiguredError } from "./errors";
+import { COURIER_CAPABILITY_DECLARATIONS } from "./capabilities";
+import {
+   CourierApiError,
+   CourierError,
+   CourierNotConfiguredError,
+} from "./errors";
 import {
    fetchJsonWithTimeout,
    httpErrorKind,
@@ -306,17 +316,20 @@ function parseLocationList(
 export function createPathaoProvider(
    config: PathaoConfig | null,
    fetchImpl: FetchLike = createSecureCourierFetch("pathao") as unknown as FetchLike,
-): CourierProvider & {
-   listCities(): Promise<PathaoLocation[]>;
-   listZones(cityId: number): Promise<PathaoLocation[]>;
-   listAreas(zoneId: number): Promise<PathaoLocation[]>;
-   pricePlan(input: {
-      weightKg: number;
-      recipientCityId: number;
-      recipientZoneId: number;
-   }): Promise<{ finalPrice: number | null; raw: unknown }>;
-   listStores(): Promise<unknown>;
-} {
+): CourierProvider &
+   AreaLookupCapableCourierProvider &
+   DeliveryChargeCapableCourierProvider &
+   ConnectionTestCapableCourierProvider & {
+      listCities(): Promise<PathaoLocation[]>;
+      listZones(cityId: number): Promise<PathaoLocation[]>;
+      listAreas(zoneId: number): Promise<PathaoLocation[]>;
+      pricePlan(input: {
+         weightKg: number;
+         recipientCityId: number;
+         recipientZoneId: number;
+      }): Promise<{ finalPrice: number | null; raw: unknown }>;
+      listStores(): Promise<unknown>;
+   } {
    const requireConfig = (): PathaoConfig => {
       if (!config) {
          throw new CourierNotConfiguredError(
@@ -327,8 +340,72 @@ export function createPathaoProvider(
       return config;
    };
 
+   const listCities = async (): Promise<PathaoLocation[]> => {
+      const cfg = requireConfig();
+      const data = await pathaoRequest(
+         cfg,
+         fetchImpl,
+         "/aladdin/api/v1/city-list",
+         { method: "GET" },
+      );
+      return parseLocationList(data, "city_id", "city_name");
+   };
+
+   const listZones = async (cityId: number): Promise<PathaoLocation[]> => {
+      const cfg = requireConfig();
+      const data = await pathaoRequest(
+         cfg,
+         fetchImpl,
+         `/aladdin/api/v1/cities/${encodeURIComponent(String(cityId))}/zone-list`,
+         { method: "GET" },
+      );
+      return parseLocationList(data, "zone_id", "zone_name");
+   };
+
+   const listAreas = async (zoneId: number): Promise<PathaoLocation[]> => {
+      const cfg = requireConfig();
+      const data = await pathaoRequest(
+         cfg,
+         fetchImpl,
+         `/aladdin/api/v1/zones/${encodeURIComponent(String(zoneId))}/area-list`,
+         { method: "GET" },
+      );
+      return parseLocationList(data, "area_id", "area_name");
+   };
+
+   const pricePlan = async (input: {
+      weightKg: number;
+      recipientCityId: number;
+      recipientZoneId: number;
+   }): Promise<{ finalPrice: number | null; raw: unknown }> => {
+      const cfg = requireConfig();
+      const data = await pathaoRequest(
+         cfg,
+         fetchImpl,
+         "/aladdin/api/v1/merchant/price-plan",
+         {
+            method: "POST",
+            body: JSON.stringify({
+               store_id: Number(cfg.storeId),
+               item_type: 2,
+               delivery_type: 48,
+               item_weight: input.weightKg,
+               recipient_city: input.recipientCityId,
+               recipient_zone: input.recipientZoneId,
+            }),
+         },
+      );
+      const body = dataRecord(data, "price-plan");
+      const finalPrice = Number(body.final_price);
+      return {
+         finalPrice: Number.isFinite(finalPrice) ? finalPrice : null,
+         raw: data,
+      };
+   };
+
    return {
       id: "pathao",
+      capabilities: COURIER_CAPABILITY_DECLARATIONS.pathao,
 
       async createConsignment(
          input: CreateConsignmentInput,
@@ -394,63 +471,52 @@ export function createPathaoProvider(
          return { ...parsePathaoStatusResponse(data), raw: data };
       },
 
-      async listCities(): Promise<PathaoLocation[]> {
-         const cfg = requireConfig();
-         const data = await pathaoRequest(
-            cfg,
-            fetchImpl,
-            "/aladdin/api/v1/city-list",
-            { method: "GET" },
-         );
-         return parseLocationList(data, "city_id", "city_name");
+      listCities,
+      listZones,
+      listAreas,
+      pricePlan,
+
+      // Generic capability contracts (Phase 3 Step 1) — thin
+      // delegations to the existing Pathao methods above; no
+      // endpoint or payload changes.
+      async lookupAreas(input: AreaLookupInput) {
+         if (input.level === "city") {
+            return { level: input.level, locations: await listCities() };
+         }
+         const parentId = Number(input.parentId);
+         if (!Number.isFinite(parentId) || parentId <= 0) {
+            throw new CourierError(
+               "COURIER_AREA_PARENT_REQUIRED",
+               `Pathao ${input.level} lookup requires a parent location id.`,
+            );
+         }
+         const locations =
+            input.level === "zone"
+               ? await listZones(parentId)
+               : await listAreas(parentId);
+         return { level: input.level, locations };
       },
 
-      async listZones(cityId: number): Promise<PathaoLocation[]> {
-         const cfg = requireConfig();
-         const data = await pathaoRequest(
-            cfg,
-            fetchImpl,
-            `/aladdin/api/v1/cities/${encodeURIComponent(String(cityId))}/zone-list`,
-            { method: "GET" },
-         );
-         return parseLocationList(data, "zone_id", "zone_name");
+      async calculateDeliveryCharge(input: DeliveryChargeInput) {
+         if (!input.recipientCityId || !input.recipientZoneId) {
+            throw new CourierError(
+               "COURIER_CHARGE_INPUT_INCOMPLETE",
+               "Pathao delivery-charge quote requires recipient city and zone ids.",
+            );
+         }
+         const { finalPrice, raw } = await pricePlan({
+            weightKg: input.weightKg,
+            recipientCityId: input.recipientCityId,
+            recipientZoneId: input.recipientZoneId,
+         });
+         return { deliveryCharge: finalPrice, raw };
       },
 
-      async listAreas(zoneId: number): Promise<PathaoLocation[]> {
-         const cfg = requireConfig();
-         const data = await pathaoRequest(
-            cfg,
-            fetchImpl,
-            `/aladdin/api/v1/zones/${encodeURIComponent(String(zoneId))}/area-list`,
-            { method: "GET" },
-         );
-         return parseLocationList(data, "area_id", "area_name");
-      },
-
-      async pricePlan(input) {
-         const cfg = requireConfig();
-         const data = await pathaoRequest(
-            cfg,
-            fetchImpl,
-            "/aladdin/api/v1/merchant/price-plan",
-            {
-               method: "POST",
-               body: JSON.stringify({
-                  store_id: Number(cfg.storeId),
-                  item_type: 2,
-                  delivery_type: 48,
-                  item_weight: input.weightKg,
-                  recipient_city: input.recipientCityId,
-                  recipient_zone: input.recipientZoneId,
-               }),
-            },
-         );
-         const body = dataRecord(data, "price-plan");
-         const finalPrice = Number(body.final_price);
-         return {
-            finalPrice: Number.isFinite(finalPrice) ? finalPrice : null,
-            raw: data,
-         };
+      // Non-mutating credential check (OAuth token issue);
+      // never books a shipment.
+      async testConnection() {
+         await verifyPathaoCredentials(requireConfig(), fetchImpl);
+         return { ok: true as const };
       },
 
       async listStores(): Promise<unknown> {

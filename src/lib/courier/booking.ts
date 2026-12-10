@@ -31,7 +31,15 @@ import {
    type CourierProviderId,
 } from "./config";
 import { getAllProviderHealth } from "./credentials";
-import { CourierApiError, CourierError } from "./errors";
+import {
+   CourierApiError,
+   CourierError,
+   CourierNotImplementedError,
+} from "./errors";
+import {
+   COURIER_CAPABILITY_DECLARATIONS,
+   getCapabilityDeclaration,
+} from "./capabilities";
 import { getCourierProvider, type AnyCourierProvider } from "./index";
 import { mapToShipmentState } from "./statusMap";
 import {
@@ -65,6 +73,15 @@ export interface BookShipmentInput {
    recipientCityId?: number | null;
    recipientZoneId?: number | null;
    recipientAreaId?: number | null;
+   /** eCourier documented mandatory location names + zip +
+    * optional package override (default: configured code).
+    * recipientArea is also Taratari Express's documented
+    * mandatory `area` name — explicit input, never guessed. */
+   recipientCity?: string | null;
+   recipientThana?: string | null;
+   recipientArea?: string | null;
+   recipientZip?: string | null;
+   packageCode?: string | null;
    note?: string | null;
    /** Required when rebooking after a Delivered shipment. */
    adminConfirmedRebook?: boolean;
@@ -75,12 +92,23 @@ export interface BookShipmentInput {
 const PROVIDER_LABELS: Record<CourierProviderId, string> = {
    steadfast: "Steadfast",
    pathao: "Pathao",
+   redx: "REDX",
+   ecourier: "eCourier",
+   taratari: "Taratari Express",
 };
 
 // Provider address limits from documented contracts.
 const ADDRESS_MAX: Record<CourierProviderId, number> = {
    steadfast: 250,
    pathao: 220,
+   // REDX documents no address length limit; this is an
+   // internal sanity cap only, not a provider contract.
+   redx: 1000,
+   // eCourier v5.5: recipient_address not more than 40 chars.
+   ecourier: 40,
+   // Taratari documents no address length limit; internal
+   // sanity cap only, not a provider contract.
+   taratari: 1000,
 };
 
 function bookingError(code: string, message: string): CourierError {
@@ -324,6 +352,33 @@ function validateOrderForBooking(
       );
    }
    let weightKg: number | null = null;
+   if (provider === "redx") {
+      // REDX requires parcel_weight (grams on the wire). Use the
+      // explicit/default weight, else 1 kg — same defaulting
+      // posture as Pathao; no documented REDX range to enforce.
+      const w =
+         input.weightKg === null || input.weightKg === undefined
+            ? 1
+            : Number(input.weightKg);
+      if (!Number.isFinite(w) || w <= 0) {
+         throw bookingError(
+            "COURIER_WEIGHT_INVALID",
+            "REDX parcel weight must be a positive number of kilograms.",
+         );
+      }
+      weightKg = Math.round(w * 100) / 100;
+      if (
+         input.recipientAreaId !== null &&
+         input.recipientAreaId !== undefined &&
+         (!Number.isInteger(input.recipientAreaId) ||
+            input.recipientAreaId <= 0)
+      ) {
+         throw bookingError(
+            "COURIER_LOCATION_INVALID",
+            "REDX recipient area ID is invalid.",
+         );
+      }
+   }
    if (provider === "pathao") {
       weightKg = resolvePathaoWeightKg(input.weightKg);
       if (weightKg === null) {
@@ -347,6 +402,53 @@ function validateOrderForBooking(
                `Pathao recipient ${label} ID is invalid.`,
             );
          }
+      }
+   }
+   if (provider === "ecourier") {
+      // Documented mandatory strings, each ≤40 chars; zip
+      // mandatory in the v5.5 table. Never guessed from the
+      // free-text address.
+      for (const [label, value] of [
+         ["recipient city", input.recipientCity],
+         ["recipient thana", input.recipientThana],
+         ["recipient area", input.recipientArea],
+         ["recipient zip", input.recipientZip],
+      ] as const) {
+         const trimmed = String(value ?? "").trim();
+         if (!trimmed) {
+            throw bookingError(
+               "COURIER_LOCATION_INVALID",
+               `eCourier booking requires the ${label}.`,
+            );
+         }
+         if (trimmed.length > 40) {
+            throw bookingError(
+               "COURIER_LOCATION_INVALID",
+               `eCourier ${label} exceeds the documented 40-character limit.`,
+            );
+         }
+      }
+      if (input.note && input.note.trim().length > 255) {
+         throw bookingError(
+            "COURIER_NOTE_TOO_LONG",
+            "eCourier booking note (comments) exceeds the documented 255-character limit.",
+         );
+      }
+      if (Math.max(0, Math.round(Number(order.dueAmount) || 0)) <= 0) {
+         throw bookingError(
+            "COURIER_ORDER_INCOMPLETE",
+            "eCourier booking requires a COD amount above 0 — v5.5 does not allow product_price 0 for COD and does not define the prepaid payment_method.",
+         );
+      }
+   }
+   if (provider === "taratari") {
+      // Documented mandatory `area` name (from /get-area).
+      // Never guessed from the free-text address.
+      if (!String(input.recipientArea ?? "").trim()) {
+         throw bookingError(
+            "COURIER_LOCATION_INVALID",
+            "Taratari Express booking requires the recipient area (a documented /get-area name). Select it explicitly before booking.",
+         );
       }
    }
    return {
@@ -399,6 +501,11 @@ async function executeBooking(
       recipientCityId: input.recipientCityId ?? undefined,
       recipientZoneId: input.recipientZoneId ?? undefined,
       recipientAreaId: input.recipientAreaId ?? undefined,
+      recipientCity: input.recipientCity ?? undefined,
+      recipientThana: input.recipientThana ?? undefined,
+      recipientArea: input.recipientArea ?? undefined,
+      recipientZip: input.recipientZip ?? undefined,
+      packageCode: input.packageCode ?? undefined,
    };
 
    let result;
@@ -596,7 +703,25 @@ export async function bookShipment(
                createdByLabel: input.actor.label,
             },
          });
-         await appendEvent(tx, row.id, "BOOKING_REQUESTED");
+         await appendEvent(
+            tx,
+            row.id,
+            "BOOKING_REQUESTED",
+            null,
+            input.provider === "ecourier"
+               ? {
+                    recipientCity: input.recipientCity ?? null,
+                    recipientThana: input.recipientThana ?? null,
+                    recipientArea: input.recipientArea ?? null,
+                    recipientZip: input.recipientZip ?? null,
+                    packageCode: input.packageCode ?? null,
+                 }
+               : input.provider === "taratari"
+                 ? // No schema column for the area name; the
+                   // original event detail carries it for retry.
+                   { recipientArea: input.recipientArea ?? null }
+                 : null,
+         );
          await auditShipment(
             tx,
             input.actor,
@@ -658,6 +783,22 @@ export async function retryShipment(
    }
    await assertBookable(db, shipment.provider, deps);
    const order = await loadOrder(db, shipment.orderId);
+   // eCourier location/package inputs and the Taratari area
+   // name live in the original BOOKING_REQUESTED event detail
+   // (no schema columns exist).
+   let ecourierDetail: any = {};
+   if (
+      shipment.provider === "ecourier" ||
+      shipment.provider === "taratari"
+   ) {
+      try {
+         const requested = await db.courierShipmentEvent.findFirst({
+            where: { shipmentId, type: "BOOKING_REQUESTED" },
+            orderBy: { createdAt: "asc" },
+         });
+         ecourierDetail = requested?.detail ?? {};
+      } catch { /* validation below reports missing fields */ }
+   }
    const input: BookShipmentInput = {
       orderId: shipment.orderId,
       provider: shipment.provider,
@@ -667,6 +808,11 @@ export async function retryShipment(
       recipientCityId: shipment.recipientCityId,
       recipientZoneId: shipment.recipientZoneId,
       recipientAreaId: shipment.recipientAreaId,
+      recipientCity: ecourierDetail.recipientCity ?? null,
+      recipientThana: ecourierDetail.recipientThana ?? null,
+      recipientArea: ecourierDetail.recipientArea ?? null,
+      recipientZip: ecourierDetail.recipientZip ?? null,
+      packageCode: ecourierDetail.packageCode ?? null,
       actor,
       actorIsAdmin: false,
    };
@@ -790,6 +936,20 @@ export async function refreshShipment(
          "Only a booked shipment with a consignment ID can be refreshed.",
       );
    }
+   // Create-only providers (Taratari Express) document no
+   // tracking/status endpoint: fail honestly with
+   // not-implemented, never fabricate a status, never touch
+   // shipmentState or Order.status. The shipment stays active
+   // until staff resolve it manually.
+   if (
+      !getCapabilityDeclaration(shipment.provider as CourierProviderId)
+         .tracking
+   ) {
+      throw new CourierNotImplementedError(
+         shipment.provider,
+         `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} has no documented tracking/status API, so status sync is not available. The shipment stays active until it is resolved manually (check the provider panel).`,
+      );
+   }
    const factory =
       deps.providerFactory ??
       ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
@@ -829,10 +989,81 @@ export async function reconcileAmbiguousShipment(
    const provider = shipment.provider as CourierProviderId;
 
    if (resolution.kind === "auto") {
+      if (provider === "ecourier") {
+         // Documented /track by product_id returns the REFID,
+         // so an ambiguous booking can be adopted directly.
+         // Not-found stays advisory (delayed indexing possible):
+         // staff panel confirmation is still required to fail it.
+         const { ecourierProductId } = await import("./ecourier");
+         const factory =
+            deps.providerFactory ??
+            ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
+         const client = (await factory(provider)) as any;
+         let found: any;
+         try {
+            found = await client.getStatusByProductId(
+               ecourierProductId(shipment.merchantRef),
+            );
+         } catch (err) {
+            if (
+               err instanceof CourierApiError &&
+               (err.kind === "provider_rejected" || err.status === 404)
+            ) {
+               await db.$transaction(async (tx: any) => {
+                  await appendEvent(tx, shipment.id, "RECONCILIATION_NOT_FOUND", null, {
+                     advisory: true,
+                  });
+               });
+               throw bookingError(
+                  "COURIER_RECONCILE_CONFIRM_REQUIRED",
+                  `eCourier has no parcel for product_id ${ecourierProductId(shipment.merchantRef)} yet. This may be delayed indexing — check the eCourier panel, and only confirm "not created" there if the parcel truly does not exist. The shipment stays locked until staff confirmation.`,
+               );
+            }
+            throw err;
+         }
+         if (!found?.consignmentId) {
+            throw bookingError(
+               "COURIER_RECONCILE_ADOPT_REQUIRED",
+               "eCourier confirms the parcel exists but returned no REFID. Enter the consignment ID from the eCourier panel to adopt it.",
+            );
+         }
+         const bookedAt = new Date();
+         return db.$transaction(async (tx: any) => {
+            const row = await transitionShipment(
+               tx,
+               shipment.id,
+               { bookingState: "BOOKING" },
+               {
+                  bookingState: "BOOKED",
+                  shipmentState: "Pending",
+                  consignmentId: found.consignmentId,
+                  trackingCode: found.consignmentId,
+                  providerStatus: found.providerStatus ?? null,
+                  failureReason: null,
+                  bookedAt,
+                  lastSyncAt: bookedAt,
+               },
+            );
+            if (!row) throw stateConflictError();
+            await appendEvent(tx, shipment.id, "RECONCILED_ADOPTED", found.providerStatus ?? null, {
+               consignmentId: found.consignmentId,
+               source: "track_by_product_id",
+            });
+            await mirrorToOrder(tx, row);
+            await auditShipment(
+               tx,
+               actor,
+               row,
+               "reconciled_adopted",
+               `Ambiguous eCourier booking ${shipment.merchantRef} adopted with consignment ${found.consignmentId}`,
+            );
+            return row;
+         });
+      }
       if (provider !== "steadfast") {
          throw bookingError(
             "COURIER_RECONCILE_MANUAL_REQUIRED",
-            "Pathao has no lookup-by-reference endpoint. Check the Pathao merchant panel and confirm whether the consignment exists.",
+            `${PROVIDER_LABELS[provider]} has no lookup-by-reference endpoint. Check the ${PROVIDER_LABELS[provider]} merchant panel and confirm whether the consignment exists.`,
          );
       }
       const factory =
@@ -965,6 +1196,70 @@ async function markAmbiguousFailed(
 }
 
 /**
+ * Cancel a booked shipment with a cancel-capable provider
+ * (REDX: PATCH /parcels status=cancelled). Capability-gated:
+ * providers without a documented cancel endpoint are refused,
+ * never faked. Only provider confirmation moves shipmentState
+ * to Cancelled (via applyProviderStatus monotonic guard);
+ * Order.status is never touched. A repeated cancel targets the
+ * same provider state, so concurrent/retried calls converge
+ * instead of duplicating parcels.
+ */
+export async function cancelShipment(
+   shipmentId: string,
+   reason: string | null,
+   actor: AuditActor,
+   deps: BookingDeps = {},
+): Promise<any> {
+   const db = deps.db ?? prisma;
+   const shipment = await db.courierShipment.findUnique({
+      where: { id: shipmentId },
+   });
+   if (!shipment) {
+      throw bookingError("COURIER_SHIPMENT_NOT_FOUND", "Shipment not found.");
+   }
+   if (shipment.bookingState !== "BOOKED" || !shipment.consignmentId) {
+      throw bookingError(
+         "COURIER_CANCEL_NOT_ELIGIBLE",
+         "Only a booked shipment with a consignment ID can be cancelled.",
+      );
+   }
+   if (isTerminalShipment(shipment.bookingState, shipment.shipmentState)) {
+      throw bookingError(
+         "COURIER_CANCEL_NOT_ELIGIBLE",
+         `This shipment is already terminal (${shipment.shipmentState}) and cannot be cancelled.`,
+      );
+   }
+   const factory =
+      deps.providerFactory ??
+      ((id: CourierProviderId) => getCourierProvider(id, process.env, db));
+   const client: any = await factory(shipment.provider);
+   if (
+      !client.capabilities?.cancelShipment ||
+      typeof client.cancelShipment !== "function"
+   ) {
+      throw bookingError(
+         "COURIER_CANCEL_UNSUPPORTED",
+         getCapabilityDeclaration(shipment.provider as CourierProviderId)
+            .tracking
+            ? `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} has no documented cancel API. Cancel it in the provider merchant panel; the outcome will sync from provider status.`
+            : `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} has no documented cancel or tracking/status API. Cancel it in the provider merchant panel and resolve the shipment manually — no outcome will sync automatically.`,
+      );
+   }
+   const result = await client.cancelShipment({
+      consignmentId: shipment.consignmentId,
+      ...(reason?.trim() ? { reason: reason.trim() } : {}),
+   });
+   return applyProviderStatus(
+      db,
+      shipment,
+      result.providerStatus,
+      actor,
+      "CANCELLED",
+   );
+}
+
+/**
  * Steadfast return request. Required free-text reason. Records
  * RETURN_REQUESTED only — never marks Cancelled/Returned; the
  * provider-confirmed outcome arrives via status sync.
@@ -991,7 +1286,10 @@ export async function requestSteadfastReturn(
    if (shipment.provider !== "steadfast") {
       throw bookingError(
          "COURIER_RETURN_UNSUPPORTED",
-         "Pathao has no documented return-request API. Request the return in the Pathao merchant panel; the outcome will sync from provider status.",
+         getCapabilityDeclaration(shipment.provider as CourierProviderId)
+            .tracking
+            ? `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} has no documented return-request API. Request the return in the provider merchant panel; the outcome will sync from provider status.`
+            : `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} has no documented return-request or tracking/status API. Request the return in the provider merchant panel and resolve the shipment manually — no outcome will sync automatically.`,
       );
    }
    if (shipment.bookingState !== "BOOKED" || !shipment.consignmentId) {
@@ -1322,11 +1620,24 @@ export async function reconcileActiveShipments(
 ): Promise<{ checked: number; updated: number; failed: number }> {
    const db = deps.db ?? prisma;
    const batchSize = Math.min(Math.max(deps.batchSize ?? 50, 1), 100);
+   // Create-only providers (Taratari Express) have no status
+   // endpoint to reconcile against; excluding them keeps their
+   // permanently-active shipments from starving the batch.
+   const noTrackingProviders = (
+      Object.keys(
+         COURIER_CAPABILITY_DECLARATIONS,
+      ) as CourierProviderId[]
+   ).filter(
+      (id) => !COURIER_CAPABILITY_DECLARATIONS[id].tracking,
+   );
    const active = await db.courierShipment.findMany({
       where: {
          bookingState: "BOOKED",
          activeOrderKey: { not: null },
          consignmentId: { not: null },
+         ...(noTrackingProviders.length > 0
+            ? { provider: { notIn: noTrackingProviders } }
+            : {}),
       },
       orderBy: { lastSyncAt: "asc" },
       take: batchSize,

@@ -22,6 +22,9 @@ import { toast } from "sonner";
 const TRUSTED_HOSTS: Record<string, string[]> = {
    steadfast: ["portal.packzy.com"],
    pathao: ["api-hermes.pathao.com", "courier-api-sandbox.pathao.com"],
+   redx: ["openapi.redx.com.bd", "sandbox.redx.com.bd"],
+   ecourier: ["backoffice.ecourier.com.bd", "staging.ecourier.com.bd"],
+   taratari: ["taratariexpress.com.bd"],
 };
 
 // Courier credential configuration (Phase 2; Phase A UX, 2026-12-08).
@@ -77,6 +80,19 @@ export const PROVIDER_FIELDS: Record<string, FieldSpec[]> = {
       { key: "PATHAO_USERNAME", label: "Username" },
       { key: "PATHAO_PASSWORD", label: "Password", secret: true },
       { key: "PATHAO_STORE_ID", label: "Store ID" },
+   ],
+   redx: [
+      { key: "REDX_ACCESS_TOKEN", label: "API Access Token", secret: true },
+   ],
+   ecourier: [
+      { key: "ECOURIER_API_KEY", label: "API Key", secret: true },
+      { key: "ECOURIER_API_SECRET", label: "API Secret", secret: true },
+      { key: "ECOURIER_USER_ID", label: "User ID" },
+      { key: "ECOURIER_PACKAGE_CODE", label: "Package Code (assigned)" },
+   ],
+   taratari: [
+      { key: "TARATARI_API_KEY", label: "API Key", secret: true },
+      { key: "TARATARI_SECRET_KEY", label: "Secret Key", secret: true },
    ],
 };
 
@@ -218,6 +234,15 @@ export default function CourierCredentialModal({
                <Typography variant="body2" color="text.secondary">
                   {"Encrypted on the server before storage."}
                </Typography>
+               {health.provider === "taratari" && (
+                  <Typography variant="caption" color="text.secondary">
+                     Taratari Express is create-only: its official API
+                     has no tracking/status, cancel, or return endpoint,
+                     so booked shipments stay active until resolved
+                     manually. Booking requires the recipient area name
+                     for every order.
+                  </Typography>
+               )}
 
                {undecryptable && (
                   <Typography variant="caption" color="warning.main">

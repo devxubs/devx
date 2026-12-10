@@ -23,12 +23,16 @@
  */
 import { prisma } from "../prisma";
 import {
+   COURIER_PROVIDER_IDS,
    getCourierBaseUrl,
    getProviderStatus,
    missingEnvKeys,
    type CourierProviderId,
+   type EcourierConfig,
    type PathaoConfig,
+   type RedxConfig,
    type SteadfastConfig,
+   type TaratariConfig,
 } from "./config";
 import {
    CourierCryptoError,
@@ -39,6 +43,9 @@ import {
 import { validateCourierBaseUrl } from "./baseUrl";
 import { resetPathaoTokenCache, verifyPathaoCredentials } from "./pathao";
 import { verifySteadfastCredentials } from "./steadfast";
+import { verifyRedxCredentials } from "./redx";
+import { verifyEcourierCredentials } from "./ecourier";
+import { verifyTaratariCredentials } from "./taratari";
 import { CourierApiError } from "./errors";
 import {
    logAudit,
@@ -59,13 +66,27 @@ export type StoredHealth =
 
 export type EffectiveSource = "database" | "environment" | "none";
 
-export type AnyCourierConfig = SteadfastConfig | PathaoConfig;
+export type AnyCourierConfig =
+   | SteadfastConfig
+   | PathaoConfig
+   | RedxConfig
+   | EcourierConfig
+   | TaratariConfig;
 
 const BASE_URL_VALUE_KEY = "BASE_URL";
-const MAX_VALUE_LENGTH = 512;
+// JWT access tokens (REDX) can exceed 512 chars.
+const MAX_VALUE_LENGTH = 2048;
 
 function baseUrlEnvKey(provider: CourierProviderId): string {
-   return provider === "steadfast" ? "STEADFAST_BASE_URL" : "PATHAO_BASE_URL";
+   return provider === "steadfast"
+      ? "STEADFAST_BASE_URL"
+      : provider === "redx"
+        ? "REDX_BASE_URL"
+        : provider === "ecourier"
+          ? "ECOURIER_BASE_URL"
+          : provider === "taratari"
+            ? "TARATARI_BASE_URL"
+            : "PATHAO_BASE_URL";
 }
 
 function requiredKeys(provider: CourierProviderId): string[] {
@@ -101,6 +122,25 @@ function buildTypedConfig(
       return {
          apiKey: values.STEADFAST_API_KEY,
          secretKey: values.STEADFAST_SECRET_KEY,
+         baseUrl,
+      };
+   }
+   if (provider === "redx") {
+      return { accessToken: values.REDX_ACCESS_TOKEN, baseUrl };
+   }
+   if (provider === "ecourier") {
+      return {
+         apiKey: values.ECOURIER_API_KEY,
+         apiSecret: values.ECOURIER_API_SECRET,
+         userId: values.ECOURIER_USER_ID,
+         packageCode: values.ECOURIER_PACKAGE_CODE,
+         baseUrl,
+      };
+   }
+   if (provider === "taratari") {
+      return {
+         apiKey: values.TARATARI_API_KEY,
+         secretKey: values.TARATARI_SECRET_KEY,
          baseUrl,
       };
    }
@@ -316,7 +356,7 @@ export async function getAllProviderHealth(
    env: EnvLike = process.env,
 ): Promise<ProviderCredentialHealth[]> {
    return Promise.all(
-      (["steadfast", "pathao"] as CourierProviderId[]).map((id) =>
+      COURIER_PROVIDER_IDS.map((id) =>
          resolveProviderHealth(id, db, env),
       ),
    );
@@ -461,6 +501,12 @@ export type CredentialVerifier = (
 const defaultVerifier: CredentialVerifier = async (provider, config) => {
    if (provider === "steadfast") {
       await verifySteadfastCredentials(config as SteadfastConfig);
+   } else if (provider === "redx") {
+      await verifyRedxCredentials(config as RedxConfig);
+   } else if (provider === "ecourier") {
+      await verifyEcourierCredentials(config as EcourierConfig);
+   } else if (provider === "taratari") {
+      await verifyTaratariCredentials(config as TaratariConfig);
    } else {
       await verifyPathaoCredentials(config as PathaoConfig);
    }
@@ -608,7 +654,9 @@ export async function saveProviderCredentials(
 
    // Validate-before-save: any newly submitted credential value
    // must pass a safe non-mutating provider check (Steadfast
-   // GET /get_balance; Pathao OAuth issue-token) BEFORE the
+   // GET /get_balance; Pathao OAuth issue-token; REDX GET /areas;
+   // eCourier POST /packages; Taratari GET /get-balance)
+   // BEFORE the
    // stored record is touched. Blank-only saves preserve
    // existing values and need no provider call. Failure keeps
    // existing credentials unchanged.
@@ -710,6 +758,14 @@ export const SENSITIVE_CREDENTIAL_KEYS = new Set([
    "STEADFAST_SECRET_KEY",
    "PATHAO_CLIENT_SECRET",
    "PATHAO_PASSWORD",
+   "REDX_ACCESS_TOKEN",
+   "ECOURIER_API_KEY",
+   "ECOURIER_API_SECRET",
+   "TARATARI_API_KEY",
+   "TARATARI_SECRET_KEY",
+   // USER_ID is a login ID and PACKAGE_CODE a merchant-assigned
+   // code — neither is a secret; both stay revealable like
+   // Pathao Client ID / Store ID.
 ]);
 
 /** Admin-only reveal of NON-SENSITIVE stored values for the Configure

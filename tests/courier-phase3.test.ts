@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
    COURIER_REGISTRY_NAMES,
    isApiRegistryName,
+   registryAdapterId,
    resolveCourierModuleEnabled,
    resolveDefaultCodChargePercent,
    resolveDefaultParcelWeightKg,
@@ -11,12 +12,27 @@ import {
 import { applyInvoicePrefix, validateDeliveryConfig } from "@src/lib/courier/providers";
 
 describe("courier phase 3 registry", () => {
-   it("lists 18 owner-approved providers, only Steadfast/Pathao API", () => {
+   it("lists 18 owner-approved providers, Steadfast/Pathao/REDX/eCourier/Taratari API; Paperfly/CarryBee/Shodagor/Karatoa/USB blocked manual", () => {
       expect(COURIER_REGISTRY_NAMES).toHaveLength(18);
       expect(COURIER_REGISTRY_NAMES).toContain("REDX");
       expect(isApiRegistryName("Steadfast")).toBe(true);
       expect(isApiRegistryName("Pathao")).toBe(true);
-      expect(isApiRegistryName("REDX")).toBe(false);
+      expect(isApiRegistryName("REDX")).toBe(true);
+      expect(isApiRegistryName("eCourier")).toBe(true);
+      expect(isApiRegistryName("Taratari Express")).toBe(true);
+      // Explicit adapter mapping (never name.toLowerCase()).
+      expect(registryAdapterId("Taratari Express")).toBe("taratari");
+      expect(registryAdapterId("REDX")).toBe("redx");
+      expect(registryAdapterId("eCourier")).toBe("ecourier");
+      // BLOCKED — panel-gated official docs, never fake API.
+      expect(isApiRegistryName("Paperfly")).toBe(false);
+      expect(isApiRegistryName("CarryBee")).toBe(false);
+      // BLOCKED — no official API contracts (Karatoa only via a
+      // third-party Laravel package).
+      expect(isApiRegistryName("Shodagor Express")).toBe(false);
+      expect(isApiRegistryName("Karatoa Courier")).toBe(false);
+      expect(isApiRegistryName("USB Courier")).toBe(false);
+      expect(registryAdapterId("Shodagor Express")).toBeNull();
    });
 });
 

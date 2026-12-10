@@ -21,12 +21,16 @@
 import type { SteadfastConfig } from "./config";
 import { missingEnvKeys } from "./config";
 import type {
+   ConnectionTestCapableCourierProvider,
    CourierProvider,
    CreateConsignmentInput,
    CreateConsignmentResult,
    ConsignmentStatusResult,
+   ReturnCapableCourierProvider,
+   ReturnRequestInput,
    ReturnRequestResult,
 } from "./types";
+import { COURIER_CAPABILITY_DECLARATIONS } from "./capabilities";
 import { CourierApiError, CourierNotConfiguredError } from "./errors";
 import {
    fetchJsonWithTimeout,
@@ -197,15 +201,17 @@ export function createSteadfastProvider(
    // (trusted-host allowlist + DNS validation + connection
    // pinning, no redirects). Tests inject their own stub.
    fetchImpl: FetchLike = createSecureCourierFetch("steadfast") as unknown as FetchLike,
-): CourierProvider & {
-   getStatusByInvoice(invoice: string): Promise<ConsignmentStatusResult>;
-   getReturnStatus(consignmentId: string): Promise<ConsignmentStatusResult>;
-   createReturnRequest(input: {
-      consignmentId: string;
-      reason: string;
-   }): Promise<ReturnRequestResult>;
-   getReturnRequest(id: string): Promise<ReturnRequestResult>;
-} {
+): CourierProvider &
+   ReturnCapableCourierProvider &
+   ConnectionTestCapableCourierProvider & {
+      getStatusByInvoice(invoice: string): Promise<ConsignmentStatusResult>;
+      getReturnStatus(consignmentId: string): Promise<ConsignmentStatusResult>;
+      createReturnRequest(input: {
+         consignmentId: string;
+         reason: string;
+      }): Promise<ReturnRequestResult>;
+      getReturnRequest(id: string): Promise<ReturnRequestResult>;
+   } {
    const requireConfig = (): SteadfastConfig => {
       if (!config) {
          throw new CourierNotConfiguredError(
@@ -216,8 +222,26 @@ export function createSteadfastProvider(
       return config;
    };
 
+   // Return REQUEST only — Steadfast has no cancel endpoint.
+   // The provider decides; this never marks anything cancelled.
+   const createReturnRequest = async (
+      input: ReturnRequestInput,
+   ): Promise<ReturnRequestResult> => {
+      const cfg = requireConfig();
+      const data = await steadfastRequest(cfg, fetchImpl, "/return-request/store", {
+         method: "POST",
+         body: JSON.stringify({
+            identifier: input.consignmentId,
+            identifier_type: "consignment_id",
+            reason: input.reason,
+         }),
+      });
+      return parseSteadfastReturnRequestResponse(data);
+   };
+
    return {
       id: "steadfast",
+      capabilities: COURIER_CAPABILITY_DECLARATIONS.steadfast,
 
       async createConsignment(
          input: CreateConsignmentInput,
@@ -306,27 +330,17 @@ export function createSteadfastProvider(
          };
       },
 
-      // Return REQUEST only — Steadfast has no cancel endpoint.
-      // The provider decides; this never marks anything cancelled.
-      async createReturnRequest(input: {
-         consignmentId: string;
-         reason: string;
-      }): Promise<ReturnRequestResult> {
-         const cfg = requireConfig();
-         const data = await steadfastRequest(
-            cfg,
-            fetchImpl,
-            "/return-request/store",
-            {
-               method: "POST",
-               body: JSON.stringify({
-                  identifier: input.consignmentId,
-                  identifier_type: "consignment_id",
-                  reason: input.reason,
-               }),
-            },
-         );
-         return parseSteadfastReturnRequestResponse(data);
+      createReturnRequest,
+
+      // Generic capability contract (Phase 3 Step 1) — same
+      // implementation as createReturnRequest above.
+      requestReturn: createReturnRequest,
+
+      // Generic capability contract — non-mutating credential
+      // check (GET /get_balance); never books a shipment.
+      async testConnection() {
+         await verifySteadfastCredentials(requireConfig(), fetchImpl);
+         return { ok: true as const };
       },
 
       async getReturnRequest(id: string): Promise<ReturnRequestResult> {

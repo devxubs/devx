@@ -204,7 +204,7 @@ function fakeDb() {
 const actor = { id: "user-1", label: "Admin" };
 const switchesOn = {
    globalEnabled: true,
-   providerEnabled: { steadfast: true, pathao: true },
+   providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true },
 };
 
 function deps(db: any, client: any) {
@@ -303,7 +303,7 @@ describe("booking service (C1)", () => {
             ...deps(db, client),
             switches: {
                globalEnabled: false,
-               providerEnabled: { steadfast: true, pathao: true },
+               providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true },
             },
          }),
       ).rejects.toMatchObject({ code: "COURIER_BOOKING_DISABLED" });
@@ -668,7 +668,7 @@ describe("C1 fix pass (H1-H3, M1-M6)", () => {
             ...deps(db2, client),
             switches: {
                globalEnabled: false,
-               providerEnabled: { steadfast: true, pathao: true },
+               providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true },
             },
          }),
       ).rejects.toMatchObject({ code: "COURIER_BOOKING_DISABLED" });

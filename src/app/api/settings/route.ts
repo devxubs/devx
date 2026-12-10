@@ -157,6 +157,9 @@ export async function GET(request: NextRequest) {
             "courierLiveBookingEnabled",
             "courierBookingEnabledSteadfast",
             "courierBookingEnabledPathao",
+            "courierBookingEnabledRedx",
+            "courierBookingEnabledEcourier",
+            "courierBookingEnabledTaratari",
             // Phase 3 general courier config: operational for
             // order staff (booking modal defaults/module state).
             "courierModuleEnabled",

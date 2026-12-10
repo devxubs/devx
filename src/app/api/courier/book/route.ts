@@ -48,7 +48,9 @@ export async function POST(request: NextRequest) {
    const provider = body.provider as CourierProviderId;
    if (!COURIER_PROVIDER_IDS.includes(provider)) {
       return NextResponse.json(
-         { error: "provider must be \"steadfast\" or \"pathao\"." },
+         {
+            error: `provider must be one of ${COURIER_PROVIDER_IDS.join(", ")}.`,
+         },
          { status: 400 },
       );
    }
@@ -88,6 +90,16 @@ export async function POST(request: NextRequest) {
             typeof body.recipientAreaId === "number"
                ? body.recipientAreaId
                : null,
+         recipientCity:
+            typeof body.recipientCity === "string" ? body.recipientCity : null,
+         recipientThana:
+            typeof body.recipientThana === "string" ? body.recipientThana : null,
+         recipientArea:
+            typeof body.recipientArea === "string" ? body.recipientArea : null,
+         recipientZip:
+            typeof body.recipientZip === "string" ? body.recipientZip : null,
+         packageCode:
+            typeof body.packageCode === "string" ? body.packageCode : null,
          note: typeof body.note === "string" ? body.note : null,
          adminConfirmedRebook: body.adminConfirmedRebook === true,
          actor: auditActorFromContext(gate),
