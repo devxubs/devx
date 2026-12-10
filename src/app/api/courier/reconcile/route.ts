@@ -6,6 +6,8 @@ import {
    reconcileActiveShipments,
    releaseReconcileLock,
 } from "@src/lib/courier/booking";
+import { loadAutomationConfig } from "@src/lib/courier/automation";
+import { runAutoRetries } from "@src/lib/courier/autoRetry";
 
 // Scheduled shipment reconciliation (Phase C3). Invoke every
 // 15–30 minutes from external cron with
@@ -52,8 +54,19 @@ export async function POST(request: NextRequest) {
             { status: 200 },
          );
       }
-      const result = await reconcileActiveShipments();
-      return NextResponse.json({ ok: true, ...result });
+      const automation = await loadAutomationConfig().catch(() => null);
+      const result = await reconcileActiveShipments(
+         automation?.trackingSyncEnabled
+            ? { syncIntervalMinutes: automation.syncIntervalMinutes }
+            : {},
+      );
+      // Phase 6: auto-retry rides the same owner-operated cron,
+      // only when an admin enabled it (default OFF). Ambiguous
+      // bookings are never auto-retried.
+      const autoRetry = automation?.autoRetryEnabled
+         ? await runAutoRetries(automation).catch(() => null)
+         : null;
+      return NextResponse.json({ ok: true, ...result, autoRetry });
    } finally {
       if (lockOwner) {
          await releaseReconcileLock(lockOwner).catch(() => {});

@@ -55,6 +55,7 @@ export default function CourierBookingModal({
    const [needsDeliveredConfirm, setNeedsDeliveredConfirm] =
       React.useState(false);
    const [deliveredConfirmed, setDeliveredConfirmed] = React.useState(false);
+   const [recommendation, setRecommendation] = React.useState<any>(null);
    const idempotencyKey = React.useRef<string>("");
 
    React.useEffect(() => {
@@ -67,6 +68,7 @@ export default function CourierBookingModal({
          setResult(null);
          setNeedsDeliveredConfirm(false);
          setDeliveredConfirmed(false);
+         setRecommendation(null);
          setWeightKg(options.defaultParcelWeightKg != null ? String(options.defaultParcelWeightKg) : "1");
          setNote(options.defaultCourierNote ?? "");
       }
@@ -175,6 +177,40 @@ export default function CourierBookingModal({
                </Typography>
             ) : (
                <>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                     <Button size="small" variant="outlined" onClick={async () => {
+                        try {
+                           const res = await fetch("/api/courier/recommend", {
+                              method: "POST", headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                 destination: order.customerAddress,
+                                 weightKg: Number(weightKg) || 1, codAmount: cod,
+                                 recipientCity: ecCity || null, recipientThana: ecThana || null,
+                                 recipientArea: ecArea || ttArea || null, recipientZip: ecZip || null,
+                              }),
+                           });
+                           const data = await res.json().catch(() => ({}));
+                           if (!res.ok) throw new Error(data?.error || "Recommendation failed.");
+                           setRecommendation(data);
+                           const top = data.recommendations?.find((r: any) => r.eligible);
+                           if (top && bookable.some((p) => p.provider === top.provider)) setProvider(top.provider);
+                        } catch (e: any) { toast.error(e?.message || "Recommendation failed."); }
+                     }}>Recommend courier</Button>
+                     <Typography variant="caption" color="text.secondary">
+                        Advice only — never books. Change the provider below to override.
+                     </Typography>
+                  </Stack>
+                  {recommendation && (
+                     <Stack spacing={0.25}>
+                        {recommendation.recommendations.slice(0, 5).map((r: any) => (
+                           <Typography key={r.provider} variant="caption" color={r.eligible ? "text.primary" : "text.secondary"}>
+                              {r.label}: {r.eligible ? `score ${r.score}` : "not eligible"} — {r.reasons.join(" ")}
+                              {" "}Charge: {r.charge.available ? `৳${r.charge.deliveryCharge}` : "unavailable"}.
+                              {" "}ETA: unavailable.
+                           </Typography>
+                        ))}
+                     </Stack>
+                  )}
                   <TextField
                      select
                      label="API courier"

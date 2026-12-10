@@ -5,6 +5,7 @@ import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
 import { validateCourierGeneralConfigInConfig, validateDefaultCourierNameInConfig, validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
 import { COURIER_BOOKING_SETTING_KEYS } from "@src/lib/courier/config";
+import { COURIER_AUTOMATION_KEY, validateAutomationConfig } from "@src/lib/courier/automationConfig";
 import { validateDecreaseStockOnInConfig } from "@src/lib/productSettings";
 import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
 import { validatePrefixSettingValue } from "@src/lib/idGenerator";
@@ -415,6 +416,31 @@ export async function PUT(request: NextRequest) {
                      );
                   }
                }
+            }
+         }
+         // Phase 6: courier automation config is ADMIN-ONLY
+         // (switches default OFF; assignment/retry/sync execute
+         // only when an admin enables them).
+         if (
+            body.customConfig &&
+            typeof body.customConfig === "object" &&
+            !Array.isArray(body.customConfig) &&
+            COURIER_AUTOMATION_KEY in (body.customConfig as Record<string, unknown>)
+         ) {
+            if (!gate.isAdmin) {
+               return NextResponse.json(
+                  { error: "Forbidden", message: "Only an administrator can change courier automation settings." },
+                  { status: 403 },
+               );
+            }
+            const automationError = validateAutomationConfig(
+               (body.customConfig as Record<string, unknown>)[COURIER_AUTOMATION_KEY],
+            );
+            if (automationError) {
+               return NextResponse.json(
+                  { error: "Validation error", message: automationError },
+                  { status: 400 },
+               );
             }
          }
          const courierVerdict = validateDefaultCourierStatusInConfig(body.customConfig);

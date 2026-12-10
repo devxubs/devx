@@ -529,6 +529,9 @@ async function executeBooking(
             if (!row) throw stateConflictError();
             await appendEvent(tx, shipment.id, "BOOKING_AMBIGUOUS", null, {
                error: message,
+               kind: err instanceof CourierError ? err.kind : "unknown",
+               status: err instanceof CourierApiError ? err.status : null,
+               code: err instanceof CourierError ? err.code : null,
             });
             await auditShipment(
                tx,
@@ -556,6 +559,10 @@ async function executeBooking(
          if (!row) throw stateConflictError();
          await appendEvent(tx, shipment.id, "BOOKING_FAILED", null, {
             error: message,
+            kind: err instanceof CourierError ? err.kind : "unknown",
+            status: err instanceof CourierApiError ? err.status : null,
+            code: err instanceof CourierError ? err.code : null,
+            retryable: err instanceof CourierError ? err.retryable : false,
          });
          await auditShipment(
             tx,
@@ -2093,8 +2100,16 @@ export async function releaseReconcileLock(
  * via external cron hitting POST /api/courier/reconcile.
  */
 export async function reconcileActiveShipments(
-   deps: BookingDeps & { batchSize?: number } = {},
-): Promise<{ checked: number; updated: number; failed: number }> {
+   deps: BookingDeps & {
+      batchSize?: number;
+      /** Phase 6 provider-aware polling intervals (minutes).
+       * When provided, shipments synced more recently than
+       * their provider interval are skipped this run. */
+      syncIntervalMinutes?: Partial<Record<CourierProviderId, number>>;
+      concurrency?: number;
+      now?: Date;
+   } = {},
+): Promise<{ checked: number; updated: number; failed: number; skipped: number }> {
    const db = deps.db ?? prisma;
    const batchSize = Math.min(Math.max(deps.batchSize ?? 50, 1), 100);
    // Create-only providers (Taratari Express) have no status
@@ -2119,20 +2134,33 @@ export async function reconcileActiveShipments(
       orderBy: { lastSyncAt: "asc" },
       take: batchSize,
    });
+   const now = deps.now ?? new Date();
+   const due = active.filter((shipment: any) => {
+      const interval = deps.syncIntervalMinutes?.[shipment.provider as CourierProviderId];
+      if (!interval) return true;
+      if (!shipment.lastSyncAt) return true;
+      return now.getTime() - new Date(shipment.lastSyncAt).getTime() >= interval * 60_000;
+   });
    let updated = 0;
    let failed = 0;
-   for (const shipment of active) {
-      const beforeState = shipment.shipmentState;
-      try {
-         const row = await refreshShipment(
-            shipment.id,
-            { id: null, label: "Scheduled reconciliation" },
-            deps,
-         );
-         if (row.shipmentState !== beforeState) updated++;
-      } catch {
-         failed++;
+   const concurrency = Math.min(Math.max(deps.concurrency ?? 5, 1), 10);
+   let cursor = 0;
+   async function worker() {
+      while (cursor < due.length) {
+         const shipment = due[cursor++];
+         const beforeState = shipment.shipmentState;
+         try {
+            const row = await refreshShipment(
+               shipment.id,
+               { id: null, label: "Scheduled reconciliation" },
+               deps,
+            );
+            if (row.shipmentState !== beforeState) updated++;
+         } catch {
+            failed++;
+         }
       }
    }
-   return { checked: active.length, updated, failed };
+   await Promise.all(Array.from({ length: Math.min(concurrency, due.length) }, worker));
+   return { checked: due.length, updated, failed, skipped: active.length - due.length };
 }

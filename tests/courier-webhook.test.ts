@@ -174,7 +174,7 @@ describe("scheduled reconciliation", () => {
          db,
          providerFactory: async () => client as any,
       });
-      expect(result).toEqual({ checked: 1, updated: 1, failed: 0 });
+      expect(result).toEqual({ checked: 1, updated: 1, failed: 0, skipped: 0 });
       expect(db._shipment.shipmentState).toBe("In Courier");
    });
 });

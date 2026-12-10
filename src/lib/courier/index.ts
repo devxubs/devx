@@ -32,6 +32,10 @@ export * from "./config";
 export * from "./errors";
 export * from "./types";
 export * from "./capabilities";
+export * from "./automationConfig";
+export * from "./eta";
+export * from "./chargeComparison";
+export * from "./recommendation";
 export * from "./shipmentState";
 export {
    mapSteadfastStatus,
