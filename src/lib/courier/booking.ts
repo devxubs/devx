@@ -42,6 +42,12 @@ import {
    resolvePathaoWeightKg,
 } from "./shipmentState";
 import type { CreateConsignmentInput } from "./types";
+import { applyInvoicePrefix } from "./providers";
+import {
+   resolveCourierModuleEnabled,
+   resolveDefaultCourierNote,
+   resolveDefaultParcelWeightKg,
+} from "@src/lib/courierSubmission";
 
 export interface BookingDeps {
    db?: any;
@@ -88,6 +94,33 @@ async function loadSwitches(db: any): Promise<CourierBookingSwitches> {
    return resolveBookingSwitches(settings?.customConfig);
 }
 
+/** Phase 3: general + provider booking defaults (best-effort reads). */
+async function loadBookingDefaults(db: any, provider: CourierProviderId) {
+   let customConfig: unknown = null;
+   let deliveryConfig: any = null;
+   try {
+      const settings = await db.storeSetting.findUnique({
+         where: { id: "default" }, select: { customConfig: true },
+      });
+      customConfig = settings?.customConfig;
+   } catch { /* defaults are a convenience */ }
+   try {
+      const row = await db.courierProvider.findFirst({
+         where: { adapterId: provider }, select: { deliveryConfig: true },
+      });
+      deliveryConfig = row?.deliveryConfig ?? null;
+   } catch { /* provider table may be unavailable */ }
+   return {
+      moduleEnabled: resolveCourierModuleEnabled(customConfig),
+      generalNote: resolveDefaultCourierNote(customConfig),
+      generalWeightKg: resolveDefaultParcelWeightKg(customConfig),
+      invoicePrefix: typeof deliveryConfig?.invoicePrefix === "string" ? deliveryConfig.invoicePrefix : null,
+      providerWeightKg: typeof deliveryConfig?.defaultWeightKg === "number" ? deliveryConfig.defaultWeightKg : null,
+      sendItemDescription: deliveryConfig?.sendItemDescription === true,
+      providerNote: typeof deliveryConfig?.defaultNote === "string" ? deliveryConfig.defaultNote : null,
+   };
+}
+
 async function assertBookable(
    db: any,
    provider: CourierProviderId,
@@ -102,6 +135,13 @@ async function assertBookable(
       configured =
          health.find((entry) => entry.provider === provider)
             ?.effectiveConfigured === true;
+   }
+   const defaults = await loadBookingDefaults(db, provider);
+   if (!defaults.moduleEnabled) {
+      throw bookingError(
+         "COURIER_MODULE_DISABLED",
+         "The courier module is disabled in Settings → Courier. Manual courier assignment remains available.",
+      );
    }
    if (!isProviderBookable(provider, configured, switches)) {
       throw bookingError(
@@ -319,7 +359,7 @@ function validateOrderForBooking(
 async function loadOrder(db: any, orderId: string): Promise<any> {
    return db.order.findUnique({
       where: { id: orderId },
-      include: { customer: true },
+      include: { customer: true, items: { select: { name: true, quantity: true } } },
    });
 }
 
@@ -338,8 +378,13 @@ async function executeBooking(
    const factory =
       deps.providerFactory ?? ((id) => getCourierProvider(id, process.env, db));
    const client = await factory(provider);
+   const defaults = await loadBookingDefaults(db, provider);
+   const itemDescription = defaults.sendItemDescription && Array.isArray(validated.order?.items)
+      ? validated.order.items.map((i: any) => `${i.name} x${i.quantity}`).join(", ").slice(0, 500) || undefined
+      : undefined;
    const consignmentInput: CreateConsignmentInput = {
       invoice: shipment.merchantRef,
+      itemDescription,
       recipientName: validated.recipientName,
       recipientPhone: validated.recipientPhone,
       recipientAddress: validated.recipientAddress,
@@ -486,6 +531,15 @@ export async function bookShipment(
 
    await assertBookable(db, input.provider, deps);
    const order = await loadOrder(db, input.orderId);
+   // Phase 3 defaults: explicit input wins, then provider
+   // Booking Defaults, then General Courier Configuration.
+   const defaults = await loadBookingDefaults(db, input.provider);
+   if (input.weightKg == null) {
+      input.weightKg = defaults.providerWeightKg ?? defaults.generalWeightKg;
+   }
+   if (!input.note?.trim()) {
+      input.note = defaults.providerNote ?? defaults.generalNote;
+   }
    const validated = validateOrderForBooking(order, input.provider, input);
 
    const prior = await db.courierShipment.findMany({
@@ -511,7 +565,11 @@ export async function bookShipment(
       );
    }
 
-   const merchantRef = merchantRefForAttempt(order.orderId, prior.length);
+   const merchantRef = applyInvoicePrefix(
+      defaults.invoicePrefix,
+      merchantRefForAttempt(order.orderId, prior.length),
+      order.orderId,
+   );
    let shipment: any;
    try {
       shipment = await db.$transaction(async (tx: any) => {

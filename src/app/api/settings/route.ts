@@ -3,7 +3,7 @@ import { requireActiveSession, requirePermission } from "@src/lib/auth";
 import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
 import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
-import { validateDefaultCourierNameInConfig, validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
+import { validateCourierGeneralConfigInConfig, validateDefaultCourierNameInConfig, validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
 import { COURIER_BOOKING_SETTING_KEYS } from "@src/lib/courier/config";
 import { validateDecreaseStockOnInConfig } from "@src/lib/productSettings";
 import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
@@ -157,6 +157,12 @@ export async function GET(request: NextRequest) {
             "courierLiveBookingEnabled",
             "courierBookingEnabledSteadfast",
             "courierBookingEnabledPathao",
+            // Phase 3 general courier config: operational for
+            // order staff (booking modal defaults/module state).
+            "courierModuleEnabled",
+            "defaultCourierNote",
+            "defaultCodChargePercent",
+            "defaultParcelWeightKg",
             "defaultExpenseCategory",
             "stockOutProductCanOrder",
             "outOfStockCanSubmitCourier",
@@ -417,6 +423,13 @@ export async function PUT(request: NextRequest) {
          // Courier Center (2026-12-04): the Default Courier name
          // (customConfig.defaultCourierName) is validated the same
          // way — free text, but it must be a string within the cap.
+         const courierGeneralVerdict = validateCourierGeneralConfigInConfig(body.customConfig);
+         if (!courierGeneralVerdict.ok) {
+            return NextResponse.json(
+               { error: "Validation error", message: courierGeneralVerdict.message },
+               { status: 400 },
+            );
+         }
          const courierNameVerdict = validateDefaultCourierNameInConfig(body.customConfig);
          if (!courierNameVerdict.ok) {
             return NextResponse.json(

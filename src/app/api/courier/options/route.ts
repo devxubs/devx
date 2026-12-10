@@ -10,8 +10,12 @@ import {
 import { activeManualProviderNames } from "@src/lib/courier/providers";
 import {
    MANUAL_COURIER_NAMES,
+   resolveCourierModuleEnabled,
+   resolveDefaultCodChargePercent,
    resolveDefaultCourierName,
+   resolveDefaultCourierNote,
    resolveDefaultCourierStatus,
+   resolveDefaultParcelWeightKg,
 } from "@src/lib/courierSubmission";
 
 // Minimal courier selection options (Phase B).
@@ -60,6 +64,10 @@ export async function GET(request: NextRequest) {
 
    let defaultCourierName: string | null = null;
    let defaultCourierStatus: string | null = null;
+   let moduleEnabled = true;
+   let defaultCourierNote: string | null = null;
+   let defaultCodChargePercent: number | null = null;
+   let defaultParcelWeightKg: number | null = null;
    let switches = resolveBookingSwitches(null);
    try {
       const settings = await prisma.storeSetting.findUnique({
@@ -71,6 +79,10 @@ export async function GET(request: NextRequest) {
          settings?.customConfig,
       );
       switches = resolveBookingSwitches(settings?.customConfig);
+      moduleEnabled = resolveCourierModuleEnabled(settings?.customConfig);
+      defaultCourierNote = resolveDefaultCourierNote(settings?.customConfig);
+      defaultCodChargePercent = resolveDefaultCodChargePercent(settings?.customConfig);
+      defaultParcelWeightKg = resolveDefaultParcelWeightKg(settings?.customConfig);
    } catch {
       // Defaults are a convenience; absence is not an error.
       defaultCourierName = null;
@@ -80,7 +92,7 @@ export async function GET(request: NextRequest) {
    // Phase C1: bookable = configured + global switch + provider
    // switch. Booleans only — no credential/health detail.
    const configuredIds = new Set(apiProviders.map((p) => p.provider));
-   const bookableProviders = apiProviders
+   const bookableProviders = !moduleEnabled ? [] : apiProviders
       .filter((p) =>
          isProviderBookable(
             p.provider as CourierProviderId,
@@ -103,7 +115,11 @@ export async function GET(request: NextRequest) {
       manualCouriers,
       defaultCourierName,
       defaultCourierStatus,
-      liveBookingEnabled: switches.globalEnabled,
+      liveBookingEnabled: switches.globalEnabled && moduleEnabled,
+      moduleEnabled,
+      defaultCourierNote,
+      defaultCodChargePercent,
+      defaultParcelWeightKg,
       bookableProviders,
    });
 }

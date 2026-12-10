@@ -20,6 +20,11 @@ export interface DeliveryConfig {
    returnCharge?: number | null;
    exchangeSupported?: boolean;
    estimatedDeliveryTime?: string | null;
+   // Phase 3 provider Booking Defaults (stored in deliveryConfig JSON).
+   invoicePrefix?: string | null;
+   defaultWeightKg?: number | null;
+   sendItemDescription?: boolean;
+   defaultNote?: string | null;
 }
 
 const NUMERIC_DELIVERY_KEYS = [
@@ -44,6 +49,30 @@ export function validateDeliveryConfig(input: unknown): { ok: true; value: Deliv
    out.exchangeSupported = src.exchangeSupported === true;
    const eta = src.estimatedDeliveryTime;
    out.estimatedDeliveryTime = typeof eta === "string" && eta.trim() ? eta.trim().slice(0, 80) : null;
+   // Phase 3 Booking Defaults validation.
+   const prefix = src.invoicePrefix;
+   if (prefix !== undefined && prefix !== null && prefix !== "") {
+      if (typeof prefix !== "string" || prefix.length > 30 || !/^[A-Za-z0-9_\-{}]+$/.test(prefix)) {
+         return { ok: false, error: "invoicePrefix may contain only letters, digits, -, _ and {order_date}/{id_mask} tokens (max 30 chars)." };
+      }
+      const tokens = prefix.match(/\{[^}]*\}/g) ?? [];
+      if (tokens.some((t) => t !== "{order_date}" && t !== "{id_mask}")) {
+         return { ok: false, error: "invoicePrefix supports only {order_date} and {id_mask} tokens." };
+      }
+      out.invoicePrefix = prefix;
+   } else out.invoicePrefix = null;
+   const weight = src.defaultWeightKg;
+   if (weight !== undefined && weight !== null && weight !== "") {
+      const n = Number(weight);
+      if (!Number.isFinite(n) || n < 0.5 || n > 10) return { ok: false, error: "defaultWeightKg must be between 0.5 and 10 kg." };
+      out.defaultWeightKg = Math.round(n * 100) / 100;
+   } else out.defaultWeightKg = null;
+   out.sendItemDescription = src.sendItemDescription === true;
+   const note = src.defaultNote;
+   if (note !== undefined && note !== null && note !== "") {
+      if (typeof note !== "string" || note.length > 480) return { ok: false, error: "defaultNote must be at most 480 characters." };
+      out.defaultNote = note.trim() || null;
+   } else out.defaultNote = null;
    return { ok: true, value: out };
 }
 
@@ -164,4 +193,27 @@ export async function providerReferenceCount(db: any, provider: { name: string; 
          : Promise.resolve(0),
    ]);
    return orders + shipments;
+}
+
+/**
+ * Apply a provider invoice prefix to a merchant reference.
+ * Prefix is PREPENDED to the existing unique ref (attempt suffix
+ * included), so uniqueness/idempotency are preserved exactly.
+ * Tokens: {order_date} = YYYYMMDD, {id_mask} = order ref digits.
+ * Result capped at 100 chars (Steadfast invoice limit); if the
+ * prefix would overflow, the unprefixed ref is kept.
+ */
+export function applyInvoicePrefix(
+   prefix: string | null | undefined,
+   merchantRef: string,
+   orderRef: string,
+   now: Date = new Date(),
+): string {
+   if (!prefix) return merchantRef;
+   const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+   const resolved = prefix
+      .replaceAll("{order_date}", ymd)
+      .replaceAll("{id_mask}", String(orderRef).replace(/\D/g, "") || String(orderRef));
+   const combined = `${resolved}${merchantRef}`;
+   return combined.length <= 100 ? combined : merchantRef;
 }

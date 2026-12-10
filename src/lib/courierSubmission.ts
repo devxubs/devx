@@ -390,3 +390,97 @@ export function formatFailedOrdersSummary(
       .map((r) => `${r.orderId || r.id} (${r.error || "Failed"})`)
       .join(", ");
 }
+
+/**
+ * Phase 3 provider registry (owner-approved 2026-12-10): names
+ * offered in the Add Courier dropdown. ONLY Steadfast/Pathao
+ * have API adapters; every other registry name creates a MANUAL
+ * provider (configuration-only/manual classification) — never
+ * presented as API-connected. Adding is always explicit; the
+ * provider list stays empty until the user adds one.
+ */
+export const COURIER_REGISTRY_NAMES = [
+   "CarryBee", "Pathao", "Steadfast", "REDX", "eCourier", "Paperfly",
+   "RX Courier", "Sundarban", "Bahok", "DigiBox", "Courier Fast",
+   "S A Paribahan", "AJR Courier", "Janani Courier", "Shodagor Express",
+   "Karatoa Courier", "USB Courier", "Taratari Express",
+] as const;
+
+export function isApiRegistryName(name: string): boolean {
+   return name === "Steadfast" || name === "Pathao";
+}
+
+/**
+ * Phase 3 General Courier Configuration — customConfig keys.
+ * courierModuleEnabled defaults ENABLED (only explicit false
+ * disables) so existing behavior is unchanged until an admin
+ * turns it off. COD charge % is configuration/display only; it
+ * never changes order financial records.
+ */
+export const COURIER_MODULE_ENABLED_KEY = "courierModuleEnabled";
+export const DEFAULT_COURIER_NOTE_KEY = "defaultCourierNote";
+export const DEFAULT_COD_CHARGE_PERCENT_KEY = "defaultCodChargePercent";
+export const DEFAULT_PARCEL_WEIGHT_KEY = "defaultParcelWeightKg";
+
+function cfgRecord(customConfig: unknown): Record<string, unknown> {
+   return customConfig && typeof customConfig === "object" && !Array.isArray(customConfig)
+      ? (customConfig as Record<string, unknown>) : {};
+}
+
+export function resolveCourierModuleEnabled(customConfig: unknown): boolean {
+   return cfgRecord(customConfig)[COURIER_MODULE_ENABLED_KEY] !== false;
+}
+
+export function resolveDefaultCourierNote(customConfig: unknown): string | null {
+   const raw = cfgRecord(customConfig)[DEFAULT_COURIER_NOTE_KEY];
+   if (typeof raw !== "string") return null;
+   const trimmed = raw.trim();
+   return trimmed ? trimmed.slice(0, 480) : null;
+}
+
+export function resolveDefaultCodChargePercent(customConfig: unknown): number | null {
+   const raw = cfgRecord(customConfig)[DEFAULT_COD_CHARGE_PERCENT_KEY];
+   const n = typeof raw === "number" ? raw : Number(raw);
+   return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+export function resolveDefaultParcelWeightKg(customConfig: unknown): number | null {
+   const raw = cfgRecord(customConfig)[DEFAULT_PARCEL_WEIGHT_KEY];
+   const n = typeof raw === "number" ? raw : Number(raw);
+   return Number.isFinite(n) && n >= 0.5 && n <= 10 ? n : null;
+}
+
+export type CourierGeneralValidation = { ok: true } | { ok: false; message: string };
+
+/** Validate Phase 3 general courier keys inside a customConfig payload. */
+export function validateCourierGeneralConfigInConfig(customConfig: unknown): CourierGeneralValidation {
+   const cfg = cfgRecord(customConfig);
+   if (COURIER_MODULE_ENABLED_KEY in cfg && typeof cfg[COURIER_MODULE_ENABLED_KEY] !== "boolean") {
+      return { ok: false, message: `${COURIER_MODULE_ENABLED_KEY} must be true or false.` };
+   }
+   if (DEFAULT_COURIER_NOTE_KEY in cfg) {
+      const v = cfg[DEFAULT_COURIER_NOTE_KEY];
+      if (v !== null && v !== undefined && (typeof v !== "string" || v.length > 480)) {
+         return { ok: false, message: `${DEFAULT_COURIER_NOTE_KEY} must be a string of at most 480 characters.` };
+      }
+   }
+   if (DEFAULT_COD_CHARGE_PERCENT_KEY in cfg) {
+      const v = cfg[DEFAULT_COD_CHARGE_PERCENT_KEY];
+      if (v !== null && v !== undefined && v !== "") {
+         const n = Number(v);
+         if (!Number.isFinite(n) || n < 0 || n > 100) {
+            return { ok: false, message: `${DEFAULT_COD_CHARGE_PERCENT_KEY} must be between 0 and 100.` };
+         }
+      }
+   }
+   if (DEFAULT_PARCEL_WEIGHT_KEY in cfg) {
+      const v = cfg[DEFAULT_PARCEL_WEIGHT_KEY];
+      if (v !== null && v !== undefined && v !== "") {
+         const n = Number(v);
+         if (!Number.isFinite(n) || n < 0.5 || n > 10) {
+            return { ok: false, message: `${DEFAULT_PARCEL_WEIGHT_KEY} must be between 0.5 and 10 kg.` };
+         }
+      }
+   }
+   return { ok: true };
+}

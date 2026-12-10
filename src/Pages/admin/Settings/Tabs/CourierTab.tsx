@@ -9,6 +9,7 @@ import {
    Collapse,
    Divider,
    Stack,
+   TextField,
    Tooltip,
    Typography,
 } from "@mui/material";
@@ -246,6 +247,67 @@ function EncryptionNotice({
 // customConfig keys and behavior. Live booking stays disabled
 // (D5): "Configured" means a complete credential set exists,
 // not that a connection was verified.
+/** Phase 3 provider Booking Defaults (deliveryConfig JSON). */
+function BookingDefaultsForm({ provider, onSaved }: { provider: CourierProviderView; onSaved: () => void }) {
+   const { showSnackbar } = useSnackbar();
+   const dc: any = provider.deliveryConfig ?? {};
+   const [invoicePrefix, setInvoicePrefix] = useState(dc.invoicePrefix ?? "");
+   const [weight, setWeight] = useState(dc.defaultWeightKg != null ? String(dc.defaultWeightKg) : "");
+   const [sendItem, setSendItem] = useState(dc.sendItemDescription === true);
+   const [note, setNote] = useState(dc.defaultNote ?? "");
+   const [saving, setSaving] = useState(false);
+   const save = async () => {
+      setSaving(true);
+      try {
+         const res = await fetch(`/api/courier/providers/${provider.id}`, {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ deliveryConfig: {
+               ...dc,
+               invoicePrefix: invoicePrefix.trim() || null,
+               defaultWeightKg: weight === "" ? null : Number(weight),
+               sendItemDescription: sendItem,
+               defaultNote: note.trim() || null,
+            } }),
+         });
+         const data = await res.json().catch(() => ({}));
+         if (!res.ok) throw new Error(data?.error || "Could not save booking defaults.");
+         showSnackbar(`${provider.name} booking defaults saved.`, "success");
+         onSaved();
+      } catch (err) {
+         showSnackbar(err instanceof Error ? err.message : "Could not save booking defaults.", "error");
+      } finally { setSaving(false); }
+   };
+   return (
+      <Stack spacing={1.25} sx={{ pt: 1 }}>
+         <Typography variant="body2" fontWeight={700}>Booking Defaults</Typography>
+         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+            <SettingsField label="Invoice Prefix" helper="Tokens: {order_date}, {id_mask}. Prepended to the order reference.">
+               <TextField size="small" fullWidth value={invoicePrefix} onChange={(e) => setInvoicePrefix(e.target.value)} />
+            </SettingsField>
+            <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg. Used when booking has no weight.">
+               <TextField size="small" fullWidth type="number" value={weight} onChange={(e) => setWeight(e.target.value)}
+                  inputProps={{ min: 0.5, max: 10, step: 0.1 }} />
+            </SettingsField>
+         </Stack>
+         <SettingsField label="Default Courier Note" helper="Pre-filled booking note for this courier.">
+            <TextField size="small" fullWidth value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 480 }} />
+         </SettingsField>
+         <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ maxWidth: 440 }}>
+            <Box>
+               <Typography variant="body2" fontWeight={600}>Send Item Description</Typography>
+               <Typography variant="caption" color="text.secondary">Include product names in the booking (API couriers).</Typography>
+            </Box>
+            <CustomSwitch checked={sendItem} onChange={(e: any) => setSendItem(e.target.checked)} />
+         </Stack>
+         <Box>
+            <Button size="small" variant="outlined" sx={actionButtonSx} disabled={saving} onClick={() => void save()}>
+               {saving ? "Saving…" : "Save Booking Defaults"}
+            </Button>
+         </Box>
+      </Stack>
+   );
+}
+
 export default function CourierTab({ values, onConfigChange }: CourierTabProps) {
    const { showSnackbar } = useSnackbar();
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
@@ -496,6 +558,7 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                                        onClick={() => setDeleteTarget(provider)}>Delete</Button>
                                  </Stack>
                               )}
+                              {credentials && <BookingDefaultsForm provider={provider} onSaved={() => void loadProviders()} />}
                            </Stack>
                         </Collapse>
                      </Box>
@@ -510,9 +573,21 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
          {/* ── Delivery Defaults ─────────────────────────────── */}
          <Stack spacing={1.5}>
             <SectionHeader
-               title="Delivery Defaults"
-               description="Pre-filled when assigning couriers to orders. Staff can change them before submitting."
+               title="General Courier Configuration"
+               description="Overall courier behavior. Changes apply when Settings are saved."
             />
+            <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ maxWidth: 440 }}>
+               <Box>
+                  <Typography variant="body2" fontWeight={600}>Enable Courier Module</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                     When off, API booking is disabled. Manual courier assignment remains available.
+                  </Typography>
+               </Box>
+               <CustomSwitch
+                  checked={values.customConfig?.courierModuleEnabled !== false}
+                  onChange={(e: any) => onConfigChange("courierModuleEnabled", e.target.checked)}
+               />
+            </Stack>
             <SettingsField
                label="Default Courier"
                helper="Pre-selected in the bulk courier dialog. Leave empty for no pre-selection."
@@ -555,6 +630,25 @@ export default function CourierTab({ values, onConfigChange }: CourierTabProps) 
                   }}
                />
             </SettingsField>
+            <SettingsField label="Default Courier Note" helper="Pre-filled note when booking. Provider note overrides this.">
+               <TextField size="small" fullWidth value={values.customConfig?.defaultCourierNote ?? ""}
+                  onChange={(e) => onConfigChange("defaultCourierNote", e.target.value)}
+                  inputProps={{ maxLength: 480 }} />
+            </SettingsField>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+               <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg. Pre-filled in the booking dialog.">
+                  <TextField size="small" fullWidth type="number"
+                     value={values.customConfig?.defaultParcelWeightKg ?? ""}
+                     onChange={(e) => onConfigChange("defaultParcelWeightKg", e.target.value === "" ? null : Number(e.target.value))}
+                     inputProps={{ min: 0.5, max: 10, step: 0.1 }} />
+               </SettingsField>
+               <SettingsField label="Default COD Charge (%)" helper="Configuration reference only — does not change order totals.">
+                  <TextField size="small" fullWidth type="number"
+                     value={values.customConfig?.defaultCodChargePercent ?? ""}
+                     onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
+                     inputProps={{ min: 0, max: 100, step: 0.1 }} />
+               </SettingsField>
+            </Stack>
          </Stack>
 
          <Divider />

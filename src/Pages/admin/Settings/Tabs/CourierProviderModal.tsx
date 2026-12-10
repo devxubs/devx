@@ -6,6 +6,7 @@ import CustomAutocomplete from "@src/components/Autocomplete";
 import CustomModal from "@src/components/Modal";
 import CustomSwitch from "@src/components/CustomSwitch";
 import SettingsField from "./SettingsField";
+import { COURIER_REGISTRY_NAMES, isApiRegistryName } from "@src/lib/courierSubmission";
 
 export interface CourierProviderView {
    id: string; name: string; displayName: string | null; description: string | null;
@@ -75,9 +76,9 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
          sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}>
          <Stack spacing={2} sx={{ overflowY: "auto", py: 1, pr: 0.5 }}>
             {!provider && !readOnly && (
-               <SettingsField width="full" label="Select Courier" helper="Choose a supported provider, or Manual / Custom Courier to create your own.">
+               <SettingsField width="full" label="Select Courier" helper="Steadfast and Pathao have API integrations. All other couriers are added as Manual providers (no API booking) until an integration is verified.">
                   <CustomAutocomplete arrow size="small"
-                     options={["Steadfast", "Pathao", "Manual / Custom Courier"]}
+                     options={[...COURIER_REGISTRY_NAMES, "Manual / Custom Courier"]}
                      value={selection}
                      onChange={(next: any) => {
                         setSelection(next);
@@ -85,11 +86,15 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
                            (p) => p.name === next,
                         );
                         if (existing && onSelectExisting) { onSelectExisting(existing); return; }
-                        if (next === "Steadfast" || next === "Pathao") {
+                        if (next && isApiRegistryName(next)) {
                            setForm((f) => ({ ...f, name: next, displayName: `${next} Courier`,
                               integrationType: "API", adapterId: next.toLowerCase() }));
-                        } else if (next) {
+                        } else if (next === "Manual / Custom Courier") {
                            setForm((f) => ({ ...f, name: "", displayName: "", integrationType: "MANUAL", adapterId: null }));
+                        } else if (next) {
+                           // Registry courier without a verified API
+                           // adapter: manual provider, never fake API.
+                           setForm((f) => ({ ...f, name: next, displayName: next, integrationType: "MANUAL", adapterId: null }));
                         }
                      }} />
                </SettingsField>
@@ -97,11 +102,15 @@ export default function CourierProviderModal({ open, provider, readOnly, existin
             {(provider || readOnly || selection) && (<>
             <Typography variant="subtitle2" fontWeight={700}>Basic Information</Typography>
             {text("name", "Courier Name *", "Assignment name written to orders. Must be unique.")}
-            {form.integrationType === "API" && (
+            {form.integrationType === "API" ? (
                <Typography variant="caption" color="text.secondary">
                   API credentials for {form.name} are managed from Configure in the provider list and stored encrypted.
                </Typography>
-            )}
+            ) : selection && selection !== "Manual / Custom Courier" ? (
+               <Typography variant="caption" color="text.secondary">
+                  {form.name} has no verified API integration in DevX POS yet. It will be added as a Manual courier for assignment only — no API booking or connection test.
+               </Typography>
+            ) : null}
             {provider && (
                <Typography variant="caption" color="text.secondary">
                   Created {new Date(provider.createdAt).toLocaleString()} · Updated {new Date(provider.updatedAt).toLocaleString()}

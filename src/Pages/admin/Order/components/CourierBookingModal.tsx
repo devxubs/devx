@@ -63,9 +63,10 @@ export default function CourierBookingModal({
          setResult(null);
          setNeedsDeliveredConfirm(false);
          setDeliveredConfirmed(false);
-         setWeightKg("1");
-         setNote("");
+         setWeightKg(options.defaultParcelWeightKg != null ? String(options.defaultParcelWeightKg) : "1");
+         setNote(options.defaultCourierNote ?? "");
       }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [order]);
 
    React.useEffect(() => {
@@ -153,10 +154,9 @@ export default function CourierBookingModal({
                </Typography>
             ) : bookable.length === 0 ? (
                <Typography variant="body2" color="text.secondary">
-                  Live API booking is not enabled. An administrator must
-                  configure provider credentials and turn on the booking
-                  switches in Settings → Courier. Manual courier
-                  assignment remains available.
+                  {!options.moduleEnabled
+                     ? "The courier module is disabled in Settings → Courier. Manual courier assignment remains available."
+                     : "Live API booking is not enabled. An administrator must configure provider credentials and turn on the booking switches in Settings → Courier. Manual courier assignment remains available."}
                </Typography>
             ) : (
                <>
@@ -183,7 +183,7 @@ export default function CourierBookingModal({
                         size="small"
                         fullWidth
                         inputProps={{ min: 0.5, max: 10, step: 0.1 }}
-                        helperText="Default 1 kg. Allowed range 0.5–10 kg."
+                        helperText={`Default ${options.defaultParcelWeightKg ?? 1} kg. Allowed range 0.5–10 kg.`}
                      />
                   )}
                   <TextField

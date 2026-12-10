@@ -19,6 +19,10 @@ export interface CourierOptionsState {
    defaultCourierName: string | null;
    defaultCourierStatus: string | null;
    liveBookingEnabled: boolean;
+   moduleEnabled: boolean;
+   defaultCourierNote: string | null;
+   defaultCodChargePercent: number | null;
+   defaultParcelWeightKg: number | null;
    bookableProviders: string[];
    loading: boolean;
    error: boolean;
@@ -30,6 +34,10 @@ const FALLBACK: CourierOptionsState = {
    defaultCourierName: null,
    defaultCourierStatus: null,
    liveBookingEnabled: false,
+   moduleEnabled: true,
+   defaultCourierNote: null,
+   defaultCodChargePercent: null,
+   defaultParcelWeightKg: null,
    bookableProviders: [],
    loading: true,
    error: false,
@@ -68,6 +76,10 @@ export function useCourierOptions(): CourierOptionsState {
                      ? data.defaultCourierStatus
                      : null,
                liveBookingEnabled: data?.liveBookingEnabled === true,
+               moduleEnabled: data?.moduleEnabled !== false,
+               defaultCourierNote: typeof data?.defaultCourierNote === "string" ? data.defaultCourierNote : null,
+               defaultCodChargePercent: typeof data?.defaultCodChargePercent === "number" ? data.defaultCodChargePercent : null,
+               defaultParcelWeightKg: typeof data?.defaultParcelWeightKg === "number" ? data.defaultParcelWeightKg : null,
                bookableProviders: Array.isArray(data?.bookableProviders)
                   ? data.bookableProviders.map(String)
                   : [],
