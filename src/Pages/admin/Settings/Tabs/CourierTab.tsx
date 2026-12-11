@@ -13,6 +13,7 @@ import {
    TextField,
    Tooltip,
    Typography,
+   useTheme,
 } from "@mui/material";
 import Icon from "@src/components/Icon";
 import CustomAutocomplete from "@src/components/Autocomplete";
@@ -40,6 +41,14 @@ import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
 import DateRangePickerCustom from "@src/components/DateRange";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
+import dynamic from "next/dynamic";
+import type { ApexOptions } from "apexcharts";
+import CustomCard from "@src/components/CustomCard";
+import CustomTable from "@src/components/Table";
+
+// Dashboard chart pattern (YearlySalesChart / SalesByGender):
+// react-apexcharts loaded client-only.
+const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
 export interface CourierProviderEdit {
    invoicePrefix: string;
@@ -306,6 +315,7 @@ const ACTIVITY_CATEGORY_OPTIONS = [
 ];
 
 export default function CourierTab({ values, onConfigChange, providerEdits, onProviderEditChange }: CourierTabProps) {
+   const theme = useTheme();
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
@@ -1013,52 +1023,62 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Divider />
          <CustomModal open={activityOpen} onClose={() => setActivityOpen(false)} closeIcon size="lg"
             title="Courier Activity Logs">
-            <Stack spacing={1.5} sx={{ maxHeight: "75vh", overflowY: "auto", pr: 0.5, py: 0.5 }}>
-            <Stack direction="row" spacing={1} alignItems="center"><Chip size="small" variant="outlined" label="Partial coverage" /><Typography variant="caption" color="text.secondary">{activityTotal} records</Typography></Stack>
-            {activitySummary && activityTotal > 0 && (
-               <Stack spacing={1.5}>
-                  <Box>
-                     <Typography variant="caption" fontWeight={700} color="text.secondary">VOLUME BY DAY</Typography>
-                     <Box sx={{ display: "flex", alignItems: "flex-end", gap: 0.75, height: 96, mt: 1, overflowX: "auto", pb: 0.5 }}>
-                        {(activitySummary.byDay ?? []).map((d: any) => {
-                           const max = Math.max(1, ...(activitySummary.byDay ?? []).map((x: any) => x.count));
-                           return (
-                              <Stack key={d.date} alignItems="center" spacing={0.5} sx={{ minWidth: 34 }}>
-                                 <Typography variant="caption" fontWeight={700}>{d.count}</Typography>
-                                 <Box sx={{ width: 22, height: Math.max(4, Math.round((d.count / max) * 56)), bgcolor: "primary.main", borderRadius: 0.5 }} />
-                                 <Typography variant="caption" color="text.secondary" sx={{ fontSize: 10 }}>{d.date.slice(5)}</Typography>
+            <Stack spacing={1.5} sx={{ maxHeight: "78vh", overflowY: "auto", pr: 0.5, py: 0.5 }}>
+            <Stack direction="row" spacing={1} alignItems="center">
+               <Chip size="small" variant="outlined" label="Partial coverage" />
+               <Typography variant="caption" color="text.secondary">{activityTotal} records</Typography>
+            </Stack>
+            {activitySummary && activityTotal > 0 && (() => {
+               const palette = [theme.palette.primary.main, theme.palette.warning.main, theme.palette.info.main, theme.palette.error.main, theme.palette.success.main];
+               const axis = { labels: { style: { colors: theme.palette.text.secondary, fontSize: "11px" } }, axisBorder: { show: false }, axisTicks: { show: false } };
+               const base: ApexOptions = {
+                  chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: theme.typography.fontFamily },
+                  dataLabels: { enabled: false },
+                  grid: { strokeDashArray: 3, borderColor: theme.palette.divider },
+                  legend: { show: false },
+                  tooltip: { theme: theme.palette.mode },
+               };
+               const byDay = activitySummary.byDay ?? [];
+               const byCategory = activitySummary.byCategory ?? [];
+               const byProvider = activitySummary.byProvider ?? [];
+               return (
+                  <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "2fr 1fr 1fr" } }}>
+                     <CustomCard title="Volume" sx={{ p: 2 }}>
+                        <ReactApexChart type="area" height={170}
+                           series={[{ name: "Activity", data: byDay.map((d: any) => d.count) }]}
+                           options={{ ...base, colors: [palette[0]], stroke: { curve: "smooth", width: 2.5 },
+                              fill: { type: "gradient", gradient: { opacityFrom: 0.35, opacityTo: 0.02 } },
+                              xaxis: { ...axis, categories: byDay.map((d: any) => d.date.slice(5)) },
+                              yaxis: { ...axis, min: 0, forceNiceScale: true } }} />
+                     </CustomCard>
+                     <CustomCard title="Categories" sx={{ p: 2 }}>
+                        <ReactApexChart type="donut" height={170}
+                           series={byCategory.map((r: any) => r.count)}
+                           options={{ ...base, colors: palette, labels: byCategory.map((r: any) => r.category),
+                              stroke: { width: 0 },
+                              plotOptions: { pie: { donut: { size: "62%" } } } }} />
+                        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} justifyContent="center">
+                           {byCategory.map((r: any, i: number) => (
+                              <Stack key={r.category} direction="row" alignItems="center" spacing={0.5}>
+                                 <Box width={8} height={8} borderRadius="50%" bgcolor={palette[i % palette.length]} />
+                                 <Typography variant="caption" fontWeight={600} sx={{ textTransform: "capitalize" }}>{r.category} ({r.count})</Typography>
                               </Stack>
-                           );
-                        })}
-                     </Box>
+                           ))}
+                        </Stack>
+                     </CustomCard>
+                     <CustomCard title="Providers" sx={{ p: 2 }}>
+                        <ReactApexChart type="bar" height={170}
+                           series={[{ name: "Activity", data: byProvider.map((r: any) => r.count) }]}
+                           options={{ ...base, colors: [palette[2]],
+                              plotOptions: { bar: { horizontal: true, borderRadius: 3, barHeight: "55%" } },
+                              xaxis: { ...axis, categories: byProvider.map((r: any) => r.provider), min: 0 },
+                              yaxis: axis }} />
+                     </CustomCard>
                   </Box>
-                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-                     {([["CATEGORIES", activitySummary.byCategory, "category"], ["PROVIDERS", activitySummary.byProvider, "provider"]] as const).map(([title, rows, key]) => (
-                        <Box key={title} sx={{ flex: "1 1 240px", minWidth: 220 }}>
-                           <Typography variant="caption" fontWeight={700} color="text.secondary">{title}</Typography>
-                           <Stack spacing={0.75} sx={{ mt: 0.75 }}>
-                              {(rows ?? []).map((r: any) => {
-                                 const max = Math.max(1, ...(rows ?? []).map((x: any) => x.count));
-                                 return (
-                                    <Stack key={r[key]} direction="row" spacing={1} alignItems="center">
-                                       <Typography variant="caption" sx={{ width: 110, textTransform: "capitalize" }} noWrap>{r[key]}</Typography>
-                                       <Box sx={{ flex: 1, height: 8, bgcolor: "action.hover", borderRadius: 0.5, overflow: "hidden" }}>
-                                          <Box sx={{ width: `${Math.round((r.count / max) * 100)}%`, height: "100%", bgcolor: "primary.main" }} />
-                                       </Box>
-                                       <Typography variant="caption" fontWeight={700}>{r.count}</Typography>
-                                    </Stack>
-                                 );
-                              })}
-                           </Stack>
-                        </Box>
-                     ))}
-                  </Box>
-                  <Divider />
-               </Stack>
-            )}
-            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ maxWidth: 720 }}>
-               <Box sx={{ width: 170 }}>
-                  <Typography variant="caption" color="text.secondary" component="p">Category</Typography>
+               );
+            })()}
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="flex-end">
+               <Box sx={{ width: 160 }}>
                   <CustomAutocomplete
                      arrow size="small"
                      options={ACTIVITY_CATEGORY_OPTIONS}
@@ -1072,8 +1092,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      }}
                   />
                </Box>
-               <Box sx={{ width: 170 }}>
-                  <Typography variant="caption" color="text.secondary" component="p">Provider</Typography>
+               <Box sx={{ width: 160 }}>
                   <CustomAutocomplete
                      arrow size="small"
                      options={activityProviderOptions}
@@ -1087,8 +1106,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      }}
                   />
                </Box>
-               <Box sx={{ width: 280, maxWidth: "100%" }}>
-                  <Typography variant="caption" color="text.secondary" component="p">Date range</Typography>
+               <Box sx={{ width: 260, maxWidth: "100%" }}>
                   <DateRangePickerCustom size="small" title="Select date range"
                      value={[
                         activityFrom ? new Date(`${activityFrom}T00:00:00`) : null,
@@ -1106,26 +1124,18 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      }} />
                </Box>
                {activityFiltersActive && (
-                  <Box sx={{ alignSelf: "flex-end" }}>
-                     <Button size="small" variant="outlined" sx={actionButtonSx}
-                        onClick={() => {
-                           setActivityCategory("all");
-                           setActivityProvider("");
-                           setActivityFrom("");
-                           setActivityTo("");
-                           void loadActivity(0, { category: "all", provider: "", from: "", to: "" });
-                        }}>
-                        Clear filters
-                     </Button>
-                  </Box>
+                  <Button size="small" variant="outlined" sx={actionButtonSx}
+                     onClick={() => {
+                        setActivityCategory("all");
+                        setActivityProvider("");
+                        setActivityFrom("");
+                        setActivityTo("");
+                        void loadActivity(0, { category: "all", provider: "", from: "", to: "" });
+                     }}>
+                     Clear filters
+                  </Button>
                )}
             </Stack>
-            {activity === null && !activityFailed && (
-               <Typography variant="body2" color="text.secondary">Loading activity…</Typography>
-            )}
-            {activity !== null && activityLoading && (
-               <Typography variant="caption" color="text.secondary">Loading activity…</Typography>
-            )}
             {activityFailed && (
                <Stack direction="row" spacing={1} alignItems="center">
                   <Typography variant="body2" color="error">Could not load activity (admin access required).</Typography>
@@ -1139,32 +1149,53 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      : "No courier activity recorded yet."}
                </Typography>
             )}
-            {(activity ?? []).map((entry: any) => (
-               <Stack key={entry.id} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.25, py: 0.75 }}>
-                  <Typography variant="body2" sx={{ flex: 1, minWidth: 180 }}>{entry.label}</Typography>
-                  {entry.category && <Chip size="small" variant="outlined" label={entry.category} />}
-                  {entry.provider && <Chip size="small" variant="outlined" label={entry.provider} />}
-                  {entry.reference && <Chip size="small" variant="outlined" label={entry.reference} />}
-                  {entry.providerStatus && <Chip size="small" variant="outlined" label={entry.providerStatus} />}
-                  <Chip size="small" variant="outlined" label={entry.result} />
-                  {entry.actor && (
-                     <Typography variant="caption" color="text.secondary">by {entry.actor}</Typography>
-                  )}
-                  <Typography variant="caption" color="text.secondary">{new Date(entry.createdAt).toLocaleString()}</Typography>
-               </Stack>
-            ))}
-            {activity !== null && activity.length > 0 && (
-               <Typography variant="caption" color="text.secondary">
-                  {activity.length} of {activityTotal}{activityTruncated ? " (scanned window)" : ""}
-               </Typography>
+            {(activity === null || activity.length > 0) && !activityFailed && (
+               <CustomTable
+                  hideSearch
+                  loading={activityLoading}
+                  rows={(activity ?? []).map((entry: any) => ({ ...entry }))}
+                  columns={[
+                     { field: "createdAt", headerName: "Date", width: 150,
+                        valueFormatter: (v: any) => v ? new Date(v).toLocaleString() : "—" },
+                     { field: "label", headerName: "Activity", flex: 1, minWidth: 200,
+                        renderCell: (params: any) => (
+                           <Tooltip title={params.row.label ?? ""}>
+                              <Stack sx={{ minWidth: 0, py: 0.5 }}>
+                                 <Typography variant="body2" noWrap>{params.row.label}</Typography>
+                                 {(params.row.actor || params.row.providerStatus) && (
+                                    <Typography variant="caption" color="text.secondary" noWrap>
+                                       {[params.row.providerStatus, params.row.actor ? `by ${params.row.actor}` : ""].filter(Boolean).join(" · ")}
+                                    </Typography>
+                                 )}
+                              </Stack>
+                           </Tooltip>
+                        ) },
+                     { field: "category", headerName: "Category", width: 120, chip: true,
+                        valueFormatter: (v: any) => v ?? "—" },
+                     { field: "provider", headerName: "Provider", width: 120,
+                        valueFormatter: (v: any) => v ?? "—" },
+                     { field: "reference", headerName: "Reference", width: 130,
+                        valueFormatter: (v: any) => v ?? "—" },
+                     { field: "result", headerName: "Result", width: 110, chip: true,
+                        color: (params: any) => /fail|error|reject/i.test(String(params.value ?? "")) ? "error" : "success" },
+                  ]}
+               />
             )}
-            {activity !== null && activity.length < activityTotal && (
-               <Box>
-                  <Button size="small" variant="outlined" sx={actionButtonSx} disabled={activityLoading}
-                     onClick={() => void loadActivity(activity.length)}>
-                     {activityLoading ? "Loading…" : "Load more"}
-                  </Button>
-               </Box>
+            {activity === null && !activityFailed && (
+               <Typography variant="caption" color="text.secondary">Loading activity…</Typography>
+            )}
+            {activity !== null && activity.length > 0 && (
+               <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Typography variant="caption" color="text.secondary">
+                     {activity.length} of {activityTotal}{activityTruncated ? " (scanned window)" : ""}
+                  </Typography>
+                  {activity.length < activityTotal && (
+                     <Button size="small" variant="outlined" sx={actionButtonSx} disabled={activityLoading}
+                        onClick={() => void loadActivity(activity.length)}>
+                        {activityLoading ? "Loading…" : "Load more"}
+                     </Button>
+                  )}
+               </Stack>
             )}
             </Stack>
          </CustomModal>

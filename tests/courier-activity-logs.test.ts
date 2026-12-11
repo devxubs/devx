@@ -503,7 +503,9 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).toContain("scanned window");
       expect(tab).toContain("Loading activity");
       expect(tab).toContain("Load more");
-      expect(tab).toContain("VOLUME BY DAY");
+      expect(tab).toContain("ReactApexChart");
+      expect(tab).toContain("CustomTable");
+      expect(tab).toContain("CustomCard");
       expect(tab).not.toContain('"api-configuration"');
       expect(tab).not.toContain('id="courier-notifications"');
       expect(tab).toContain("DateRangePickerCustom");
