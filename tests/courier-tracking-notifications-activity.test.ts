@@ -18,7 +18,7 @@ describe("Batch F tracking, notifications, activity", () => {
   it("2 unsupported tracking clearly identified (Taratari)", () => {
     const t = providerTrackingView().find(r => r.adapterId === "taratari")!;
     expect(t.tracking).toBe("unsupported"); expect(t.sync).toBe("unsupported");
-    expect(tab).toContain("Tracking unsupported");
+    expect(tab).toContain("No tracking");
     expect(tab).toContain("create-only");
   });
   it("3 no fabricated ETA/tracking data", () => {
@@ -36,7 +36,8 @@ describe("Batch F tracking, notifications, activity", () => {
       const def = NOTIFICATION_EVENTS.find(e => e.key === key)!;
       expect(def.available).toBe(true);
     }
-    expect(tab).toContain("default OFF");
+    expect(tab).not.toContain('id="courier-notifications"');
+      expect(tab).not.toContain("courierNotificationView");
   });
   it("5 notification keys/values preserved via resolved prefs", () => {
     const prefs = resolveNotificationPrefs({ notificationPrefs: { events: { "courier.booked": { toast: true, browser: true } } } });

@@ -35,12 +35,10 @@ import {
    warehousePickupView,
    providerChargeQuoteView,
    providerTrackingView,
-   courierNotificationView,
 } from "@src/lib/courierSubmission";
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
-import { resolveNotificationPrefs } from "@src/lib/notificationPrefs";
 
 export interface CourierProviderEdit {
    invoicePrefix: string;
@@ -310,21 +308,10 @@ const ACTIVITY_CATEGORY_OPTIONS = [
 
 const COURIER_SECTIONS = [
    ["overview", "Overview"], ["providers", "Providers"], ["general", "General"],
-   ["api-configuration", "API Configuration"], ["live-booking", "Live Booking"],
+   ["live-booking", "Live Booking"],
    ["pickup-warehouse", "Pickup & Warehouse"], ["cod-charges", "COD & Charges"],
-   ["tracking-status", "Tracking & Status"], ["notifications", "Notifications"],
-   ["activity-logs", "Activity Logs"],
+   ["tracking-status", "Tracking & Status"],
 ] as const;
-
-/** Informational section with no editable controls of its own. */
-function InfoSection({ id, title, text }: { id: string; title: string; text: string }) {
-   return (
-      <Stack spacing={1} id={`courier-${id}`} sx={{ scrollMarginTop: 96 }}>
-         <SectionHeader title={title} />
-         <Typography variant="body2" color="text.secondary">{text}</Typography>
-      </Stack>
-   );
-}
 
 export default function CourierTab({ values, onConfigChange, providerEdits, onProviderEditChange }: CourierTabProps) {
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
@@ -352,6 +339,8 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
    const [activityTruncated, setActivityTruncated] = useState(false);
    const [activityFailed, setActivityFailed] = useState(false);
    const [activityLoading, setActivityLoading] = useState(false);
+   const [activityOpen, setActivityOpen] = useState(false);
+   const [activitySummary, setActivitySummary] = useState<any>(null);
    const [activityCategory, setActivityCategory] = useState("all");
    const [activityProvider, setActivityProvider] = useState("");
    const [activityFrom, setActivityFrom] = useState("");
@@ -379,6 +368,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          if (activityRequestRef.current !== requestId) return;
          setActivity((prev) => offset === 0 ? data.entries : [...(prev ?? []), ...data.entries]);
          setActivityTotal(data.total ?? 0);
+         if (data.summary) setActivitySummary(data.summary);
          setActivityTruncated(data.truncated === true);
          setActivityFailed(false);
       } catch {
@@ -468,7 +458,6 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
       void loadStatus();
       void loadCredentials();
       void loadProviders();
-      void loadActivity(0);
       fetch("/api/courier/pickup-locations").then(async (r) => {
          const d = await r.json().catch(() => null);
          if (!r.ok) { setPickupUnavailable(true); setPickupLocations([]); return; }
@@ -625,7 +614,13 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          </Stack>
 
          <Stack spacing={1.5} id="courier-overview" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="Overview" description="Registered, supported, configured, verified and booking-enabled are separate states." />
+            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
+               <SectionHeader title="Overview" description="Registered, supported, configured, verified and booking-enabled are separate states." />
+               <Button size="small" variant="outlined" sx={actionButtonSx}
+                  onClick={() => { setActivityOpen(true); void loadActivity(0); }}>
+                  <Icon icon="solar:chart-2-bold" /> Activity Logs
+               </Button>
+            </Stack>
             {statusFailed && (
                <Typography variant="caption" color="error.main">Provider status could not be loaded — counts below may be incomplete.</Typography>
             )}
@@ -847,10 +842,6 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
 
          <Divider />
 
-         <InfoSection id="api-configuration" title="API Configuration"
-            text="Credentials are configured per provider under Providers above and stored encrypted; secret values are never shown. Changing credentials or base URL invalidates connection verification — run Test Connection afterwards. There are no separate API settings here." />
-
-         <Divider />
 
          {/* ── Live Booking switches (Phase C2, admin only) ── */}
          <Stack spacing={1.5} id="courier-live-booking" sx={{ scrollMarginTop: 96 }}>
@@ -986,64 +977,112 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Divider />
 
          <Stack spacing={1.5} id="courier-cod-charges" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="COD & Charges" description="Reference settings only — these never change order totals." />
-               <SettingsField label="Default COD Charge (%)" helper="Configuration reference only — does not change order totals.">
+            <SectionHeader title="COD & Charges" description="Reference only — never changes order totals, invoices or balances." />
+            <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.75, maxWidth: 640 }}>
+               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                  <Icon icon="solar:banknote-2-bold" size="18px" />
+                  <Typography variant="subtitle2" fontWeight={700}>COD reference</Typography>
+                  <Chip size="small" variant="outlined" label="Informational" />
+               </Stack>
+               <SettingsField label="Default COD Charge (%)" helper="Informational reference only.">
                   <TextField size="small" fullWidth type="number"
                      value={values.customConfig?.defaultCodChargePercent ?? ""}
                      onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
                      inputProps={{ min: 0, max: 100, step: 0.1 }} />
                </SettingsField>
-               <Typography variant="caption" color="text.secondary">
-                  Provider delivery charges are quoted by the provider where supported; the COD percentage above is an informational reference only. Neither is applied to order totals, invoices or balances here.
-               </Typography>
+            </Box>
+            <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden", maxWidth: 640 }}>
+               <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1.75, py: 1.25 }}>
+                  <Icon icon="solar:delivery-bold" size="18px" />
+                  <Typography variant="subtitle2" fontWeight={700}>Provider delivery-charge quotes</Typography>
+               </Stack>
                {providerChargeQuoteView().map((row) => (
-                  <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" sx={{ maxWidth: 440 }}>
-                     <Typography variant="body2" sx={{ flex: 1, textTransform: "capitalize" }}>{row.adapterId}</Typography>
-                     <Chip size="small" variant="outlined" label={row.chargeQuote === "supported" ? "Charge quote supported" : "Charge quote unavailable"} />
+                  <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center"
+                     sx={{ px: 1.75, py: 1, borderTop: "1px solid", borderColor: "divider" }}>
+                     <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: row.chargeQuote === "supported" ? "success.main" : "text.disabled" }} />
+                     <Typography variant="body2" fontWeight={600} sx={{ flex: 1, textTransform: "capitalize" }}>{row.adapterId}</Typography>
+                     <Chip size="small" variant="outlined"
+                        color={row.chargeQuote === "supported" ? "success" : "default"}
+                        label={row.chargeQuote === "supported" ? "Quote supported" : "Unavailable"} />
                   </Stack>
                ))}
-               <Typography variant="caption" color="text.secondary">
-                  Inside/outside-Dhaka, return and exchange charges are not configured — unavailable, never shown as zero.
+               <Typography variant="caption" color="text.secondary" component="p" sx={{ px: 1.75, py: 1.25, borderTop: "1px solid", borderColor: "divider" }}>
+                  Inside/outside-Dhaka, return and exchange charges are not configured — unavailable, never zero.
                </Typography>
+            </Box>
          </Stack>
 
          <Divider />
 
          <Stack spacing={1.5} id="courier-tracking-status" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="Tracking & Status" description="Per-provider tracking support from verified capability metadata. Status mapping is fixed — not configurable." />
-            {providerTrackingView().map((row) => (
-               <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: 640 }}>
-                  <Typography variant="body2" sx={{ flex: 1, minWidth: 110, textTransform: "capitalize" }}>{row.adapterId}</Typography>
-                  <Chip size="small" variant="outlined" label={row.tracking === "supported" ? "Tracking supported" : "Tracking unsupported"} />
-                  <Chip size="small" variant="outlined" label={row.sync === "webhook+polling" ? "Webhook + polling sync" : row.sync === "polling-only" ? "Polling sync only (partial)" : "Sync unsupported"} />
-                  <Chip size="small" variant="outlined" label="ETA unavailable" />
-               </Stack>
-            ))}
+            <SectionHeader title="Tracking & Status" description="Verified capability metadata. Status mapping is fixed — not configurable." />
+            <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden", maxWidth: 720 }}>
+               {providerTrackingView().map((row, index) => (
+                  <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
+                     sx={{ px: 1.75, py: 1.25, ...(index > 0 && { borderTop: "1px solid", borderColor: "divider" }) }}>
+                     <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: row.tracking === "supported" ? "success.main" : "text.disabled" }} />
+                     <Typography variant="body2" fontWeight={600} sx={{ flex: 1, minWidth: 110, textTransform: "capitalize" }}>{row.adapterId}</Typography>
+                     <Chip size="small" variant="outlined"
+                        color={row.tracking === "supported" ? "success" : "default"}
+                        label={row.tracking === "supported" ? "Tracking" : "No tracking"} />
+                     <Chip size="small" variant="outlined"
+                        color={row.sync === "unsupported" ? "default" : "info"}
+                        label={row.sync === "webhook+polling" ? "Webhook + polling" : row.sync === "polling-only" ? "Polling only" : "No sync"} />
+                     <Chip size="small" variant="outlined" label="ETA unavailable" />
+                  </Stack>
+               ))}
+            </Box>
             <Typography variant="caption" color="text.secondary">
-               Taratari Express is create-only — tracking and synchronization are unsupported. No provider has verified ETA support.
+               Taratari Express is create-only. No provider has verified ETA support.
             </Typography>
          </Stack>
 
          <Divider />
-
-         <Stack spacing={1.5} id="courier-notifications" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="Notifications" description="Courier booking, shipment and connection events notify staff (broadcast). Preferences default OFF — enable them under Notifications & System." />
-            {courierNotificationView(resolveNotificationPrefs(values.customConfig).events).map((row) => (
-               <Stack key={row.key} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: 640 }}>
-                  <Typography variant="body2" sx={{ flex: 1, minWidth: 140 }}>{row.label}</Typography>
-                  <Chip size="small" variant="outlined" label={row.toastEnabled ? "Toast enabled" : "Toast disabled"} />
-                  <Chip size="small" variant="outlined" label={row.browserEnabled ? "Browser enabled" : "Browser disabled"} />
-               </Stack>
-            ))}
-            <Typography variant="caption" color="text.secondary">
-               Edit these under Notifications &amp; System. Courier events are opt-in and stay off until enabled.
-            </Typography>
-         </Stack>
-
-         <Divider />
-
-         <Stack spacing={1.5} id="courier-activity-logs" sx={{ scrollMarginTop: 96 }}>
+         <CustomModal open={activityOpen} onClose={() => setActivityOpen(false)} closeIcon size="lg"
+            title="Courier Activity Logs">
+            <Stack spacing={1.5} sx={{ maxHeight: "75vh", overflowY: "auto", pr: 0.5, py: 0.5 }}>
             <SectionHeader title="Activity Logs" description="Persisted shipment events and courier audit records, including assignment, provider, automation and switch history. Coverage is partial — history from before activity auditing, or beyond the scanned window, may have no rows." />
+            {activitySummary && activityTotal > 0 && (
+               <Stack spacing={1.5}>
+                  <Box>
+                     <Typography variant="caption" fontWeight={700} color="text.secondary">ACTIVITY VOLUME (RECENT DAYS, FILTERED)</Typography>
+                     <Box sx={{ display: "flex", alignItems: "flex-end", gap: 0.75, height: 96, mt: 1, overflowX: "auto", pb: 0.5 }}>
+                        {(activitySummary.byDay ?? []).map((d: any) => {
+                           const max = Math.max(1, ...(activitySummary.byDay ?? []).map((x: any) => x.count));
+                           return (
+                              <Stack key={d.date} alignItems="center" spacing={0.5} sx={{ minWidth: 34 }}>
+                                 <Typography variant="caption" fontWeight={700}>{d.count}</Typography>
+                                 <Box sx={{ width: 22, height: Math.max(4, Math.round((d.count / max) * 56)), bgcolor: "primary.main", borderRadius: 0.5 }} />
+                                 <Typography variant="caption" color="text.secondary" sx={{ fontSize: 10 }}>{d.date.slice(5)}</Typography>
+                              </Stack>
+                           );
+                        })}
+                     </Box>
+                  </Box>
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+                     {([["CATEGORIES", activitySummary.byCategory, "category"], ["PROVIDERS", activitySummary.byProvider, "provider"]] as const).map(([title, rows, key]) => (
+                        <Box key={title} sx={{ flex: "1 1 240px", minWidth: 220 }}>
+                           <Typography variant="caption" fontWeight={700} color="text.secondary">{title}</Typography>
+                           <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                              {(rows ?? []).map((r: any) => {
+                                 const max = Math.max(1, ...(rows ?? []).map((x: any) => x.count));
+                                 return (
+                                    <Stack key={r[key]} direction="row" spacing={1} alignItems="center">
+                                       <Typography variant="caption" sx={{ width: 110, textTransform: "capitalize" }} noWrap>{r[key]}</Typography>
+                                       <Box sx={{ flex: 1, height: 8, bgcolor: "action.hover", borderRadius: 0.5, overflow: "hidden" }}>
+                                          <Box sx={{ width: `${Math.round((r.count / max) * 100)}%`, height: "100%", bgcolor: "primary.main" }} />
+                                       </Box>
+                                       <Typography variant="caption" fontWeight={700}>{r.count}</Typography>
+                                    </Stack>
+                                 );
+                              })}
+                           </Stack>
+                        </Box>
+                     ))}
+                  </Box>
+                  <Divider />
+               </Stack>
+            )}
             <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ maxWidth: 720 }}>
                <Box sx={{ width: 170 }}>
                   <Typography variant="caption" color="text.secondary" component="p">Category</Typography>
@@ -1152,7 +1191,8 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   </Button>
                </Box>
             )}
-         </Stack>
+            </Stack>
+         </CustomModal>
 
          <CustomModal open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} closeIcon size="sm"
             title="Delete Courier">

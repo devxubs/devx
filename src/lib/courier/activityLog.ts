@@ -705,6 +705,11 @@ export function buildCourierActivity(input: {
    hasMore: boolean;
    limit: number;
    offset: number;
+   summary: {
+      byDay: { date: string; count: number }[];
+      byCategory: { category: string; count: number }[];
+      byProvider: { provider: string; count: number }[];
+   };
 } {
    const entries: InternalEntry[] = [];
    for (const e of input.events ?? []) {
@@ -786,9 +791,34 @@ export function buildCourierActivity(input: {
       result: e.result,
       createdAt: e.createdAt,
    }));
+   // Graph summary over the full filtered (deduped) list, not
+   // just the page — same persisted records, counts only.
+   const dayCounts = new Map<string, number>();
+   const categoryCounts = new Map<string, number>();
+   const providerCounts = new Map<string, number>();
+   for (const e of list) {
+      const day = e.createdAt.slice(0, 10);
+      dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+      categoryCounts.set(e.category, (categoryCounts.get(e.category) ?? 0) + 1);
+      const provider = e.provider ?? "Not recorded";
+      providerCounts.set(provider, (providerCounts.get(provider) ?? 0) + 1);
+   }
+   const summary = {
+      byDay: [...dayCounts.entries()]
+         .sort(([a], [b]) => a.localeCompare(b))
+         .slice(-14)
+         .map(([date, count]) => ({ date, count })),
+      byCategory: [...categoryCounts.entries()]
+         .sort((a, b) => b[1] - a[1])
+         .map(([category, count]) => ({ category, count })),
+      byProvider: [...providerCounts.entries()]
+         .sort((a, b) => b[1] - a[1])
+         .map(([provider, count]) => ({ provider, count })),
+   };
    return {
       entries: page,
       total,
+      summary,
       truncated: input.sourceTruncated === true,
       hasMore: offset + page.length < total,
       limit,

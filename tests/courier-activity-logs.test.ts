@@ -478,6 +478,23 @@ describe("Deferred Batch 1 courier activity logs", () => {
       });
    });
 
+   it("summary graphs aggregate filtered persisted entries only", () => {
+      const rows = [
+         audit({ id: "s1", entityType: "COURIER_PROVIDER", summary: "Provider Steadfast created", createdAt: "2026-12-09T10:00:00.000Z" }),
+         audit({ id: "s2", entityType: "COURIER_PROVIDER", summary: "Provider Steadfast updated", createdAt: "2026-12-10T10:00:00.000Z" }),
+      ];
+      const out = build(rows);
+      expect(out.summary.byDay).toEqual([
+         { date: "2026-12-09", count: 1 },
+         { date: "2026-12-10", count: 1 },
+      ]);
+      expect(out.summary.byCategory).toContainEqual({ category: "provider", count: 2 });
+      expect(out.summary.byProvider.reduce((n, r) => n + r.count, 0)).toBe(out.total);
+      const filtered = build(rows, [], { filters: { category: "shipment" } });
+      expect(filtered.summary.byDay).toEqual([]);
+      expect(filtered.total).toBe(0);
+   });
+
    it("activity UI exposes filters and honest coverage states", () => {
       expect(tab).toContain("ACTIVITY_CATEGORY_OPTIONS");
       expect(tab).toContain("Clear filters");
@@ -486,5 +503,8 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).toContain("older activity may exist beyond it");
       expect(tab).toContain("Loading activity");
       expect(tab).toContain("Load more");
+      expect(tab).toContain("ACTIVITY VOLUME");
+      expect(tab).not.toContain('"api-configuration"');
+      expect(tab).not.toContain('id="courier-notifications"');
    });
 });

@@ -28,10 +28,10 @@ describe("Batch E pickup & COD", () => {
     const rows = providerChargeQuoteView();
     expect(rows.find(r=>r.adapterId==="pathao")?.chargeQuote).toBe("supported");
     expect(rows.find(r=>r.adapterId==="steadfast")?.chargeQuote).toBe("unavailable");
-    expect(tab).toContain("never shown as zero");
+    expect(tab).toContain("never zero");
   });
   it("no charges affect totals/invoices", () => {
-    expect(tab).toContain("never change order totals");
+    expect(tab).toContain("never changes order totals");
     expect(tab).not.toMatch(/order\.total\s*=|invoice.*defaultCodChargePercent/);
   });
   it("main Save workflow: parent onConfigChange, no separate save in sections", () => {
