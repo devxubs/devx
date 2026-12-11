@@ -129,6 +129,7 @@ export async function GET(request: NextRequest) {
                   "COURIER_CREDENTIAL",
                   "COURIER_PROVIDER",
                   "COURIER_WEBHOOK",
+                  "COURIER_PICKUP_LOCATION",
                ],
             },
          }),
@@ -142,7 +143,7 @@ export async function GET(request: NextRequest) {
          auditQuery({ entityType: "ORDER" }),
          auditQuery({
             entityType: "SETTING",
-            entityId: { in: ["courier-automation", "courier-switches"] },
+            entityId: { in: ["courier-automation", "courier-switches", "courier-reconcile"] },
          }),
          auditQuery({ entityType: "SETTING" }),
       ]);

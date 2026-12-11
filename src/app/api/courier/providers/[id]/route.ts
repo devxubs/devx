@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
-import { providerReferenceCount, serializeProvider, validateProviderInput } from "@src/lib/courier/providers";
+import { findDuplicateProvider, providerReferenceCount, serializeProvider, validateProviderInput } from "@src/lib/courier/providers";
 import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
 import {
    logProviderActivity, logProviderDeleteBlocked, providerChangedFields,
@@ -30,6 +30,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
    const validated = validateProviderInput(body, true);
    if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
    const actor = auditActorFromContext(gate);
+   const duplicate = await findDuplicateProvider(
+      prisma,
+      { ...(existing as any), ...validated.data },
+      id,
+   ).catch(() => null);
+   if (duplicate) return NextResponse.json({ error: duplicate, code: "COURIER_PROVIDER_DUPLICATE" }, { status: 409 });
    try {
       // Audit only actual changes: a no-op save (including
       // re-setting the same active state) writes no row.

@@ -59,9 +59,33 @@ export type CourierNotifier = (input: CourierNotifyInput) => Promise<void>;
 /** Default producer: one broadcast Notification row. The db is
  * injectable so tests capture rows without a database and no
  * real notification is ever sent in tests. */
+/**
+ * Oscillation guard: exception / connection-failed alerts for
+ * the same shipment (or provider) re-notify at most once per
+ * cooldown window. A status flapping Exception<->Hold (or a
+ * repeatedly failing connection test) must not spam staff.
+ * Checked against existing Notification rows; if the lookup is
+ * unavailable the notification still sends (fail-open for
+ * visibility, never for booking).
+ */
+export const COURIER_NOTIFY_COOLDOWN_MS = 6 * 60 * 60_000;
+const COOLDOWN_EVENTS = new Set(["courier.exception", "courier.connection_failed"]);
+
 export function createCourierNotifier(db: any = prisma): CourierNotifier {
    return async (input) => {
       try {
+         if (COOLDOWN_EVENTS.has(input.event) && typeof db?.notification?.findFirst === "function") {
+            const marker = input.merchantRef ?? input.providerLabel;
+            const recent = await db.notification.findFirst({
+               where: {
+                  category: input.event,
+                  message: { contains: marker },
+                  createdAt: { gte: new Date(Date.now() - COURIER_NOTIFY_COOLDOWN_MS) },
+               },
+               select: { id: true },
+            }).catch(() => null);
+            if (recent) return;
+         }
          const meta = META[input.event];
          const message =
             typeof input.count === "number" && input.count > 1

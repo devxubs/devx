@@ -121,5 +121,6 @@ export async function PUT(request: NextRequest) {
    return NextResponse.json({
       provider: result.health,
       verificationInvalidated: result.verificationInvalidated,
+      seededFromEnvironment: result.seededFromEnvironment,
    });
 }

@@ -48,6 +48,8 @@ export interface CourierProviderHealthView {
    effectiveMissingKeys: string[];
    effectiveBaseUrl: string;
    effectiveBaseUrlTrusted: boolean;
+   environment?: "sandbox" | "live" | "unknown";
+   envSeedOnFirstSave?: boolean;
    maskedHints?: Record<string, string>;
    stored: {
       present: boolean;
@@ -227,9 +229,11 @@ export default function CourierCredentialModal({
          // reloads provider + verification state from the server.
          onSaved();
          toast.success(
-            data?.verificationInvalidated
-               ? "Credentials saved. Run Test Connection to verify."
-               : "Credentials saved.",
+            data?.seededFromEnvironment
+               ? "Credentials saved (environment values copied into the encrypted store). Run Test Connection to verify."
+               : data?.verificationInvalidated
+                 ? "Credentials saved. Run Test Connection to verify."
+                 : "Credentials saved.",
          );
          clearForm();
          onClose();
@@ -268,6 +272,23 @@ export default function CourierCredentialModal({
                          ? "Status: configured from server environment"
                          : "Status: not configured"}
                </Typography>
+               <Typography variant="caption" color={health.environment === "live" ? "warning.main" : "text.secondary"}>
+                  {health.environment === "sandbox"
+                     ? "Environment: SANDBOX (from the configured base URL host) — bookings would not create real parcels."
+                     : health.environment === "live"
+                       ? "Environment: LIVE / production (from the configured base URL host) — bookings create real parcels when live booking is enabled."
+                       : "Environment: unknown — the configured base URL host is not a recognised sandbox or production host."}
+               </Typography>
+               {health.envSeedOnFirstSave && !health.stored.present && (
+                  <Typography variant="caption" color="warning.main">
+                     These credentials currently come from the server
+                     environment. Saving here copies the complete
+                     environment set into the encrypted in-app store
+                     (fields you leave blank keep their environment
+                     values) — after that, the in-app copy wins and
+                     later environment changes no longer apply.
+                  </Typography>
+               )}
                {health.provider === "taratari" && (
                   <Typography variant="caption" color="text.secondary">
                      Taratari Express is create-only: its official API

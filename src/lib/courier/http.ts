@@ -17,6 +17,31 @@ export const MAX_COURIER_REQUEST_BODY_BYTES = 64 * 1024;
 export const MAX_COURIER_RESPONSE_BODY_BYTES = 1024 * 1024;
 const MAX_PROVIDER_MESSAGE_LENGTH = 200;
 
+/** Stored-field caps for untrusted provider response values. */
+export const MAX_PROVIDER_STATUS_LENGTH = 100;
+export const MAX_CONSIGNMENT_ID_LENGTH = 191;
+export const MAX_TRACKING_CODE_LENGTH = 191;
+export const MAX_FAILURE_REASON_LENGTH = 500;
+
+/**
+ * Cap an untrusted provider string for storage/display: control
+ * characters stripped, whitespace collapsed, hard length cap.
+ * Returns null for empty/non-string input. Truncation is safe:
+ * these fields are display/status mirrors, never keys used for
+ * provider lookups beyond the capped consignment id (provider
+ * ids beyond 191 chars are not a documented shape and would
+ * overflow DB unique columns).
+ */
+export function capProviderField(value: unknown, max: number): string | null {
+   if (typeof value !== "string" && typeof value !== "number") return null;
+   const cleaned = String(value)
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, max);
+   return cleaned || null;
+}
+
 export interface TimedJsonResponse {
    status: number;
    ok: boolean;
@@ -137,6 +162,11 @@ export function providerMessage(data: unknown): string | null {
          "$1=[redacted]",
       )
       .replace(/\b[A-Za-z0-9+/=_-]{32,}\b/g, "[redacted]")
+      // Short unlabeled secret-shaped tokens (8-31 chars mixing
+      // letters+digits with -/_ or mixed case): a short API key
+      // echoed without a label must not survive. Plain words,
+      // status slugs and pure numbers are left alone.
+      .replace(/\b(?=[A-Za-z0-9_-]{8,31}\b)(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])(?:(?=[A-Za-z0-9_-]*[-_])|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z]))[A-Za-z0-9_-]+\b/g, "[redacted]")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, MAX_PROVIDER_MESSAGE_LENGTH);

@@ -24,8 +24,9 @@
  * CourierNotImplementedError — a status is never fabricated.
  * Consequence: a booked Taratari shipment has no status sync and
  * stays active until staff resolve it manually (provider panel /
- * manual order handling). Optional exchange/shop_id are not sent:
- * no verified input source exists for them in DevX POS yet.
+ * manual order handling). `exchange: true` is sent only for
+ * exchange bookings (bookExchangeShipment); shop_id is not
+ * sent (no verified input source).
  *
  * It has NEVER been called with real production credentials (no
  * sandbox is documented). Live booking stays switch-gated OFF.
@@ -301,6 +302,7 @@ export function createTaratariProvider(
                         // COD = outstanding due (approved
                         // composition, same as other providers).
                         cash_collection: codAmount,
+                        ...(input.exchange ? { exchange: true } : {}),
                      },
                   ],
                }),

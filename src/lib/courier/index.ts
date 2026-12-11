@@ -1,14 +1,11 @@
 /**
- * Courier integration entry point (Phase 4, D4/D5) — SERVER-SIDE
- * ONLY. Booking/status are intentionally NOT wired into any route
- * or UI yet: there are no merchant credentials to verify against
- * (D4) and the provider contracts are not fully verified (D5).
- * What exists and is safe to build on:
- *   - config/status (config.ts) — env-only credentials, client-safe
- *     configured/missing-key reporting;
- *   - the provider registry below;
- *   - the duplicate-booking guard + order → consignment input
- *     builder, ready for the future booking route.
+ * Courier integration entry point — SERVER-SIDE ONLY.
+ * Five adapters (Steadfast, Pathao, REDX, eCourier, Taratari
+ * Express) are wired into booking/status routes behind
+ * configured + verified + admin-switch gates (live booking
+ * default OFF; no provider is live-verified yet). The other 13
+ * registered providers are BLOCKED (no authoritative API
+ * contract) and declare no capabilities — see capabilities.ts.
  */
 import type { CourierProviderId } from "./config";
 import { COURIER_PROVIDER_IDS } from "./config";
@@ -63,7 +60,7 @@ export {
  * config (Phase 2): a complete database credential set when one
  * is stored, otherwise the environment configuration — never a
  * mix (see credentials.ts). Async because resolution reads the
- * credential store. Still dormant: no route calls this yet.
+ * credential store.
  */
 export {
    createRedxProvider,

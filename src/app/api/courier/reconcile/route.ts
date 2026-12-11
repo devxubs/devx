@@ -10,6 +10,7 @@ import { loadAutomationConfig } from "@src/lib/courier/automation";
 import { auditActorFromContext } from "@src/lib/audit";
 import { courierRateLimit } from "@src/lib/courier/rateLimit";
 import { runAutoRetries } from "@src/lib/courier/autoRetry";
+import { logAuditStandalone } from "@src/lib/audit";
 
 // Scheduled shipment reconciliation (Phase C3). Invoke every
 // 15–30 minutes from external cron with
@@ -71,6 +72,22 @@ export async function POST(request: NextRequest) {
       const autoRetry = automation?.autoRetryEnabled
          ? await runAutoRetries(automation).catch(() => null)
          : null;
+      // Last-run evidence for sync health (best-effort; counts
+      // only, no shipment/customer data). Distinguishes a real
+      // cron invocation from a manual admin run.
+      await logAuditStandalone({
+         actor: { id: null, label: actorId === "cron" ? "Scheduled reconciliation" : "Admin reconciliation" },
+         action: "UPDATE",
+         entityType: "SETTING",
+         entityId: "courier-reconcile",
+         summary: `Courier reconcile run (${actorId === "cron" ? "cron" : "admin"}): checked ${result.checked}, updated ${result.updated}, failed ${result.failed}`,
+         changes: {
+            operation: "reconcile_run",
+            source: actorId === "cron" ? "cron" : "admin",
+            checked: result.checked, updated: result.updated,
+            failed: result.failed, skipped: result.skipped,
+         },
+      }).catch(() => {});
       return NextResponse.json({ ok: true, ...result, autoRetry });
    } finally {
       if (lockOwner) {

@@ -41,7 +41,7 @@ import {
    encryptCourierPayload,
    getCourierEncryptionStatus,
 } from "./crypto";
-import { validateCourierBaseUrl } from "./baseUrl";
+import { courierEnvironmentForBaseUrl, validateCourierBaseUrl, type CourierEnvironment } from "./baseUrl";
 import { resetPathaoTokenCache, verifyPathaoCredentials } from "./pathao";
 import { verifySteadfastCredentials } from "./steadfast";
 import { verifyRedxCredentials } from "./redx";
@@ -79,6 +79,8 @@ export type AnyCourierConfig =
 const BASE_URL_VALUE_KEY = "BASE_URL";
 // JWT access tokens (REDX) can exceed 512 chars.
 const MAX_VALUE_LENGTH = 2048;
+/** Floor for newly submitted secret values (see save path). */
+export const MIN_SECRET_LENGTH = 6;
 
 function baseUrlEnvKey(provider: CourierProviderId): string {
    return provider === "steadfast"
@@ -274,6 +276,15 @@ export interface ProviderCredentialHealth {
    effectiveMissingKeys: string[];
    effectiveBaseUrl: string;
    effectiveBaseUrlTrusted: boolean;
+   /** sandbox | live | unknown, from the effective base URL host. */
+   environment: CourierEnvironment;
+   /**
+    * True when no stored record exists but a complete env set is
+    * effective, so the first in-app save would seed (copy) those
+    * env values into the encrypted store. Disclosed so an admin
+    * is never surprised that env secrets were persisted.
+    */
+   envSeedOnFirstSave: boolean;
    /**
     * Opaque hash of effective base URL + store/account identity,
     * for charge-quote cache scoping only. Server-internal: the
@@ -357,6 +368,8 @@ export async function resolveProviderHealth(
       effectiveMissingKeys,
       effectiveBaseUrl,
       effectiveBaseUrlTrusted,
+      environment: courierEnvironmentForBaseUrl(effectiveBaseUrl),
+      envSeedOnFirstSave: !stored.present && envComplete && envBaseTrusted,
       cacheScope,
       stored: {
          present: stored.present,
@@ -578,6 +591,9 @@ export type SaveCredentialsResult =
          * connection configuration and therefore cleared any prior
          * connection verification. Saving never verifies. */
         verificationInvalidated: boolean;
+        /** True when this first save copied a complete env set
+         * into the encrypted store for keys not re-typed. */
+        seededFromEnvironment: boolean;
         health: ProviderCredentialHealth;
      }
    | {
@@ -638,6 +654,22 @@ export async function saveProviderCredentials(
             error: `Credential "${key}" is too long (max ${MAX_VALUE_LENGTH} characters).`,
          };
       }
+      // Minimum length for NEWLY submitted secret values only.
+      // Preserved stored values and env-seeded values are never
+      // re-judged (a short-but-valid existing key keeps working);
+      // non-secret identifiers (client/store/user/package ids,
+      // username) are exempt — they can legitimately be short.
+      // Passwords are exempt: the provider validation call is
+      // the authority on password validity, and a short-but-valid
+      // merchant password must not be locked out.
+      if (trimmed && SENSITIVE_CREDENTIAL_KEYS.has(key) && !/PASSWORD/.test(key) && trimmed.length < MIN_SECRET_LENGTH) {
+         return {
+            ok: false,
+            status: 400,
+            code: "SECRET_TOO_SHORT",
+            error: `Credential "${key}" looks too short (minimum ${MIN_SECRET_LENGTH} characters for a secret). Check for a truncated copy-paste; existing saved values are unaffected.`,
+         };
+      }
       // Empty / whitespace-only means "preserve the existing
       // value" — it is never stored and never listed as updated.
       if (trimmed) submitted[key] = trimmed;
@@ -668,12 +700,16 @@ export async function saveProviderCredentials(
    const stored = await loadStored(db, provider, env);
    let operation: "credentials_created" | "credentials_updated" | "credentials_replaced";
    let base: Record<string, string>;
+   let seededFromEnvironment = false;
    if (!stored.present) {
       operation = "credentials_created";
       // First save: seed the merge from a complete env set so the
       // admin does not have to re-type keys that already work.
       const envVals = envValues(provider, env);
       base = required.every((key) => envVals[key]) ? envVals : {};
+      seededFromEnvironment =
+         Object.keys(base).length > 0 &&
+         required.some((key) => base[key] && !submitted[key]);
    } else if (stored.health === "undecryptable") {
       // The stored values cannot be read, so nothing can be
       // preserved: the admin must submit a complete set. This
@@ -777,21 +813,46 @@ export async function saveProviderCredentials(
       (baseUrlSubmitted &&
          (base[BASE_URL_VALUE_KEY] ?? null) !== baseUrlValue);
 
+   // Compare-and-swap: the write only lands on the exact row
+   // state that was read/merged (payload ciphertext for an
+   // existing row; create-only when absent). A concurrent save
+   // in between yields a 409 instead of silently overwriting
+   // the other admin's credentials with a stale merge.
+   class CredentialConflict extends Error {}
+   try {
    await db.$transaction(async (tx: DbLike) => {
-      await tx.courierCredential.upsert({
-         where: { provider },
-         create: {
-            provider,
-            payload,
-            updatedById: actor.id,
-            updatedByLabel: actor.label,
-         },
-         update: {
-            payload,
-            updatedById: actor.id,
-            updatedByLabel: actor.label,
-         },
-      });
+      if (stored.present) {
+         const swapped = await tx.courierCredential.updateMany({
+            where: { provider, payload: stored.rawPayload },
+            data: {
+               payload,
+               updatedById: actor.id,
+               updatedByLabel: actor.label,
+            },
+         });
+         if (!swapped || swapped.count !== 1) throw new CredentialConflict();
+      } else if (typeof tx.courierCredential.create === "function") {
+         try {
+            await tx.courierCredential.create({
+               data: {
+                  provider,
+                  payload,
+                  updatedById: actor.id,
+                  updatedByLabel: actor.label,
+               },
+            });
+         } catch (err: any) {
+            if (err?.code === "P2002") throw new CredentialConflict();
+            throw err;
+         }
+      } else {
+         // Test doubles without create(): fall back to upsert.
+         await tx.courierCredential.upsert({
+            where: { provider },
+            create: { provider, payload, updatedById: actor.id, updatedByLabel: actor.label },
+            update: { payload, updatedById: actor.id, updatedByLabel: actor.label },
+         });
+      }
       await logAudit(tx, {
          actor,
          action: "UPDATE",
@@ -801,7 +862,7 @@ export async function saveProviderCredentials(
          // Secret-free by construction: provider, operation and
          // the NAMES of the keys that were set — never values,
          // ciphertext, or per-key content of any kind.
-         changes: { provider, operation, updatedKeys },
+         changes: { provider, operation, updatedKeys, ...(seededFromEnvironment ? { seededFromEnvironment: true } : {}) },
          ipAddress: auditCtx?.ipAddress ?? null,
          userAgent: auditCtx?.userAgent ?? null,
       });
@@ -811,6 +872,18 @@ export async function saveProviderCredentials(
          await invalidateConnectionVerification(tx, provider);
       }
    });
+
+   } catch (err) {
+      if (err instanceof CredentialConflict) {
+         return {
+            ok: false,
+            status: 409,
+            code: "CREDENTIAL_CONFLICT",
+            error: "These credentials were changed by someone else while you were editing. Reload and try again — your values were not saved.",
+         };
+      }
+      throw err;
+   }
 
    if (provider === "pathao") {
       // A token cached under the previous credentials must never
@@ -823,6 +896,7 @@ export async function saveProviderCredentials(
       operation,
       updatedKeys,
       verificationInvalidated,
+      seededFromEnvironment,
       health: await resolveProviderHealth(provider, db, env),
    };
 }

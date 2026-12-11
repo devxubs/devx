@@ -216,3 +216,37 @@ Janani (physical-office-only terms). Steadfast/Taratari are
 production-only: panel contract confirmation, non-mutating checks,
 then one watched owner-approved real order each, Taratari last
 (create-only manual close-out risk).
+
+
+## 10. Addendum (2026-12-11, remaining-feasible pass)
+
+- Pathao city/zone/area lookup route (`GET /api/courier/areas`,
+  order-update gate, rate-limited, capability/active/configured
+  gated) + booking-modal picker; selected IDs flow into booking
+  and charge/recommendation inputs. Lookup never books.
+- Exchange: per-attempt idempotency key in the shipment panel
+  (rotated after a completed attempt); eCourier/Taratari
+  exchange reuses the parent recipient inputs unless overridden;
+  Taratari sends its documented `exchange: true` flag. eCourier
+  v5.5 documents no exchange field, so none is invented.
+- Credential-save compare-and-swap (409 on concurrent change),
+  env-seeding disclosure, sandbox/live/unknown indicator from
+  the base-URL host, minimum length (6, passwords exempt) for newly submitted
+  secret values only (preserved/env values never re-judged).
+- Duplicate provider guard (name variants + second API row per
+  adapter) server-side, no schema change.
+- Provider response field caps (status 100, consignment/tracking
+  191, failure reason 500) and short-secret-shaped token
+  redaction in provider messages.
+- Rejected-webhook audit sampling (1 row/key/minute/process,
+  suppressed count folded into the next row).
+- Last reconcile run recorded in audit (cron vs admin) and
+  exposed by sync-health; honest "no run recorded" state.
+- REDX pickup-store import: admin-only, list creates nothing,
+  import requires explicit selection + confirm, existing
+  imports skipped, never auto-created.
+- Exception/connection-failed notification cooldown (6h per
+  shipment/provider) against status oscillation spam.
+- Still blocked/external: sandbox credentials, panel docs,
+  13 blocked providers, Steadfast/Taratari production
+  verification. Live booking remains OFF.

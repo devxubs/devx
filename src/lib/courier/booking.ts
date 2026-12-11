@@ -53,6 +53,13 @@ import type { CreateConsignmentInput } from "./types";
 import { applyInvoicePrefix } from "./providers";
 import { getProviderVerificationState } from "./verificationState";
 import { resolvePickupForBooking } from "./pickupLocations";
+import {
+   capProviderField,
+   MAX_CONSIGNMENT_ID_LENGTH,
+   MAX_FAILURE_REASON_LENGTH,
+   MAX_PROVIDER_STATUS_LENGTH,
+   MAX_TRACKING_CODE_LENGTH,
+} from "./http";
 import { shipmentExceptionReasons } from "./shipmentView";
 import {
    courierEventForShipmentState,
@@ -98,6 +105,9 @@ export interface BookShipmentInput {
    /** Explicit pickup location (Batch 3). Missing required
     * provider IDs hard-fail; omit for legacy booking. */
    pickupLocationId?: string | null;
+   /** Exchange parcel (Taratari documented flag; ignored by
+    * adapters without a documented exchange field). */
+   isExchange?: boolean;
    note?: string | null;
    /** Required when rebooking after a Delivered shipment. */
    adminConfirmedRebook?: boolean;
@@ -316,7 +326,7 @@ async function appendEvent(
       data: {
          shipmentId,
          type,
-         providerStatus: providerStatus ?? null,
+         providerStatus: capProviderField(providerStatus, MAX_PROVIDER_STATUS_LENGTH),
          ...(detail ? { detail } : {}),
       },
    });
@@ -334,13 +344,13 @@ async function auditShipment(
       action: "UPDATE",
       entityType: "COURIER_SHIPMENT",
       entityId: shipment.id,
-      entityCustomId: shipment.merchantRef,
-      summary,
+      entityCustomId: capProviderField(shipment.merchantRef, 191),
+      summary: summary.slice(0, 500),
       changes: {
          provider: shipment.provider,
          operation,
          merchantRef: shipment.merchantRef,
-         consignmentId: shipment.consignmentId ?? null,
+         consignmentId: capProviderField(shipment.consignmentId, MAX_CONSIGNMENT_ID_LENGTH),
       },
    });
 }
@@ -352,9 +362,9 @@ async function mirrorToOrder(tx: any, shipment: any): Promise<void> {
       data: {
          courier: PROVIDER_LABELS[shipment.provider as CourierProviderId],
          courierProvider: shipment.provider,
-         courierConsignmentId: shipment.consignmentId ?? null,
-         courierTrackingCode: shipment.trackingCode ?? null,
-         courierProviderStatus: shipment.providerStatus ?? null,
+         courierConsignmentId: capProviderField(shipment.consignmentId, MAX_CONSIGNMENT_ID_LENGTH),
+         courierTrackingCode: capProviderField(shipment.trackingCode, MAX_TRACKING_CODE_LENGTH),
+         courierProviderStatus: capProviderField(shipment.providerStatus, MAX_PROVIDER_STATUS_LENGTH),
          courierStatus: shipment.shipmentState ?? "Pending",
          courierCharge: shipment.deliveryCharge ?? undefined,
          courierSubmittedAt: shipment.bookedAt ?? undefined,
@@ -566,6 +576,7 @@ async function executeBooking(
       recipientArea: input.recipientArea ?? undefined,
       recipientZip: input.recipientZip ?? undefined,
       packageCode: input.packageCode ?? undefined,
+      exchange: input.isExchange === true ? true : undefined,
       // Snapshot wins: retry sends the exact store ID of the
       // original attempt, never a re-resolved current value.
       storeId: shipment.pickupProviderStoreId ?? undefined,
@@ -585,12 +596,12 @@ async function executeBooking(
                shipment.id,
                { bookingState: "BOOKING" },
                {
-                  failureReason: `Ambiguous provider outcome — the parcel may already exist. Reconciliation required before any retry. (${message})`,
+                  failureReason: capProviderField(`Ambiguous provider outcome — the parcel may already exist. Reconciliation required before any retry. (${message})`, MAX_FAILURE_REASON_LENGTH),
                },
             );
             if (!row) throw stateConflictError();
             await appendEvent(tx, shipment.id, "BOOKING_AMBIGUOUS", null, {
-               error: message,
+               error: capProviderField(message, MAX_FAILURE_REASON_LENGTH),
                kind: err instanceof CourierError ? err.kind : "unknown",
                status: err instanceof CourierApiError ? err.status : null,
                code: err instanceof CourierError ? err.code : null,
@@ -616,12 +627,12 @@ async function executeBooking(
             {
                bookingState: "FAILED",
                activeOrderKey: null,
-               failureReason: message,
+               failureReason: capProviderField(message, MAX_FAILURE_REASON_LENGTH),
             },
          );
          if (!row) throw stateConflictError();
          await appendEvent(tx, shipment.id, "BOOKING_FAILED", null, {
-            error: message,
+            error: capProviderField(message, MAX_FAILURE_REASON_LENGTH),
             kind: err instanceof CourierError ? err.kind : "unknown",
             status: err instanceof CourierApiError ? err.status : null,
             code: err instanceof CourierError ? err.code : null,
@@ -652,9 +663,9 @@ async function executeBooking(
          {
             bookingState: "BOOKED",
             shipmentState: "Pending",
-            consignmentId: result.consignmentId,
-            trackingCode: result.trackingCode || null,
-            providerStatus: result.providerStatus ?? null,
+            consignmentId: capProviderField(result.consignmentId, MAX_CONSIGNMENT_ID_LENGTH),
+            trackingCode: capProviderField(result.trackingCode, MAX_TRACKING_CODE_LENGTH),
+            providerStatus: capProviderField(result.providerStatus, MAX_PROVIDER_STATUS_LENGTH),
             deliveryCharge: result.deliveryCharge ?? null,
             failureReason: null,
             bookedAt,
@@ -667,7 +678,7 @@ async function executeBooking(
          shipment.id,
          "BOOKED",
          result.providerStatus ?? null,
-         { consignmentId: result.consignmentId },
+         { consignmentId: capProviderField(result.consignmentId, MAX_CONSIGNMENT_ID_LENGTH) },
       );
       await mirrorToOrder(tx, row);
       await auditShipment(
@@ -787,6 +798,7 @@ export async function bookShipment(
             null,
             input.provider === "ecourier"
                ? {
+                    ...(input.isExchange ? { isExchange: true } : {}),
                     recipientCity: input.recipientCity ?? null,
                     recipientThana: input.recipientThana ?? null,
                     recipientArea: input.recipientArea ?? null,
@@ -796,7 +808,7 @@ export async function bookShipment(
                : input.provider === "taratari"
                  ? // No schema column for the area name; the
                    // original event detail carries it for retry.
-                   { recipientArea: input.recipientArea ?? null }
+                   { recipientArea: input.recipientArea ?? null, ...(input.isExchange ? { isExchange: true } : {}) }
                  : null,
          );
          await auditShipment(
@@ -890,6 +902,7 @@ export async function retryShipment(
       recipientArea: ecourierDetail.recipientArea ?? null,
       recipientZip: ecourierDetail.recipientZip ?? null,
       packageCode: ecourierDetail.packageCode ?? null,
+      isExchange: ecourierDetail.isExchange === true,
       pickupLocationId: shipment.pickupLocationId ?? null,
       actor,
       actorIsAdmin: false,
@@ -950,7 +963,7 @@ export async function applyProviderStatus(
    deps: BookingDeps = {},
 ): Promise<any> {
    const provider = shipment.provider as CourierProviderId;
-   const status = String(rawStatus ?? "").slice(0, 100);
+   const status = capProviderField(rawStatus, MAX_PROVIDER_STATUS_LENGTH) ?? "";
    const mapped = mapToShipmentState(provider, status);
    const next = mapped
       ? nextShipmentState(shipment.shipmentState, mapped)
@@ -1188,9 +1201,9 @@ export async function reconcileAmbiguousShipment(
                {
                   bookingState: "BOOKED",
                   shipmentState: "Pending",
-                  consignmentId: found.consignmentId,
-                  trackingCode: found.consignmentId,
-                  providerStatus: found.providerStatus ?? null,
+                  consignmentId: capProviderField(found.consignmentId, MAX_CONSIGNMENT_ID_LENGTH),
+                  trackingCode: capProviderField(found.consignmentId, MAX_TRACKING_CODE_LENGTH),
+                  providerStatus: capProviderField(found.providerStatus, MAX_PROVIDER_STATUS_LENGTH),
                   failureReason: null,
                   bookedAt,
                   lastSyncAt: bookedAt,
@@ -1266,6 +1279,12 @@ export async function reconcileAmbiguousShipment(
    }
 
    const consignmentId = resolution.consignmentId.trim();
+   if (consignmentId.length > MAX_CONSIGNMENT_ID_LENGTH) {
+      throw bookingError(
+         "COURIER_CONSIGNMENT_ID_REQUIRED",
+         `Consignment ID exceeds ${MAX_CONSIGNMENT_ID_LENGTH} characters — check the ID from the provider panel.`,
+      );
+   }
    if (!consignmentId) {
       throw bookingError(
          "COURIER_CONSIGNMENT_ID_REQUIRED",
@@ -1282,8 +1301,8 @@ export async function reconcileAmbiguousShipment(
             {
                bookingState: "BOOKED",
                shipmentState: "Pending",
-               consignmentId,
-               trackingCode: consignmentId,
+               consignmentId: capProviderField(consignmentId, MAX_CONSIGNMENT_ID_LENGTH),
+               trackingCode: capProviderField(consignmentId, MAX_TRACKING_CODE_LENGTH),
                failureReason: null,
                bookedAt,
                lastSyncAt: bookedAt,
@@ -1818,6 +1837,12 @@ export async function bookExchangeShipment(
       throw bookingError("COURIER_EXCHANGE_NOT_ELIGIBLE",
          "Exchange booking requires the original shipment to be Delivered, Returned or Cancelled first. A parallel active exchange parcel would require a schema change (active-shipment uniqueness) and separate approval.");
    const provider = input.provider ?? (parent.provider as CourierProviderId);
+   // eCourier/Taratari recipient inputs live in the parent's
+   // BOOKING_REQUESTED event detail (no schema columns): an
+   // exchange to the same recipient reuses them unless staff
+   // explicitly override. Never guessed from the address.
+   const parentDetail: any =
+      (parent.events || []).find((e: any) => e.type === "BOOKING_REQUESTED")?.detail ?? {};
    const exchange = await bookShipment({
       orderId: parent.orderId,
       provider,
@@ -1830,11 +1855,12 @@ export async function bookExchangeShipment(
       recipientCityId: input.recipientCityId ?? parent.recipientCityId ?? null,
       recipientZoneId: input.recipientZoneId ?? parent.recipientZoneId ?? null,
       recipientAreaId: input.recipientAreaId ?? parent.recipientAreaId ?? null,
-      recipientCity: input.recipientCity ?? null,
-      recipientThana: input.recipientThana ?? null,
-      recipientArea: input.recipientArea ?? null,
-      recipientZip: input.recipientZip ?? null,
-      packageCode: input.packageCode ?? null,
+      recipientCity: input.recipientCity ?? parentDetail.recipientCity ?? null,
+      recipientThana: input.recipientThana ?? parentDetail.recipientThana ?? null,
+      recipientArea: input.recipientArea ?? parentDetail.recipientArea ?? null,
+      recipientZip: input.recipientZip ?? parentDetail.recipientZip ?? null,
+      packageCode: input.packageCode ?? parentDetail.packageCode ?? null,
+      isExchange: true,
       // Explicit selection wins; otherwise re-resolve the
       // parent location for the exchange provider (hard-fails
       // if that provider's ID is missing on the location).
@@ -1842,10 +1868,15 @@ export async function bookExchangeShipment(
    }, deps);
    // Link both directions in event detail; idempotent on resubmit.
    await db.$transaction(async (tx: any) => {
-      const already = await tx.courierShipmentEvent.findFirst({
-         where: { shipmentId: parentShipmentId, type: "EXCHANGE_BOOKED" },
-      }).catch(() => null);
-      if (!already || already.detail?.exchangeKey !== input.exchangeKey.trim()) {
+      const priorLinks = typeof tx.courierShipmentEvent.findMany === "function"
+         ? await tx.courierShipmentEvent.findMany({
+              where: { shipmentId: parentShipmentId, type: "EXCHANGE_BOOKED" },
+           }).catch(() => [])
+         : [];
+      const already = (priorLinks as any[]).some(
+         (e) => e?.detail?.exchangeKey === input.exchangeKey.trim(),
+      );
+      if (!already) {
          await appendEvent(tx, parentShipmentId, "EXCHANGE_BOOKED", null, {
             exchangeKey: input.exchangeKey.trim(),
             exchangeShipmentId: exchange.id,

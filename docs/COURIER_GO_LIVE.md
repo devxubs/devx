@@ -1,4 +1,4 @@
-# DevX POS Courier — Production Go-Live Checklist (Phase C4)
+# DevX POS Courier — Production Go-Live Checklist (updated 2026-12-11; supersedes Phase C4 text)
 
 Live booking ships **disabled**. Activation is a deliberate,
 admin-controlled sequence. Nothing here creates a real shipment
@@ -47,11 +47,25 @@ confirmation.
 
 ## 8. Known limitations
 - Steadfast delivery charge known only at settlement (stored null at booking).
-- Pathao location auto-resolve when city/zone/area not selected; selectors are API-ready, UI pickers are a C2 follow-up if auto-resolve proves inaccurate.
-- Bulk API booking intentionally not implemented (per-order explicit booking only; provider bulk endpoints not used).
-- Rate limiter is in-process (best-effort behind proxy; documented in `src/lib/rateLimit.ts`).
+- Pathao city/zone/area picker exists in the booking modal (optional);
+  unselected locations auto-resolve from the address at Pathao.
+- Bulk booking/retry/cancel exist as bounded per-item operations
+  (provider bulk endpoints are still not used; Taratari single =
+  bulk-create with 1 parcel per its documented contract).
+- Rate limiter and webhook-audit sampling are in-process
+  (best-effort; documented in code).
+- Five adapters implemented (Steadfast, Pathao, REDX, eCourier,
+  Taratari Express create-only); 13 registry providers BLOCKED
+  (no authoritative API contract) and hidden from selection.
+- Credential saves are compare-and-swap (concurrent save = 409);
+  first save may seed from a complete env set — disclosed in the
+  Configure modal and audit log. Sandbox/live is shown from the
+  effective base-URL host (unknown when unrecognised).
+- Sync health API reports the last recorded reconcile run
+  (cron vs admin); "no run recorded" does not prove the external
+  scheduler is absent.
 
-## 9. Phase 8 addendum (2026-12-10)
+## 9. Phase 8 addendum (2026-12-10, still current unless §8 says otherwise)
 - Full production reference: `docs/COURIER_PRODUCTION.md` (capability matrix,
   env reference, webhook/cron setup, security + launch gates).
 - REDX/eCourier/Taratari are implemented since this checklist was written;

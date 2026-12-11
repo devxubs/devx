@@ -385,3 +385,86 @@ export async function resolvePickupAreaForQuote(
       return undefined;
    }
 }
+
+/**
+ * REDX pickup-store import mapping (explicit, admin-confirmed).
+ * A provider store becomes a pickup location only when an admin
+ * selects it by ID and confirms; listing stores never creates
+ * anything. Existing locations with the same REDX store ID are
+ * skipped (never overwritten), and name clashes get the store
+ * ID appended rather than failing the whole import.
+ */
+export interface RedxStoreLike {
+   id: number;
+   name: string;
+   address?: string | null;
+   areaName?: string | null;
+   areaId?: number | null;
+   phone?: string | null;
+}
+
+export function mapRedxStoreToPickup(store: RedxStoreLike): PickupLocationInput {
+   return {
+      name: String(store.name || "").trim().slice(0, 100) || `REDX store ${store.id}`,
+      address: store.address ?? null,
+      area: store.areaName ?? null,
+      phone: store.phone ?? null,
+      redxPickupStoreId: store.id,
+      redxPickupAreaId:
+         typeof store.areaId === "number" && Number.isInteger(store.areaId) && store.areaId > 0
+            ? store.areaId
+            : null,
+      isDefault: false,
+   };
+}
+
+export async function importRedxPickupStores(
+   input: { stores: RedxStoreLike[]; selectedStoreIds: number[]; confirm: boolean },
+   actor: AuditActor,
+   db: any = prisma,
+): Promise<{ created: any[]; skipped: { storeId: number; reason: string }[] }> {
+   if (input.confirm !== true)
+      throw pickupError(
+         "COURIER_PICKUP_IMPORT_CONFIRM_REQUIRED",
+         "Importing REDX pickup stores requires explicit confirmation. Nothing was created.",
+      );
+   const selected = [...new Set(input.selectedStoreIds || [])]
+      .filter((id) => Number.isInteger(id) && id > 0)
+      .slice(0, 50);
+   if (selected.length === 0)
+      throw pickupError("COURIER_PICKUP_INVALID", "Select at least one REDX pickup store to import.");
+   const byId = new Map((input.stores || []).map((s) => [s.id, s]));
+   const created: any[] = [];
+   const skipped: { storeId: number; reason: string }[] = [];
+   for (const storeId of selected) {
+      const store = byId.get(storeId);
+      if (!store) {
+         skipped.push({ storeId, reason: "Store was not in the provider list just fetched." });
+         continue;
+      }
+      const existing = await db.courierPickupLocation.findFirst({
+         where: { isDeleted: false, redxPickupStoreId: storeId },
+         select: { id: true, name: true },
+      }).catch(() => null);
+      if (existing) {
+         skipped.push({ storeId, reason: `Already imported as "${existing.name}".` });
+         continue;
+      }
+      const mapped = mapRedxStoreToPickup(store);
+      try {
+         created.push(await createPickupLocation(mapped, actor, db));
+      } catch (err: any) {
+         if (err?.code === "COURIER_PICKUP_NAME_TAKEN") {
+            try {
+               created.push(await createPickupLocation(
+                  { ...mapped, name: `${mapped.name} (REDX ${storeId})`.slice(0, 100) },
+                  actor, db,
+               ));
+               continue;
+            } catch { /* fall through to skip */ }
+         }
+         skipped.push({ storeId, reason: err instanceof Error ? err.message : "Import failed." });
+      }
+   }
+   return { created, skipped };
+}

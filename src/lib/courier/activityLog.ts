@@ -399,6 +399,18 @@ function classifyAuditRow(row: any): InternalEntry | null {
             _switchKeys: switchKeys,
          };
       }
+      if (row.entityId === "courier-reconcile" && operation === "reconcile_run") {
+         return {
+            ...base,
+            category: "automation",
+            type: operation,
+            label: summary,
+            provider: null,
+            reference: null,
+            providerStatus: null,
+            result: actionResult,
+         };
+      }
       if (row.entityId === "courier-switches") {
          const switches = isPlainObject(changes.switches)
             ? changes.switches
@@ -495,6 +507,19 @@ function classifyAuditRow(row: any): InternalEntry | null {
             typeof changes.outcome === "string"
                ? changes.outcome
                : actionResult,
+      };
+   }
+
+   if (entityType === "COURIER_PICKUP_LOCATION") {
+      return {
+         ...base,
+         category: "settings",
+         type: operation ?? entityType,
+         label: summary,
+         provider: null,
+         reference: redactActivityText(row.entityCustomId, 80),
+         providerStatus: null,
+         result: actionResult,
       };
    }
 

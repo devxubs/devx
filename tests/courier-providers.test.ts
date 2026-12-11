@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 vi.mock("@src/lib/prisma", () => ({ prisma: {} }));
 import {
-   validateProviderInput, validateDeliveryConfig, ensureSeedProviders,
+   validateProviderInput, validateDeliveryConfig, findDuplicateProvider,
    activeManualProviderNames, providerReferenceCount,
 } from "@src/lib/courier/providers";
 
@@ -28,11 +28,15 @@ describe("dynamic courier providers", () => {
       expect(r.ok).toBe(true);
       if (r.ok) expect(r.value?.insideDhakaCharge).toBe(60);
    });
-   it("seeding is create-only and idempotent", async () => {
-      const upsert = vi.fn(async () => ({}));
-      await ensureSeedProviders({ courierProvider: { upsert } });
-      expect(upsert).toHaveBeenCalledTimes(2);
-      for (const call of upsert.mock.calls) expect((call as any)[0].update).toEqual({});
+   it("duplicate guard blocks name variants and second adapter row", async () => {
+      const db = { courierProvider: { findMany: async () => [
+         { id: "1", name: "Pathao", adapterId: "pathao", integrationType: "API" },
+         { id: "2", name: "Local Rider", adapterId: null, integrationType: "MANUAL" },
+      ] } };
+      expect(await findDuplicateProvider(db, { name: " pathao ", integrationType: "MANUAL" })).toMatch(/already exists/);
+      expect(await findDuplicateProvider(db, { name: "Pathao 2", integrationType: "API", adapterId: "pathao" })).toMatch(/adapter/);
+      expect(await findDuplicateProvider(db, { name: "Pathao", integrationType: "API", adapterId: "pathao" }, "1")).toBeNull();
+      expect(await findDuplicateProvider(db, { name: "New", integrationType: "MANUAL" })).toBeNull();
    });
    it("active manual names come from the database, blocked hidden", async () => {
       const db = { courierProvider: {

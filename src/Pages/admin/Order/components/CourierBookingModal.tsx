@@ -49,6 +49,13 @@ export default function CourierBookingModal({
    const [ecArea, setEcArea] = React.useState("");
    const [ecZip, setEcZip] = React.useState("");
    const [ttArea, setTtArea] = React.useState("");
+   const [pathaoCityId, setPathaoCityId] = React.useState("");
+   const [pathaoZoneId, setPathaoZoneId] = React.useState("");
+   const [pathaoAreaId, setPathaoAreaId] = React.useState("");
+   const [pathaoCities, setPathaoCities] = React.useState<any[]>([]);
+   const [pathaoZones, setPathaoZones] = React.useState<any[]>([]);
+   const [pathaoAreas, setPathaoAreas] = React.useState<any[]>([]);
+   const [pathaoLookupError, setPathaoLookupError] = React.useState<string | null>(null);
    const [note, setNote] = React.useState("");
    const [pickupLocationId, setPickupLocationId] = React.useState("");
    const [working, setWorking] = React.useState(false);
@@ -76,6 +83,27 @@ export default function CourierBookingModal({
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [order]);
+
+   const loadPathaoLocations = React.useCallback(async (level: string, parentId?: string) => {
+      try {
+         const qs = new URLSearchParams({ provider: "pathao", level, ...(parentId ? { parentId } : {}) });
+         const res = await fetch(`/api/courier/areas?${qs.toString()}`);
+         const data = await res.json().catch(() => ({}));
+         if (!res.ok) throw new Error(data?.error || "Pathao location lookup failed.");
+         setPathaoLookupError(null);
+         return Array.isArray(data.locations) ? data.locations : [];
+      } catch (err) {
+         setPathaoLookupError(err instanceof Error ? err.message : "Pathao location lookup failed.");
+         return [];
+      }
+   }, []);
+
+   React.useEffect(() => {
+      if (provider === "pathao" && pathaoCities.length === 0) {
+         loadPathaoLocations("city").then(setPathaoCities);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [provider]);
 
    React.useEffect(() => {
       if (!provider && options.bookableProviders.length > 0) {
@@ -111,6 +139,13 @@ export default function CourierBookingModal({
                   : {}),
                ...(provider === "taratari"
                   ? { recipientArea: ttArea.trim() }
+                  : {}),
+               ...(provider === "pathao"
+                  ? {
+                       recipientCityId: pathaoCityId ? Number(pathaoCityId) : null,
+                       recipientZoneId: pathaoZoneId ? Number(pathaoZoneId) : null,
+                       recipientAreaId: pathaoAreaId ? Number(pathaoAreaId) : null,
+                    }
                   : {}),
                note: note.trim() || null,
                pickupLocationId: pickupLocationId || null,
@@ -190,6 +225,9 @@ export default function CourierBookingModal({
                                  weightKg: Number(weightKg) || 1, codAmount: cod,
                                  recipientCity: ecCity || null, recipientThana: ecThana || null,
                                  recipientArea: ecArea || ttArea || null, recipientZip: ecZip || null,
+                                 recipientCityId: pathaoCityId ? Number(pathaoCityId) : null,
+                                 recipientZoneId: pathaoZoneId ? Number(pathaoZoneId) : null,
+                                 recipientAreaId: pathaoAreaId ? Number(pathaoAreaId) : null,
                               }),
                            });
                            const data = await res.json().catch(() => ({}));
@@ -240,6 +278,54 @@ export default function CourierBookingModal({
                         inputProps={provider === "pathao" ? { min: 0.5, max: 10, step: 0.1 } : { min: 0.1, step: 0.1 }}
                         helperText={provider === "pathao" ? `Default ${options.defaultParcelWeightKg ?? 1} kg. Allowed range 0.5–10 kg.` : `Default ${options.defaultParcelWeightKg ?? 1} kg.`}
                      />
+                  )}
+                  {provider === "pathao" && (
+                     <>
+                        <Typography variant="caption" color="text.secondary">
+                           Pathao recipient location (optional — leave
+                           unselected to let Pathao resolve from the
+                           address). Selecting city + zone also enables
+                           the Pathao delivery-charge quote.
+                        </Typography>
+                        {pathaoLookupError && (
+                           <Typography variant="caption" color="error">
+                              {pathaoLookupError} You can still book without a selection.
+                           </Typography>
+                        )}
+                        <TextField select label="Recipient city" size="small" fullWidth
+                           value={pathaoCityId}
+                           onChange={async (e) => {
+                              const v = e.target.value;
+                              setPathaoCityId(v); setPathaoZoneId(""); setPathaoAreaId("");
+                              setPathaoAreas([]);
+                              setPathaoZones(v ? await loadPathaoLocations("zone", v) : []);
+                           }}>
+                           <MenuItem value="">Auto-resolve from address</MenuItem>
+                           {pathaoCities.map((c: any) => (
+                              <MenuItem key={c.id} value={String(c.id)}>{c.name}</MenuItem>
+                           ))}
+                        </TextField>
+                        <TextField select label="Recipient zone" size="small" fullWidth
+                           value={pathaoZoneId} disabled={!pathaoCityId}
+                           onChange={async (e) => {
+                              const v = e.target.value;
+                              setPathaoZoneId(v); setPathaoAreaId("");
+                              setPathaoAreas(v ? await loadPathaoLocations("area", v) : []);
+                           }}>
+                           <MenuItem value="">Not selected</MenuItem>
+                           {pathaoZones.map((z: any) => (
+                              <MenuItem key={z.id} value={String(z.id)}>{z.name}</MenuItem>
+                           ))}
+                        </TextField>
+                        <TextField select label="Recipient area" size="small" fullWidth
+                           value={pathaoAreaId} disabled={!pathaoZoneId}
+                           onChange={(e) => setPathaoAreaId(e.target.value)}>
+                           <MenuItem value="">Not selected</MenuItem>
+                           {pathaoAreas.map((a: any) => (
+                              <MenuItem key={a.id} value={String(a.id)}>{a.name}</MenuItem>
+                           ))}
+                        </TextField>
+                     </>
                   )}
                   {provider === "ecourier" && (
                      <>

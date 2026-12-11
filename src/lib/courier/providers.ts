@@ -210,23 +210,36 @@ export async function recordConnectionTestResult(
    });
 }
 
-const SEED_PROVIDERS = [
-   { name: "Steadfast", displayName: "Steadfast Courier", integrationType: "API", adapterId: "steadfast", credentialKey: "steadfast", sortOrder: 0 },
-   { name: "Pathao", displayName: "Pathao Courier", integrationType: "API", adapterId: "pathao", credentialKey: "pathao", sortOrder: 1 },
-];
-
-/** Idempotent, create-only seeding. Never overwrites provider
- * settings or credentials. Safe when the table does not exist yet. */
-export async function ensureSeedProviders(db: any = prisma): Promise<void> {
-   try {
-      for (const seed of SEED_PROVIDERS) {
-         await db.courierProvider.upsert({
-            where: { name: seed.name },
-            update: {},
-            create: seed,
-         });
-      }
-   } catch { /* table not pushed yet — degrade silently */ }
+/**
+ * Duplicate provider guard (no schema change): the DB unique
+ * constraint covers the exact name only, so case/space variants
+ * and a second API row for the same adapter (which would share
+ * one credential set + verification state ambiguously) are
+ * rejected server-side. Returns a message or null. Historical
+ * duplicate rows are never rewritten — only new writes check.
+ */
+export async function findDuplicateProvider(
+   db: any,
+   data: { name?: unknown; adapterId?: unknown; integrationType?: unknown },
+   excludeId?: string,
+): Promise<string | null> {
+   const rows = await db.courierProvider.findMany({
+      select: { id: true, name: true, adapterId: true, integrationType: true },
+   });
+   const name = typeof data.name === "string" ? data.name.trim().toLowerCase() : null;
+   for (const row of rows) {
+      if (excludeId && row.id === excludeId) continue;
+      if (name && String(row.name ?? "").trim().toLowerCase() === name)
+         return `A courier named "${row.name}" already exists.`;
+      if (
+         data.integrationType === "API" &&
+         typeof data.adapterId === "string" &&
+         row.integrationType === "API" &&
+         row.adapterId === data.adapterId
+      )
+         return `An API courier for the "${data.adapterId}" adapter already exists ("${row.name}"). Each adapter can be added once — edit that courier instead.`;
+   }
+   return null;
 }
 
 export async function listProviders(db: any = prisma) {

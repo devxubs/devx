@@ -3,7 +3,7 @@ import { requireAdmin } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
 import { logProviderActivity } from "@src/lib/courier/activityAudit";
-import { listProviders, serializeProvider, validateProviderInput } from "@src/lib/courier/providers";
+import { findDuplicateProvider, listProviders, serializeProvider, validateProviderInput } from "@src/lib/courier/providers";
 import { verifiedApiAdapterIds } from "@src/lib/courier/verificationState";
 
 export async function GET(request: NextRequest) {
@@ -37,6 +37,8 @@ export async function POST(request: NextRequest) {
    const actor = auditActorFromContext(gate);
    try {
       // Provider row + activity audit commit together.
+      const duplicate = await findDuplicateProvider(prisma, validated.data);
+      if (duplicate) return NextResponse.json({ error: duplicate, code: "COURIER_PROVIDER_DUPLICATE" }, { status: 409 });
       const created = await prisma.$transaction(async (tx: any) => {
          const row = await tx.courierProvider.create({
             data: { ...validated.data, createdById: actor.id, createdByLabel: actor.label } as any,

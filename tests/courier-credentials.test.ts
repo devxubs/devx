@@ -119,7 +119,7 @@ describe("saving credentials (PUT semantics)", () => {
       expect(result.ok).toBe(true);
       const row = db.rows.get("pathao");
       expect(row).toBeTruthy();
-      for (const secret of Object.values(PATHAO_VALUES)) {
+      for (const secret of Object.values(PATHAO_VALUES).filter((v) => v.length > 4)) { // short ids like store "42" can occur by chance in hashes/dates
          expect(row.payload).not.toContain(secret);
       }
       if (result.ok) {
@@ -257,7 +257,7 @@ describe("saving credentials (PUT semantics)", () => {
          ],
       });
       const serialized = JSON.stringify(db.audits);
-      for (const secret of Object.values(PATHAO_VALUES)) {
+      for (const secret of Object.values(PATHAO_VALUES).filter((v) => v.length > 4)) { // short ids like store "42" can occur by chance in hashes/dates
          expect(serialized).not.toContain(secret);
       }
       // No from/to diff structure anywhere in the changes payload.
@@ -346,7 +346,7 @@ describe("resolution precedence and health axes", () => {
       seedRow(db, "pathao", PATHAO_VALUES);
       const health = await resolveProviderHealth("pathao", db, ENC_ENV);
       const serialized = JSON.stringify(health);
-      for (const secret of Object.values(PATHAO_VALUES)) {
+      for (const secret of Object.values(PATHAO_VALUES).filter((v) => v.length > 4)) { // short ids like store "42" can occur by chance in hashes/dates
          expect(serialized).not.toContain(secret);
       }
       expect(serialized).not.toContain(db.rows.get("pathao").payload);
@@ -531,19 +531,19 @@ describe("secret key protection (hardening)", () => {
    it("omitted or empty secret preserves the stored secret", async () => {
       const db = makeDb();
       await saveProviderCredentials(db, "steadfast",
-         { values: { STEADFAST_API_KEY: "api-1", STEADFAST_SECRET_KEY: "keep-me-secret" } },
+         { values: { STEADFAST_API_KEY: "api-key-1", STEADFAST_SECRET_KEY: "keep-me-secret" } },
          ACTOR, undefined, ENC_ENV);
       await saveProviderCredentials(db, "steadfast",
-         { values: { STEADFAST_API_KEY: "api-2", STEADFAST_SECRET_KEY: "" } },
+         { values: { STEADFAST_API_KEY: "api-key-2", STEADFAST_SECRET_KEY: "" } },
          ACTOR, undefined, ENC_ENV);
       const resolved = await resolveProviderConfig("steadfast", db, ENC_ENV);
-      expect(resolved?.config).toMatchObject({ apiKey: "api-2", secretKey: "keep-me-secret" });
+      expect(resolved?.config).toMatchObject({ apiKey: "api-key-2", secretKey: "keep-me-secret" });
    });
 
    it("new secret is encrypted at rest and resolves correctly", async () => {
       const db = makeDb();
       await saveProviderCredentials(db, "steadfast",
-         { values: { STEADFAST_API_KEY: "api-1", STEADFAST_SECRET_KEY: "brand-new-secret" } },
+         { values: { STEADFAST_API_KEY: "api-key-1", STEADFAST_SECRET_KEY: "brand-new-secret" } },
          ACTOR, undefined, ENC_ENV);
       const row = db.rows.get("steadfast");
       expect(row.payload).not.toContain("brand-new-secret");
@@ -624,7 +624,7 @@ describe("connection verification invalidation (Batch C)", () => {
          adapterId: "steadfast", lastTestAt: null, lastTestOk: null, lastTestMessage: null,
       });
       const result = await saveProviderCredentials(db, "steadfast",
-         { values: { STEADFAST_API_KEY: "api-1", STEADFAST_SECRET_KEY: "secret-1" } },
+         { values: { STEADFAST_API_KEY: "api-key-1", STEADFAST_SECRET_KEY: "secret-key-1" } },
          ACTOR, undefined, ENC_ENV);
       expect(result.ok).toBe(true);
       expect(db.providerRows.get("steadfast").lastTestOk).toBeNull();

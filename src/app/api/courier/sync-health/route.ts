@@ -6,6 +6,7 @@ import { prisma } from "@src/lib/prisma";
 import { getAllProviderHealth } from "@src/lib/courier/credentials";
 import {
    buildSyncHealth,
+   deriveLastCronRun,
    webhookDeadLetters,
    type SyncProviderId,
    type WebhookAuditEntry,
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
    );
    if (limited) return limited;
 
-   const [scannedShipments, health, scannedAuditRows] = await Promise.all([
+   const [scannedShipments, health, scannedAuditRows, reconcileRows] = await Promise.all([
       prisma.courierShipment.findMany({
          orderBy: { createdAt: "desc" },
          take: 2001,
@@ -46,6 +47,12 @@ export async function GET(request: NextRequest) {
             entityId: true, entityCustomId: true,
             changes: true, createdAt: true,
          },
+      }).catch(() => []),
+      prisma.auditLog.findMany({
+         where: { entityType: "SETTING", entityId: "courier-reconcile" },
+         orderBy: { createdAt: "desc" },
+         take: 5,
+         select: { changes: true, createdAt: true },
       }).catch(() => []),
    ]);
 
@@ -80,6 +87,7 @@ export async function GET(request: NextRequest) {
       // scheduler itself cannot be verified from inside the app
       // and is never claimed here.
       cronSecretConfigured: Boolean(process.env.CRON_SECRET?.trim()),
+      lastCronRun: deriveLastCronRun(reconcileRows as any[]),
       scannedShipments: shipments.length,
       scanTruncated,
       generatedAt: new Date().toISOString(),

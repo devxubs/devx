@@ -44,6 +44,10 @@ export interface CreateConsignmentInput {
    recipientArea?: string;
    recipientZip?: string;
    packageCode?: string;
+   /** Exchange parcel flag — only sent where the provider
+    * documents it (Taratari `exchange`). Never invented for
+    * providers without a documented field (eCourier v5.5). */
+   exchange?: boolean;
 }
 
 export interface CreateConsignmentResult {

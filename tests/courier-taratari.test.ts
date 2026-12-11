@@ -729,7 +729,12 @@ describe("Taratari credential storage", () => {
                rows.set(where.provider, row);
                return row;
             },
-            updateMany: async () => ({ count: 0 }),
+            updateMany: async ({ where, data }: any) => {
+               const row = rows.get(where.provider);
+               if (!row || row.payload !== where.payload) return { count: 0 };
+               Object.assign(row, data, { updatedAt: new Date() });
+               return { count: 1 };
+            },
          },
          auditLog: { create: async ({ data }: any) => data },
          $transaction: async (fn: any) => fn(db),

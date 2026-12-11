@@ -161,6 +161,42 @@ export function buildSyncHealth(input: {
    });
 }
 
+export interface LastCronRun {
+   /** ISO time of the last recorded reconcile run, or null. */
+   lastRunAt: string | null;
+   /** cron | admin | null (unknown / never recorded). */
+   source: "cron" | "admin" | null;
+   /** Honest label: never recorded != never scheduled. */
+   label: string;
+}
+
+/**
+ * Last reconcile run from existing audit rows
+ * (entityType SETTING, entityId "courier-reconcile", written by
+ * the reconcile route). No row = "no run recorded" — the
+ * scheduler itself cannot be verified from inside the app.
+ */
+export function deriveLastCronRun(
+   rows: Array<{ createdAt: string | Date; changes?: any }> | null | undefined,
+): LastCronRun {
+   const sorted = [...(rows || [])]
+      .filter((r) => r?.changes?.operation === "reconcile_run")
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+   const latest = sorted[0];
+   if (!latest)
+      return {
+         lastRunAt: null,
+         source: null,
+         label: "No reconcile run recorded yet (scheduler deployment cannot be verified from inside the app).",
+      };
+   const source = latest.changes?.source === "cron" ? "cron" : latest.changes?.source === "admin" ? "admin" : null;
+   return {
+      lastRunAt: new Date(latest.createdAt).toISOString(),
+      source,
+      label: source === "cron" ? "Last run by scheduled cron" : source === "admin" ? "Last run manually by an admin (cron not proven)" : "Last reconcile run recorded",
+   };
+}
+
 /** Dead-letter visibility: failed/rejected webhook deliveries
  * from audit rows. Payloads/tokens are never stored or shown;
  * recovery is a status refresh/reconcile, never payload replay. */

@@ -128,6 +128,38 @@ export async function processSteadfastWebhook(
  * reconciliation against the provider, never payload replay
  * (the payload is deliberately not stored).
  */
+/**
+ * Rejected-webhook audit flood guard: identical
+ * provider+outcome(+consignment) rows are sampled — at most
+ * one row per key per window per process, with a suppressed
+ * count folded into the next written row. A flood of bad-auth
+ * deliveries therefore cannot fill the audit table, while the
+ * first occurrence and periodic summaries stay visible.
+ * In-process only (documented): each instance samples
+ * independently, which still bounds growth per instance.
+ */
+export const WEBHOOK_AUDIT_SAMPLE_WINDOW_MS = 60_000;
+const webhookAuditSample = new Map<string, { lastAt: number; suppressed: number }>();
+export function shouldRecordWebhookOutcome(
+   key: string,
+   now: number = Date.now(),
+): { record: boolean; suppressed: number } {
+   const entry = webhookAuditSample.get(key);
+   if (!entry || now - entry.lastAt >= WEBHOOK_AUDIT_SAMPLE_WINDOW_MS) {
+      const suppressed = entry?.suppressed ?? 0;
+      webhookAuditSample.set(key, { lastAt: now, suppressed: 0 });
+      // Bound the map itself.
+      if (webhookAuditSample.size > 500) {
+         for (const [k, v] of webhookAuditSample)
+            if (now - v.lastAt >= WEBHOOK_AUDIT_SAMPLE_WINDOW_MS) webhookAuditSample.delete(k);
+      }
+      return { record: true, suppressed };
+   }
+   entry.suppressed += 1;
+   return { record: false, suppressed: entry.suppressed };
+}
+export function resetWebhookAuditSampling(): void { webhookAuditSample.clear(); }
+
 export async function recordWebhookOutcome(
    db: any,
    provider: string,
@@ -138,6 +170,10 @@ export async function recordWebhookOutcome(
       | "processing_failed",
    consignmentId?: string | null,
 ): Promise<void> {
+   const sample = shouldRecordWebhookOutcome(
+      `${provider}:${outcome}:${consignmentId ?? ""}`,
+   );
+   if (!sample.record) return;
    try {
       await db?.auditLog?.create({
          data: {
@@ -148,7 +184,7 @@ export async function recordWebhookOutcome(
             entityId: provider,
             entityCustomId: consignmentId ? String(consignmentId).slice(0, 64) : null,
             summary: `${provider} webhook ${outcome.replace(/_/g, " ")}`,
-            changes: { provider, outcome },
+            changes: { provider, outcome, ...(sample.suppressed > 0 ? { suppressedSinceLast: sample.suppressed } : {}) },
          },
       });
    } catch {
@@ -198,7 +234,7 @@ async function processProviderWebhook(
             data: {
                shipmentId: shipment.id,
                type: "WEBHOOK_DUPLICATE",
-               providerStatus: payload.status,
+               providerStatus: String(payload.status).slice(0, 100),
                detail: { webhookKey },
             },
          });

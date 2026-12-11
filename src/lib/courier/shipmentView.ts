@@ -54,7 +54,6 @@ const EVENT_LABELS: Record<string, string> = {
    AUTO_RETRY_ATTEMPTED: "Automatic retry attempted",
    AUTO_RETRY_SUCCEEDED: "Automatic retry succeeded",
    AUTO_RETRY_FAILED: "Automatic retry failed",
-   STAFF_NOTE: "Staff note",
 };
 
 export function courierEventLabel(type: string): string {

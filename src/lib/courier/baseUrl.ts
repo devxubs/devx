@@ -158,6 +158,37 @@ function checkParsed(
    };
 }
 
+export type CourierEnvironment = "sandbox" | "live" | "unknown";
+
+/**
+ * Sandbox/live classification from the effective base URL host
+ * only. Known sandbox/staging hosts => "sandbox"; known
+ * production hosts => "live"; anything else (untrusted, empty,
+ * unparseable) => "unknown" — never guessed. Steadfast and
+ * Taratari document no sandbox host, so their only trusted host
+ * is live.
+ */
+const SANDBOX_HOSTS = new Set([
+   "courier-api-sandbox.pathao.com",
+   "sandbox.redx.com.bd",
+   "staging.ecourier.com.bd",
+]);
+const LIVE_HOSTS = new Set([
+   "portal.packzy.com",
+   "api-hermes.pathao.com",
+   "openapi.redx.com.bd",
+   "backoffice.ecourier.com.bd",
+   "taratariexpress.com.bd",
+]);
+export function courierEnvironmentForBaseUrl(raw: unknown): CourierEnvironment {
+   if (typeof raw !== "string" || !raw.trim()) return "unknown";
+   let host: string;
+   try { host = new URL(raw.trim()).hostname.toLowerCase(); } catch { return "unknown"; }
+   if (SANDBOX_HOSTS.has(host)) return "sandbox";
+   if (LIVE_HOSTS.has(host)) return "live";
+   return "unknown";
+}
+
 /** Boolean convenience for health reporting. */
 export function isCourierBaseUrlTrusted(
    provider: CourierProviderId,

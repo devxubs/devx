@@ -38,6 +38,21 @@ export default function CourierShipmentPanel({
    const [exceptionNote, setExceptionNote] = React.useState<Record<string, string>>({});
    const [manualReturnReason, setManualReturnReason] = React.useState<Record<string, string>>({});
    const [exchangeNote, setExchangeNote] = React.useState<Record<string, string>>({});
+   const [exchangeFields, setExchangeFields] = React.useState<Record<string, Record<string, string>>>({});
+   // Per-attempt exchange idempotency keys: one key per exchange
+   // attempt (stable across a double-click/retry of the SAME
+   // attempt, rotated after a completed attempt so a second,
+   // distinct exchange is never swallowed by the first).
+   const exchangeKeys = React.useRef<Record<string, string>>({});
+   const exchangeKeyFor = (shipmentId: string) => {
+      if (!exchangeKeys.current[shipmentId]) {
+         exchangeKeys.current[shipmentId] =
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+               ? `panel-${crypto.randomUUID()}`
+               : `panel-${shipmentId}-${Date.now()}`;
+      }
+      return exchangeKeys.current[shipmentId];
+   };
 
    const load = React.useCallback(async () => {
       if (!order) return;
@@ -78,9 +93,11 @@ export default function CourierShipmentPanel({
          const data = await res.json().catch(() => ({}));
          if (!res.ok) throw new Error(data?.error || "Action failed.");
          await load();
+         return true;
       } catch (err) {
          toast.error(err instanceof Error ? err.message : "Action failed.");
          await load();
+         return false;
       } finally {
          setWorkingId(null);
       }
@@ -437,19 +454,46 @@ export default function CourierShipmentPanel({
                         {terminal && s.bookingState === "BOOKED" && (
                            <Stack spacing={1}>
                               <Typography variant="caption" color="text.secondary">
-                                 Exchange: book a linked replacement shipment with the same provider. Duplicate-safe; original history preserved. Delivered orders need Admin confirmation.
+                                 Exchange: book a linked replacement shipment with the same provider. Duplicate-safe per attempt; original history preserved. Delivered orders need Admin confirmation.
+                                 {s.provider === "ecourier" ? " eCourier exchange reuses the original recipient city/thana/area/zip unless you override them below." : ""}
+                                 {s.provider === "taratari" ? " Taratari exchange reuses the original recipient area unless overridden, and is sent with the documented exchange flag." : ""}
                               </Typography>
+                              {s.provider === "ecourier" && (
+                                 <Stack direction="row" spacing={1} flexWrap="wrap">
+                                    {([["recipientCity", "City"], ["recipientThana", "Thana"], ["recipientArea", "Area"], ["recipientZip", "Zip"]] as const).map(([key, label]) => (
+                                       <TextField key={key} size="small" label={`${label} (override)`}
+                                          value={exchangeFields[s.id]?.[key] || ""}
+                                          inputProps={{ maxLength: 40 }}
+                                          onChange={(e) => setExchangeFields((prev) => ({ ...prev, [s.id]: { ...(prev[s.id] || {}), [key]: e.target.value } }))} />
+                                    ))}
+                                 </Stack>
+                              )}
+                              {s.provider === "taratari" && (
+                                 <TextField size="small" label="Recipient area (override)"
+                                    value={exchangeFields[s.id]?.recipientArea || ""}
+                                    onChange={(e) => setExchangeFields((prev) => ({ ...prev, [s.id]: { ...(prev[s.id] || {}), recipientArea: e.target.value } }))} />
+                              )}
                               <Stack direction="row" spacing={1} flexWrap="wrap">
                                  <TextField size="small" label="Exchange note (optional)" sx={{ flex: 1 }}
                                     value={exchangeNote[s.id] || ""}
                                     onChange={(e) => setExchangeNote((prev) => ({ ...prev, [s.id]: e.target.value }))} />
                                  <Button size="small" variant="outlined" disabled={workingId === s.id}
-                                    onClick={() => act(s.id, {
-                                       action: "exchange-book",
-                                       exchangeKey: exchangeNote[s.id]?.trim() ? `panel-${s.id}` : `panel-${s.id}`,
-                                       note: exchangeNote[s.id] || null,
-                                       adminConfirmedRebook: true,
-                                    })}>
+                                    onClick={async () => {
+                                       const fields = exchangeFields[s.id] || {};
+                                       const ok = await act(s.id, {
+                                          action: "exchange-book",
+                                          exchangeKey: exchangeKeyFor(s.id),
+                                          note: exchangeNote[s.id] || null,
+                                          adminConfirmedRebook: true,
+                                          ...(fields.recipientCity?.trim() ? { recipientCity: fields.recipientCity.trim() } : {}),
+                                          ...(fields.recipientThana?.trim() ? { recipientThana: fields.recipientThana.trim() } : {}),
+                                          ...(fields.recipientArea?.trim() ? { recipientArea: fields.recipientArea.trim() } : {}),
+                                          ...(fields.recipientZip?.trim() ? { recipientZip: fields.recipientZip.trim() } : {}),
+                                       });
+                                       // Rotate after a completed attempt:
+                                       // the next exchange is a new parcel.
+                                       if (ok) delete exchangeKeys.current[s.id];
+                                    }}>
                                     Book exchange shipment
                                  </Button>
                               </Stack>
