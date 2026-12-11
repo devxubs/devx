@@ -38,6 +38,7 @@ import {
 } from "@src/lib/courierSubmission";
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
+import DateRangePickerCustom from "@src/components/DateRange";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
 
 export interface CourierProviderEdit {
@@ -224,9 +225,7 @@ function EncryptionNotice({
                   {keyConfigured
                      ? "COURIER_ENCRYPTION_KEY is set on the server but is not a valid base64-encoded 32-byte key, so credentials cannot be stored in the app."
                      : "COURIER_ENCRYPTION_KEY is not set on the server, so credentials cannot be stored in the app."}{" "}
-                  The server administrator must set it in the server
-                  environment and restart. Providers configured through
-                  environment variables are unaffected.
+                  Set it in the server environment and restart. Env-configured providers are unaffected.
                </Typography>
                <Typography
                   variant="caption"
@@ -285,7 +284,7 @@ function ProviderSettingsForm({
    const invoicePrefix = edit?.invoicePrefix ?? dc.invoicePrefix ?? "";
    return (
       <Stack spacing={1.25} sx={{ pt: 1 }}>
-         <SettingsField label="Invoice Prefix" helper="Tokens: {order_date}, {id_mask}. Prepended to the order reference.">
+         <SettingsField label="Invoice Prefix" helper="Tokens: {order_date}, {id_mask}">
             <TextField size="small" fullWidth value={invoicePrefix}
                onChange={(e) => onEditChange(provider, e.target.value)} />
          </SettingsField>
@@ -305,13 +304,6 @@ const ACTIVITY_CATEGORY_OPTIONS = [
    { value: "settings", name: "Settings" },
    { value: "other", name: "Other" },
 ];
-
-const COURIER_SECTIONS = [
-   ["overview", "Overview"], ["providers", "Providers"], ["general", "General"],
-   ["live-booking", "Live Booking"],
-   ["pickup-warehouse", "Pickup & Warehouse"], ["cod-charges", "COD & Charges"],
-   ["tracking-status", "Tracking & Status"],
-] as const;
 
 export default function CourierTab({ values, onConfigChange, providerEdits, onProviderEditChange }: CourierTabProps) {
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
@@ -333,7 +325,6 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
    const [providerError, setProviderError] = useState<string | null>(null);
    const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
    const [togglingProvider, setTogglingProvider] = useState<string | null>(null);
-   const [activeSection, setActiveSection] = useState<string>("overview");
    const [activity, setActivity] = useState<any[] | null>(null);
    const [activityTotal, setActivityTotal] = useState(0);
    const [activityTruncated, setActivityTruncated] = useState(false);
@@ -588,10 +579,10 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
    );
    const encryptionReady = credentials?.encryption.keyValid === true;
    const overview = [
-      { label: "Registered providers", value: COURIER_REGISTRY_NAMES.length, caption: "Names in the provider registry" },
-      { label: "Supported API providers", value: Object.keys(API_REGISTRY_ADAPTER_IDS).length, caption: "With a verified adapter" },
-      { label: "Configured", value: status ? providers.filter((x) => x.configured).length : null, caption: "Complete credential set present" },
-      { label: "Connection verified", value: visibleProviders.filter((x) => x.verificationCurrent === true).length, caption: "Verified for current configuration" },
+      { label: "Registered providers", value: COURIER_REGISTRY_NAMES.length, caption: "" },
+      { label: "Supported API providers", value: Object.keys(API_REGISTRY_ADAPTER_IDS).length, caption: "" },
+      { label: "Configured", value: status ? providers.filter((x) => x.configured).length : null, caption: "" },
+      { label: "Connection verified", value: visibleProviders.filter((x) => x.verificationCurrent === true).length, caption: "" },
       { label: "Enabled for booking", value: status ? providers.filter((x) => x.bookingEnabled && status.liveBookingEnabled).length : null, caption: status?.liveBookingEnabled ? "Global + provider switch on" : "Global live booking is off" },
    ];
    const activeHealth = configureProvider
@@ -600,22 +591,9 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
 
    return (
       <Stack spacing={2.5}>
-         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap
-            sx={{ position: "sticky", top: 0, zIndex: 2, py: 1, bgcolor: "background.paper" }}>
-            {COURIER_SECTIONS.map(([id, label]) => (
-               <Chip key={id} label={label} size="small" clickable
-                  color={activeSection === id ? "primary" : "default"}
-                  variant={activeSection === id ? "filled" : "outlined"}
-                  onClick={() => {
-                     setActiveSection(id);
-                     document.getElementById(`courier-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }} />
-            ))}
-         </Stack>
-
-         <Stack spacing={1.5} id="courier-overview" sx={{ scrollMarginTop: 96 }}>
+         <Stack spacing={1.5} id="courier-overview">
             <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
-               <SectionHeader title="Overview" description="Registered, supported, configured, verified and booking-enabled are separate states." />
+               <SectionHeader title="Overview" />
                <Button size="small" variant="outlined" sx={actionButtonSx}
                   onClick={() => { setActivityOpen(true); void loadActivity(0); }}>
                   <Icon icon="solar:chart-2-bold" /> Activity Logs
@@ -629,7 +607,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   <Box key={card.label} sx={{ flex: "1 1 150px", maxWidth: 220, border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.75, py: 1.5 }}>
                      <Typography variant="caption" color="text.secondary" fontWeight={600}>{card.label}</Typography>
                      <Typography variant="h5" fontWeight={700} lineHeight={1.2}>{card.value ?? "—"}</Typography>
-                     <Typography variant="caption" color="text.secondary">{card.caption}</Typography>
+                     {card.caption && <Typography variant="caption" color="text.secondary">{card.caption}</Typography>}
                   </Box>
                ))}
             </Box>
@@ -638,9 +616,9 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Divider />
 
          {/* ── Dynamic Courier Providers ─────────────────────── */}
-         <Stack spacing={1.5} id="courier-providers" sx={{ scrollMarginTop: 96 }}>
+         <Stack spacing={1.5} id="courier-providers">
             <Stack direction="row" justifyContent="space-between" alignItems="center">
-               <SectionHeader title="Courier Providers" description="Manage your courier integrations." />
+               <SectionHeader title="Courier Providers" />
                {credentials && (
                   <Button variant="contained" size="small" sx={actionButtonSx}
                      onClick={() => setProviderModal({ provider: null, readOnly: false })}>
@@ -718,7 +696,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                               )}
                               {isApi && !configured && (
                                  <Typography variant="caption" color="text.secondary">
-                                    Complete the required configuration to enable activation.
+                                    Configure credentials to activate.
                                  </Typography>
                               )}
                               {credentials && (
@@ -762,17 +740,17 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Divider />
 
          {/* ── Delivery Defaults ─────────────────────────────── */}
-         <Stack spacing={1.5} id="courier-general" sx={{ scrollMarginTop: 96 }}>
+         <Stack spacing={1.5} id="courier-general">
             <SectionHeader
                title="General Courier Settings"
-               description="Changes apply when Settings are saved."
+
             />
             <Typography variant="caption" fontWeight={700} color="text.secondary">MODULE</Typography>
             <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ maxWidth: 440 }}>
                <Box>
                   <Typography variant="body2" fontWeight={600}>Enable Courier Module</Typography>
                   <Typography variant="caption" color="text.secondary">
-                     When off, API booking is disabled. Courier assignment remains available.
+                     Off: API booking disabled; assignment still available.
                   </Typography>
                </Box>
                <CustomSwitch
@@ -783,7 +761,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
             <Typography variant="caption" fontWeight={700} color="text.secondary">DEFAULTS</Typography>
             <SettingsField
                label="Default Courier"
-               helper="Pre-selected in the bulk courier dialog. Leave empty for no pre-selection."
+               helper="Bulk dialog pre-selection."
             >
                <CustomAutocomplete
                   arrow
@@ -798,7 +776,6 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
             </SettingsField>
             <SettingsField
                label="Default Courier Status"
-               helper="Pre-selected in the bulk courier dialog."
             >
                <CustomAutocomplete
                   arrow
@@ -817,12 +794,12 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                />
             </SettingsField>
             <Typography variant="caption" fontWeight={700} color="text.secondary">BOOKING DEFAULTS</Typography>
-            <SettingsField label="Default Courier Note" helper="Pre-filled note when booking.">
+            <SettingsField label="Default Courier Note">
                <TextField size="small" fullWidth value={values.customConfig?.defaultCourierNote ?? ""}
                   onChange={(e) => onConfigChange("defaultCourierNote", e.target.value)}
                   inputProps={{ maxLength: 480 }} />
             </SettingsField>
-            <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg. Pre-filled in the booking dialog.">
+            <SettingsField label="Default Parcel Weight (kg)" helper="0.5–10 kg">
                   <TextField size="small" fullWidth type="number"
                      value={values.customConfig?.defaultParcelWeightKg ?? ""}
                      onChange={(e) => onConfigChange("defaultParcelWeightKg", e.target.value === "" ? null : Number(e.target.value))}
@@ -831,7 +808,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ maxWidth: 440 }}>
                   <Box>
                      <Typography variant="body2" fontWeight={600}>Send Item Description</Typography>
-                     <Typography variant="caption" color="text.secondary">Include product names in API bookings.</Typography>
+                     <Typography variant="caption" color="text.secondary">Product names in bookings.</Typography>
                   </Box>
                   <CustomSwitch
                      checked={values.customConfig?.defaultSendItemDescription === true}
@@ -844,25 +821,24 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
 
 
          {/* ── Live Booking switches (Phase C2, admin only) ── */}
-         <Stack spacing={1.5} id="courier-live-booking" sx={{ scrollMarginTop: 96 }}>
+         <Stack spacing={1.5} id="courier-live-booking">
             <SectionHeader
                title="Live API Booking"
                description="Booking is manual per order. All switches default off and are admin-controlled."
             />
             {credentials === null ? (
                <Typography variant="caption" color="text.secondary">
-                  Only an administrator can view or change live booking
-                  switches.
+                  Admin only.
                </Typography>
             ) : (
                <Stack spacing={1}>
                   {([
-                     ["courierLiveBookingEnabled", null, "Global live booking", "Master switch for all API courier booking."],
-                     ["courierBookingEnabledSteadfast", "steadfast", "Steadfast booking", "Allow live Steadfast bookings."],
-                     ["courierBookingEnabledPathao", "pathao", "Pathao booking", "Allow live Pathao bookings."],
-                     ["courierBookingEnabledRedx", "redx", "REDX booking", "Allow live REDX bookings."],
-                     ["courierBookingEnabledEcourier", "ecourier", "eCourier booking", "Allow live eCourier bookings."],
-                     ["courierBookingEnabledTaratari", "taratari", "Taratari Express booking", "Allow live Taratari Express bookings. Create-only: no status sync — shipments stay active until manual resolution."],
+                     ["courierLiveBookingEnabled", null, "Global live booking", "Master switch."],
+                     ["courierBookingEnabledSteadfast", "steadfast", "Steadfast booking", ""],
+                     ["courierBookingEnabledPathao", "pathao", "Pathao booking", ""],
+                     ["courierBookingEnabledRedx", "redx", "REDX booking", ""],
+                     ["courierBookingEnabledEcourier", "ecourier", "eCourier booking", ""],
+                     ["courierBookingEnabledTaratari", "taratari", "Taratari Express booking", "Create-only: no status sync; manual resolution required."],
                   ] as [string, string | null, string, string][]).map(([key, adapterId, label, helper]) => {
                      const checked = values.customConfig?.[key] === true;
                      // Rule 9.3 presentation: server enforces on
@@ -918,9 +894,9 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
 
          <Divider />
 
-         <Stack spacing={1.5} id="courier-pickup-warehouse" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="Pickup & Warehouse" description="Pickup locations supply the Pathao Store ID and REDX pickup store/area IDs sent at booking. Other providers have no pickup field — the record is reference only. Selecting a location without the required provider ID fails booking clearly; no location keeps legacy behavior." />
-            {pickupUnavailable && <Typography variant="caption" color="warning.main">Pickup locations are not available yet — the approved database update has not been applied.</Typography>}
+         <Stack spacing={1.5} id="courier-pickup-warehouse">
+            <SectionHeader title="Pickup & Warehouse" description="Pathao/REDX IDs are sent at booking; other providers: reference only. Missing required ID fails booking." />
+            {pickupUnavailable && <Typography variant="caption" color="warning.main">Pickup locations unavailable — database update not applied.</Typography>}
             {pickupLocations === null ? (
                <Typography variant="caption" color="text.secondary">Loading pickup locations…</Typography>
             ) : pickupLocations.length === 0 ? (
@@ -935,7 +911,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      <Chip size="small" variant="outlined" label={loc.redxPickupAreaId ? `REDX area ${loc.redxPickupAreaId}` : "REDX area —"} />
                   </Stack>
                   <Typography variant="caption" color="text.secondary" component="p">
-                     {[loc.contactPerson, loc.phone, loc.address, loc.area, loc.city, loc.district, loc.postcode].filter(Boolean).join(" · ") || "No contact/address details recorded."}
+                     {[loc.contactPerson, loc.phone, loc.address, loc.area, loc.city, loc.district, loc.postcode].filter(Boolean).join(" · ") || "—"}
                   </Typography>
                   {credentials && (
                      <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
@@ -971,20 +947,20 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   </Stack>
                </Stack>
             )}
-            <Typography variant="caption" color="text.secondary">Existing warehouses (read-only reference): {(warehouses ?? []).map((w: any) => w.name).join(", ") || "none recorded"}.</Typography>
+            <Typography variant="caption" color="text.secondary">Warehouses: {(warehouses ?? []).map((w: any) => w.name).join(", ") || "none recorded"}.</Typography>
          </Stack>
 
          <Divider />
 
-         <Stack spacing={1.5} id="courier-cod-charges" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="COD & Charges" description="Reference only — never changes order totals, invoices or balances." />
+         <Stack spacing={1.5} id="courier-cod-charges">
+            <SectionHeader title="COD & Charges" description="Reference only — does not change totals." />
             <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.75, maxWidth: 640 }}>
                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                   <Icon icon="solar:banknote-2-bold" size="18px" />
                   <Typography variant="subtitle2" fontWeight={700}>COD reference</Typography>
                   <Chip size="small" variant="outlined" label="Informational" />
                </Stack>
-               <SettingsField label="Default COD Charge (%)" helper="Informational reference only.">
+               <SettingsField label="Default COD Charge (%)">
                   <TextField size="small" fullWidth type="number"
                      value={values.customConfig?.defaultCodChargePercent ?? ""}
                      onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
@@ -1007,15 +983,15 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   </Stack>
                ))}
                <Typography variant="caption" color="text.secondary" component="p" sx={{ px: 1.75, py: 1.25, borderTop: "1px solid", borderColor: "divider" }}>
-                  Inside/outside-Dhaka, return and exchange charges are not configured — unavailable, never zero.
+                  Dhaka/return/exchange charges: unavailable.
                </Typography>
             </Box>
          </Stack>
 
          <Divider />
 
-         <Stack spacing={1.5} id="courier-tracking-status" sx={{ scrollMarginTop: 96 }}>
-            <SectionHeader title="Tracking & Status" description="Verified capability metadata. Status mapping is fixed — not configurable." />
+         <Stack spacing={1.5} id="courier-tracking-status">
+            <SectionHeader title="Tracking & Status" />
             <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden", maxWidth: 720 }}>
                {providerTrackingView().map((row, index) => (
                   <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
@@ -1032,20 +1008,17 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   </Stack>
                ))}
             </Box>
-            <Typography variant="caption" color="text.secondary">
-               Taratari Express is create-only. No provider has verified ETA support.
-            </Typography>
          </Stack>
 
          <Divider />
          <CustomModal open={activityOpen} onClose={() => setActivityOpen(false)} closeIcon size="lg"
             title="Courier Activity Logs">
             <Stack spacing={1.5} sx={{ maxHeight: "75vh", overflowY: "auto", pr: 0.5, py: 0.5 }}>
-            <SectionHeader title="Activity Logs" description="Persisted shipment events and courier audit records, including assignment, provider, automation and switch history. Coverage is partial — history from before activity auditing, or beyond the scanned window, may have no rows." />
+            <Stack direction="row" spacing={1} alignItems="center"><Chip size="small" variant="outlined" label="Partial coverage" /><Typography variant="caption" color="text.secondary">{activityTotal} records</Typography></Stack>
             {activitySummary && activityTotal > 0 && (
                <Stack spacing={1.5}>
                   <Box>
-                     <Typography variant="caption" fontWeight={700} color="text.secondary">ACTIVITY VOLUME (RECENT DAYS, FILTERED)</Typography>
+                     <Typography variant="caption" fontWeight={700} color="text.secondary">VOLUME BY DAY</Typography>
                      <Box sx={{ display: "flex", alignItems: "flex-end", gap: 0.75, height: 96, mt: 1, overflowX: "auto", pb: 0.5 }}>
                         {(activitySummary.byDay ?? []).map((d: any) => {
                            const max = Math.max(1, ...(activitySummary.byDay ?? []).map((x: any) => x.count));
@@ -1114,20 +1087,22 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      }}
                   />
                </Box>
-               <Box sx={{ width: 160 }}>
-                  <Typography variant="caption" color="text.secondary" component="p">From</Typography>
-                  <TextField size="small" fullWidth type="date" value={activityFrom}
-                     onChange={(e) => {
-                        setActivityFrom(e.target.value);
-                        void loadActivity(0, { from: e.target.value });
-                     }} />
-               </Box>
-               <Box sx={{ width: 160 }}>
-                  <Typography variant="caption" color="text.secondary" component="p">To</Typography>
-                  <TextField size="small" fullWidth type="date" value={activityTo}
-                     onChange={(e) => {
-                        setActivityTo(e.target.value);
-                        void loadActivity(0, { to: e.target.value });
+               <Box sx={{ width: 280, maxWidth: "100%" }}>
+                  <Typography variant="caption" color="text.secondary" component="p">Date range</Typography>
+                  <DateRangePickerCustom size="small" title="Select date range"
+                     value={[
+                        activityFrom ? new Date(`${activityFrom}T00:00:00`) : null,
+                        activityTo ? new Date(`${activityTo}T00:00:00`) : null,
+                     ]}
+                     onChange={([start, end]) => {
+                        const fmt = (d: Date | null) => d
+                           ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+                           : "";
+                        const from = fmt(start);
+                        const to = fmt(end);
+                        setActivityFrom(from);
+                        setActivityTo(to);
+                        void loadActivity(0, { from, to });
                      }} />
                </Box>
                {activityFiltersActive && (
@@ -1165,7 +1140,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                </Typography>
             )}
             {(activity ?? []).map((entry: any) => (
-               <Stack key={entry.id} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: 720 }}>
+               <Stack key={entry.id} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.25, py: 0.75 }}>
                   <Typography variant="body2" sx={{ flex: 1, minWidth: 180 }}>{entry.label}</Typography>
                   {entry.category && <Chip size="small" variant="outlined" label={entry.category} />}
                   {entry.provider && <Chip size="small" variant="outlined" label={entry.provider} />}
@@ -1180,7 +1155,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
             ))}
             {activity !== null && activity.length > 0 && (
                <Typography variant="caption" color="text.secondary">
-                  Showing {activity.length} of {activityTotal}{activityTruncated ? " in the scanned window — older activity may exist beyond it" : ""}.
+                  {activity.length} of {activityTotal}{activityTruncated ? " (scanned window)" : ""}
                </Typography>
             )}
             {activity !== null && activity.length < activityTotal && (

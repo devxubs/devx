@@ -499,12 +499,18 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).toContain("ACTIVITY_CATEGORY_OPTIONS");
       expect(tab).toContain("Clear filters");
       expect(tab).toContain("No courier activity matches these filters.");
-      expect(tab).toContain("Coverage is partial");
-      expect(tab).toContain("older activity may exist beyond it");
+      expect(tab).toContain("Partial coverage");
+      expect(tab).toContain("scanned window");
       expect(tab).toContain("Loading activity");
       expect(tab).toContain("Load more");
-      expect(tab).toContain("ACTIVITY VOLUME");
+      expect(tab).toContain("VOLUME BY DAY");
       expect(tab).not.toContain('"api-configuration"');
       expect(tab).not.toContain('id="courier-notifications"');
+      expect(tab).toContain("DateRangePickerCustom");
+      expect(tab).not.toContain('type="date"');
+      expect(tab).not.toContain("COURIER_SECTIONS");
+      expect(tab).not.toContain("scrollIntoView");
+      for (const id of ["overview","providers","general","live-booking","pickup-warehouse","cod-charges","tracking-status"])
+         expect(tab).toContain(`id="courier-${id}"`);
    });
 });

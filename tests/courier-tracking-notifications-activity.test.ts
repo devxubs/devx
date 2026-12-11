@@ -19,7 +19,7 @@ describe("Batch F tracking, notifications, activity", () => {
     const t = providerTrackingView().find(r => r.adapterId === "taratari")!;
     expect(t.tracking).toBe("unsupported"); expect(t.sync).toBe("unsupported");
     expect(tab).toContain("No tracking");
-    expect(tab).toContain("create-only");
+    expect(tab).toContain("Create-only");
   });
   it("3 no fabricated ETA/tracking data", () => {
     expect(providerTrackingView().every(r => r.eta === "unavailable")).toBe(true);
@@ -81,7 +81,7 @@ describe("Batch F tracking, notifications, activity", () => {
     expect(tab).toContain("Loading activity");
     expect(tab).toContain("No courier activity recorded yet");
     expect(tab).toContain("Load more");
-    expect(tab).toContain("Coverage is partial");
+    expect(tab).toContain("Partial coverage");
   });
   it("10 main Save workflow intact, no separate save in F sections", () => {
     const section = tab.slice(tab.indexOf("courier-tracking-status"));

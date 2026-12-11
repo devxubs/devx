@@ -130,7 +130,7 @@ describe("staff exception resolution (auditable, no state change)", () => {
       expect(row.bookingState).toBe("BOOKING"); // still locked
    });
    it("rejects non-exception and missing note", async () => {
-      const { db } = fakeDb(ship());
+      const { db } = fakeDb(ship({ bookedAt: new Date(), lastSyncAt: new Date(), createdAt: new Date() }));
       await expect(resolveShipmentException("s1", "note", { id: "u1", label: "A" }, { db }))
          .rejects.toMatchObject({ code: "COURIER_EXCEPTION_NOT_ELIGIBLE" });
       const held = fakeDb(ship({ shipmentState: "Hold" }));
