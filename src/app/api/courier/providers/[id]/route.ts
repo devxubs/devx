@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
 import { providerReferenceCount, serializeProvider, validateProviderInput } from "@src/lib/courier/providers";
+import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
+import {
+   logProviderActivity, logProviderDeleteBlocked, providerChangedFields,
+} from "@src/lib/courier/activityAudit";
 
 async function find(id: string) {
    return prisma.courierProvider.findUnique({ where: { id } }).catch(() => null);
@@ -25,8 +29,32 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
    if (!body || typeof body !== "object") return NextResponse.json({ error: "Request body must be an object." }, { status: 400 });
    const validated = validateProviderInput(body, true);
    if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
+   const actor = auditActorFromContext(gate);
    try {
-      const updated = await prisma.courierProvider.update({ where: { id }, data: validated.data as any });
+      // Audit only actual changes: a no-op save (including
+      // re-setting the same active state) writes no row.
+      const changedFields = providerChangedFields(existing as any, {
+         ...(existing as any), ...validated.data,
+      });
+      const activeChanged =
+         validated.data.isActive !== undefined &&
+         validated.data.isActive !== existing.isActive;
+      const updated = await prisma.$transaction(async (tx: any) => {
+         const row = await tx.courierProvider.update({ where: { id }, data: validated.data as any });
+         if (changedFields.length > 0 || activeChanged) {
+            await logProviderActivity(
+               tx, actor, row,
+               activeChanged
+                  ? row.isActive
+                     ? "provider_activated"
+                     : "provider_deactivated"
+                  : "provider_updated",
+               activeChanged ? [...changedFields, "isActive"] : changedFields,
+               requestAuditContext(request),
+            );
+         }
+         return row;
+      });
       return NextResponse.json({ provider: serializeProvider(updated) });
    } catch (err: any) {
       if (err?.code === "P2002") return NextResponse.json({ error: "A courier with this name already exists." }, { status: 409 });
@@ -43,12 +71,22 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
    try {
       const refs = await providerReferenceCount(prisma, existing);
       if (refs > 0) {
+         await logProviderDeleteBlocked(
+            auditActorFromContext(gate), existing as any, refs,
+            requestAuditContext(request),
+         );
          return NextResponse.json(
             { error: `This courier is referenced by ${refs} order/shipment record(s) and cannot be deleted. Deactivate it instead.` },
             { status: 409 },
          );
       }
-      await prisma.courierProvider.delete({ where: { id } });
+      await prisma.$transaction(async (tx: any) => {
+         await tx.courierProvider.delete({ where: { id } });
+         await logProviderActivity(
+            tx, auditActorFromContext(gate), existing as any,
+            "provider_deleted", [], requestAuditContext(request),
+         );
+      });
       return NextResponse.json({ ok: true });
    } catch (err: any) {
       // Surface a clear error instead of an opaque 500 (e.g. the

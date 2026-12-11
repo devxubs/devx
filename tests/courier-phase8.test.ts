@@ -85,7 +85,7 @@ describe("Phase 8.2 active API provider required", () => {
          } as any,
          {
             db, switches: switchesOn,
-            configuredProviders: ["steadfast"] as any,
+            configuredProviders: ["steadfast"] as any, verifiedProviders: ["steadfast"] as any,
             providerFactory: async () => { throw new Error("must not be called"); },
          },
       )).rejects.toMatchObject({ code: "COURIER_PROVIDER_NOT_ACTIVE" });

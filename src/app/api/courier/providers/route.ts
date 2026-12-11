@@ -1,14 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@src/lib/auth";
 import { prisma } from "@src/lib/prisma";
-import { auditActorFromContext } from "@src/lib/audit";
+import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
+import { logProviderActivity } from "@src/lib/courier/activityAudit";
 import { listProviders, serializeProvider, validateProviderInput } from "@src/lib/courier/providers";
+import { verifiedApiAdapterIds } from "@src/lib/courier/verificationState";
 
 export async function GET(request: NextRequest) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
    try {
-      return NextResponse.json({ providers: await listProviders() });
+      const [providers, verifiedIds] = await Promise.all([
+         listProviders(),
+         verifiedApiAdapterIds(prisma, process.env, true),
+      ]);
+      // Derived boolean only — fingerprints never leave the server.
+      return NextResponse.json({
+         providers: providers.map((provider: any) => ({
+            ...provider,
+            verificationCurrent:
+               provider.adapterId != null && verifiedIds.has(provider.adapterId),
+         })),
+      });
    } catch {
       return NextResponse.json({ error: "Courier provider table is not available yet. Run prisma db push." }, { status: 503 });
    }
@@ -23,8 +36,16 @@ export async function POST(request: NextRequest) {
    if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
    const actor = auditActorFromContext(gate);
    try {
-      const created = await prisma.courierProvider.create({
-         data: { ...validated.data, createdById: actor.id, createdByLabel: actor.label } as any,
+      // Provider row + activity audit commit together.
+      const created = await prisma.$transaction(async (tx: any) => {
+         const row = await tx.courierProvider.create({
+            data: { ...validated.data, createdById: actor.id, createdByLabel: actor.label } as any,
+         });
+         await logProviderActivity(
+            tx, actor, row, "provider_created",
+            Object.keys(validated.data), requestAuditContext(request),
+         );
+         return row;
       });
       return NextResponse.json({ provider: serializeProvider(created) }, { status: 201 });
    } catch (err: any) {

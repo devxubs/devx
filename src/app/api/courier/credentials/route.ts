@@ -118,5 +118,8 @@ export async function PUT(request: NextRequest) {
          { status: result.status },
       );
    }
-   return NextResponse.json({ provider: result.health });
+   return NextResponse.json({
+      provider: result.health,
+      verificationInvalidated: result.verificationInvalidated,
+   });
 }

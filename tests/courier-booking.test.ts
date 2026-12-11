@@ -50,7 +50,7 @@ function fakeDb() {
       courierProvider: {
          findFirst: async ({ where }: any) =>
             db._providerActive
-               ? { id: "prov-1", adapterId: where.adapterId, integrationType: "API", isActive: true, deliveryConfig: null }
+               ? { id: "prov-1", adapterId: where.adapterId, integrationType: "API", isActive: true, deliveryConfig: null, lastTestOk: true }
                : null,
       },
       order: {
@@ -218,7 +218,7 @@ function deps(db: any, client: any) {
    return {
       db,
       switches: switchesOn,
-      configuredProviders: ["steadfast", "pathao"] as any,
+      configuredProviders: ["steadfast", "pathao"] as any, verifiedProviders: ["steadfast", "pathao"] as any,
       providerFactory: async () => client,
    };
 }

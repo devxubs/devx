@@ -100,6 +100,8 @@ export async function POST(request: NextRequest) {
             typeof body.recipientZip === "string" ? body.recipientZip : null,
          packageCode:
             typeof body.packageCode === "string" ? body.packageCode : null,
+         pickupLocationId:
+            typeof body.pickupLocationId === "string" ? body.pickupLocationId : null,
          note: typeof body.note === "string" ? body.note : null,
          adminConfirmedRebook: body.adminConfirmedRebook === true,
          actor: auditActorFromContext(gate),

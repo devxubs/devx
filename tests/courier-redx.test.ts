@@ -77,7 +77,7 @@ describe("REDX config + allowlist", () => {
          courierLiveBookingEnabled: true,
          courierBookingEnabledRedx: true,
       });
-      expect(isProviderBookable("redx", true, on)).toBe(true);
+      expect(isProviderBookable("redx", true, on, true)).toBe(true);
       expect(isProviderBookable("redx", false, on)).toBe(false);
    });
 
@@ -287,7 +287,7 @@ function fakeDb() {
    const db: any = {
       _shipments: shipments, _events: events, _orders: orders,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null, lastTestOk: true }) },
       order: {
          findUnique: async ({ where }: any) => orders[where.id] ?? null,
          update: async ({ where, data }: any) => Object.assign(orders[where.id], data),
@@ -348,7 +348,7 @@ describe("REDX booking service wiring", () => {
          return jsonResponse({ tracking_id: "REDX123" });
       });
       const deps = {
-         db, switches: switchesOn, configuredProviders: ["redx" as const],
+         db, switches: switchesOn, configuredProviders: ["redx" as const], verifiedProviders: ["redx" as const],
          providerFactory: async () => createRedxProvider(config, fetchImpl),
       };
       const input = {
@@ -374,7 +374,7 @@ describe("REDX booking service wiring", () => {
       const db = fakeDb();
       const fetchImpl = vi.fn(async () => { throw new Error("socket hang up"); }) as any;
       const deps = {
-         db, switches: switchesOn, configuredProviders: ["redx" as const],
+         db, switches: switchesOn, configuredProviders: ["redx" as const], verifiedProviders: ["redx" as const],
          providerFactory: async () => createRedxProvider(config, fetchImpl),
       };
       const result = await bookShipment({

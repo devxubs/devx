@@ -117,12 +117,12 @@ export default function CourierCredentialModal({
    const [advancedOpen, setAdvancedOpen] = useState(false);
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string | null>(null);
-   const [savedNote, setSavedNote] = useState<string | null>(null);
    const [initialValues, setInitialValues] = useState<Record<string, string>>({});
 
    // Fresh, empty form on every open — no value is ever carried
    // over or prefilled, and Advanced starts collapsed.
    useEffect(() => {
+      let cancelled = false;
       if (open && health?.provider) {
          setValues({});
          setInitialValues({});
@@ -130,30 +130,28 @@ export default function CourierCredentialModal({
          setVisible({});
          setAdvancedOpen(false);
          setError(null);
-         setSavedNote(null);
          setSaving(false);
          // Load previously saved credentials into their fields
          // (admin-only endpoint; stored values only).
          fetch(`/api/courier/credentials?reveal=${health.provider}`)
             .then((res) => (res.ok ? res.json() : null))
             .then((data) => {
+               if (cancelled) return;
                const loaded = (data?.values ?? {}) as Record<string, string>;
                setValues(loaded);
                setInitialValues(loaded);
             })
             .catch(() => {});
       }
+      return () => {
+         cancelled = true;
+      };
    }, [open, health?.provider]);
 
    if (!health) return null;
    const provider = health.provider;
    const fields = PROVIDER_FIELDS[provider] ?? [];
    const undecryptable = health.stored.health === "undecryptable";
-   // Edit mode = a credential set is already stored in the app.
-   // Environment-only configuration still opens first-time
-   // Configure (saving creates the stored set). Inputs stay
-   // blank either way; blank preserves the stored value.
-   const editMode = health.stored.present;
    const hosts = TRUSTED_HOSTS[provider] ?? [];
 
    const keyIsSet = (key: string): boolean => {
@@ -166,7 +164,22 @@ export default function CourierCredentialModal({
       return !health.effectiveMissingKeys.includes(key);
    };
 
+   const clearForm = () => {
+      setValues({});
+      setInitialValues({});
+      setBaseUrl("");
+      setVisible({});
+      setError(null);
+   };
+
+   const handleClose = () => {
+      if (saving) return;
+      clearForm();
+      onClose();
+   };
+
    const handleSave = async () => {
+      if (saving) return;
       setError(null);
       if (undecryptable) {
          const missing = fields.filter((f) => !(values[f.key] ?? "").trim());
@@ -186,6 +199,12 @@ export default function CourierCredentialModal({
             submitted[field.key] = value;
          }
       }
+      if (Object.keys(submitted).length === 0 && !baseUrl.trim()) {
+         toast.info("No credential changes to save.");
+         clearForm();
+         onClose();
+         return;
+      }
       setSaving(true);
       try {
          const res = await fetch("/api/courier/credentials", {
@@ -204,15 +223,21 @@ export default function CourierCredentialModal({
                : "";
             throw new Error(`${data?.error || "Could not save credentials."}${missingNote}`);
          }
+         // Close only after successful persistence; the parent
+         // reloads provider + verification state from the server.
          onSaved();
-         if (Object.keys(submitted).length > 0) {
-            toast.success("Credentials validated with the provider and saved.");
-            setInitialValues(values);
-         } else {
-            onClose();
-         }
+         toast.success(
+            data?.verificationInvalidated
+               ? "Credentials saved. Run Test Connection to verify."
+               : "Credentials saved.",
+         );
+         clearForm();
+         onClose();
       } catch (err) {
-         toast.error(err instanceof Error ? err.message : "Could not save credentials.");
+         const message =
+            err instanceof Error ? err.message : "Could not save credentials.";
+         setError(message);
+         toast.error(message);
       } finally {
          setSaving(false);
       }
@@ -221,7 +246,7 @@ export default function CourierCredentialModal({
    return (
       <CustomModal
          open={open}
-         onClose={onClose}
+         onClose={handleClose}
          title={
             `Configure ${health.label} API`
          }
@@ -233,6 +258,15 @@ export default function CourierCredentialModal({
             <Stack spacing={2} sx={{ py: 1 }}>
                <Typography variant="body2" color="text.secondary">
                   {"Encrypted on the server before storage."}
+               </Typography>
+               <Typography variant="caption" color="text.secondary">
+                  {undecryptable
+                     ? "Status: stored credentials cannot be read"
+                     : health.stored.present
+                       ? "Status: credentials configured in app"
+                       : health.effectiveConfigured
+                         ? "Status: configured from server environment"
+                         : "Status: not configured"}
                </Typography>
                {health.provider === "taratari" && (
                   <Typography variant="caption" color="text.secondary">
@@ -277,13 +311,25 @@ export default function CourierCredentialModal({
                         size="small"
                         fullWidth
                         value={values[field.key] ?? ""}
-                        onChange={(e) =>
-                           setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        placeholder={
+                           field.secret
+                              ? keyIsSet(field.key)
+                                 ? "Leave blank to keep current value"
+                                 : `Enter ${field.label.toLowerCase()}`
+                              : `Enter ${field.label.toLowerCase()}`
                         }
-                        type={visible[field.key] ? "text" : "password"}
+                        onChange={(e) => {
+                           setError(null);
+                           setValues((prev) => ({ ...prev, [field.key]: e.target.value }));
+                        }}
+                        type={
+                           field.secret && !visible[field.key]
+                              ? "password"
+                              : "text"
+                        }
                         autoComplete="off"
                         InputProps={{
-                           endAdornment: (
+                           endAdornment: field.secret ? (
                               <InputAdornment position="end">
                                  <IconButton
                                     size="small"
@@ -302,7 +348,7 @@ export default function CourierCredentialModal({
                                     />
                                  </IconButton>
                               </InputAdornment>
-                           ),
+                           ) : undefined,
                         }}
                      />
                   </SettingsField>
@@ -344,7 +390,11 @@ export default function CourierCredentialModal({
                               size="small"
                               fullWidth
                               value={baseUrl}
-                              onChange={(e) => setBaseUrl(e.target.value)}
+                              placeholder={health.effectiveBaseUrl}
+                              onChange={(e) => {
+                                 setError(null);
+                                 setBaseUrl(e.target.value);
+                              }}
                               autoComplete="off"
                            />
                         </SettingsField>
@@ -363,6 +413,11 @@ export default function CourierCredentialModal({
                         : ""}
                   </Typography>
                )}
+               {error && (
+                  <Typography variant="caption" color="error" role="alert">
+                     {error}
+                  </Typography>
+               )}
                {extraContent}
             </Stack>
          </Box>
@@ -373,7 +428,7 @@ export default function CourierCredentialModal({
             alignItems="center"
             sx={{ pt: 2 }}
          >
-            <Button variant="outlined" size="small" onClick={onClose} disabled={saving}>
+            <Button variant="outlined" size="small" onClick={handleClose} disabled={saving}>
                Cancel
             </Button>
             <Button

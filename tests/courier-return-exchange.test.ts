@@ -19,7 +19,7 @@ function fakeDb() {
    };
    const db: any = { _shipments: shipments, _events: events, _orders: orders, _audits: audits,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null, lastTestOk: true }) },
       order: { findUnique: async ({ where }: any) => orders[where.id] ?? null,
                update: async ({ where, data }: any) => Object.assign(orders[where.id], data) },
       courierShipment: {
@@ -52,7 +52,7 @@ function fakeDb() {
    return db;
 }
 const actor = { id: "u1", label: "Admin" };
-const deps = (db: any, client: any) => ({ db, switches: { globalEnabled: true, providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true } }, configuredProviders: ["steadfast", "pathao", "redx", "ecourier", "taratari"] as any, providerFactory: async () => client });
+const deps = (db: any, client: any) => ({ db, switches: { globalEnabled: true, providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true } }, configuredProviders: ["steadfast", "pathao", "redx", "ecourier", "taratari"] as any, verifiedProviders: ["steadfast", "pathao", "redx", "ecourier", "taratari"] as any, providerFactory: async () => client });
 const ok = () => ({ createConsignment: vi.fn(async (i: any) => ({ consignmentId: `C-${i.invoice}`, trackingCode: "T", providerStatus: "pending", raw: {} })) });
 function seed(db: any, over: any = {}) {
    const row = { id: `seed${++seq}`, orderId: "o1", provider: "steadfast", merchantRef: `M${seq}`, bookingState: "BOOKED", shipmentState: "In Courier", consignmentId: "S1", trackingCode: "T1", providerStatus: "in_transit", codAmount: 500, weightKg: 1, recipientCityId: null, recipientZoneId: null, recipientAreaId: null, idempotencyKey: `k${seq}`, activeOrderKey: "o1", attemptCount: 1, createdAt: new Date(), updatedAt: new Date(), lastSyncAt: new Date(), bookedAt: new Date(), ...over };

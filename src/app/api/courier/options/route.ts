@@ -8,6 +8,7 @@ import {
    type CourierProviderId,
 } from "@src/lib/courier/config";
 import { activeApiAdapterIds, activeManualProviderNames } from "@src/lib/courier/providers";
+import { verifiedApiAdapterIds } from "@src/lib/courier/verificationState";
 import {
    MANUAL_COURIER_NAMES,
    resolveCourierModuleEnabled,
@@ -56,16 +57,19 @@ export async function GET(request: NextRequest) {
    // Availability failure must never block manual assignment:
    // degrade to no API providers rather than erroring the dialog.
    let apiProviders: { provider: string; label: string }[] = [];
+   let verifiedIds = new Set<string>();
    try {
       // Only providers with an active API CourierProvider row are
       // offered: env-only credentials (never added) or a
       // deactivated provider are not bookable, so the UI must
       // not present them as API options either.
-      const [configured, activeIds] = await Promise.all([
+      const [configured, activeIds, verified] = await Promise.all([
          getConfiguredApiProviders(),
          activeApiAdapterIds(),
+         verifiedApiAdapterIds(),
       ]);
       apiProviders = configured.filter((p) => activeIds.has(p.provider));
+      verifiedIds = verified;
    } catch {
       apiProviders = [];
    }
@@ -97,7 +101,7 @@ export async function GET(request: NextRequest) {
       defaultCourierStatus = null;
    }
 
-   // Phase C1: bookable = configured + global switch + provider
+   // Bookable = configured + verified (Rule 9.3) + global + provider
    // switch. Booleans only — no credential/health detail.
    const configuredIds = new Set(apiProviders.map((p) => p.provider));
    const bookableProviders = !moduleEnabled ? [] : apiProviders
@@ -106,6 +110,7 @@ export async function GET(request: NextRequest) {
             p.provider as CourierProviderId,
             configuredIds.has(p.provider),
             switches,
+            verifiedIds.has(p.provider),
          ),
       )
       .map((p) => p.provider);

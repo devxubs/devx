@@ -19,6 +19,8 @@ export interface RecommendationInput {
    recipientThana?: string | null;
    recipientZip?: string | null;
    packageCode?: string | null;
+   recipientAreaId?: number | null;
+   pickupLocationId?: string | null;
 }
 
 export interface ProviderCandidate {

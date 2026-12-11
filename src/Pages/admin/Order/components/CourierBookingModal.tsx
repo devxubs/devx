@@ -13,6 +13,7 @@ import {
 import CustomModal from "@src/components/Modal";
 import { toast } from "sonner";
 import { useCourierOptions } from "@src/lib/useCourierOptions";
+import PickupLocationSelect from "./PickupLocationSelect";
 
 // Phase C2: explicit API booking confirmation. Selecting a
 // courier name elsewhere never books — this modal is the only
@@ -49,6 +50,7 @@ export default function CourierBookingModal({
    const [ecZip, setEcZip] = React.useState("");
    const [ttArea, setTtArea] = React.useState("");
    const [note, setNote] = React.useState("");
+   const [pickupLocationId, setPickupLocationId] = React.useState("");
    const [working, setWorking] = React.useState(false);
    const [error, setError] = React.useState<string | null>(null);
    const [result, setResult] = React.useState<any>(null);
@@ -111,6 +113,7 @@ export default function CourierBookingModal({
                   ? { recipientArea: ttArea.trim() }
                   : {}),
                note: note.trim() || null,
+               pickupLocationId: pickupLocationId || null,
                adminConfirmedRebook: deliveredConfirmed,
             }),
          });
@@ -225,6 +228,7 @@ export default function CourierBookingModal({
                         </MenuItem>
                      ))}
                   </TextField>
+                  <PickupLocationSelect value={pickupLocationId} onChange={setPickupLocationId} />
                   {(provider === "pathao" || provider === "redx") && (
                      <TextField
                         label="Parcel weight (kg)"

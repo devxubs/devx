@@ -248,7 +248,7 @@ describe("deriveBrowserPermissionState", () => {
 describe("event registry (Global Preferences upgrade)", () => {
    it("covers the brief events plus the Phase C4 security events, across the groups", async () => {
       const { NOTIFICATION_EVENTS, NOTIFICATION_EVENT_GROUPS } = await import("../src/lib/notificationPrefs");
-      expect(NOTIFICATION_EVENTS.length).toBe(35);
+      expect(NOTIFICATION_EVENTS.length).toBe(43);
       expect(NOTIFICATION_EVENT_GROUPS).toContain("Security");
       for (const def of NOTIFICATION_EVENTS) {
          expect(NOTIFICATION_EVENT_GROUPS).toContain(def.group);
@@ -262,6 +262,14 @@ describe("event registry (Global Preferences upgrade)", () => {
       const available = NOTIFICATION_EVENTS.filter((e) => e.available).map((e) => e.key).sort();
       expect(available).toEqual([
          "chat.new_message",
+         "courier.booked",
+         "courier.booking_ambiguous",
+         "courier.booking_failed",
+         "courier.cancelled",
+         "courier.connection_failed",
+         "courier.delivered",
+         "courier.exception",
+         "courier.returned",
          "customer.created",
          "finance.expense_created",
          "inventory.low_stock",

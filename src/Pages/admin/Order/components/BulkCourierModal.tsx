@@ -4,6 +4,7 @@ import { Box, Button, Checkbox, MenuItem, Stack, TextField, Typography } from "@
 import CustomModal from "@src/components/Modal";
 import { toast } from "sonner";
 import { useCourierOptions } from "@src/lib/useCourierOptions";
+import PickupLocationSelect from "./PickupLocationSelect";
 
 // Phase 5 Batch A: bulk booking / retry / cancellation for
 // selected orders. Server enforces eligibility, capability,
@@ -19,6 +20,7 @@ export default function BulkCourierModal({ orders, onClose, onDone }: {
    const [provider, setProvider] = React.useState("");
    const [weightKg, setWeightKg] = React.useState("1");
    const [note, setNote] = React.useState("");
+   const [pickupLocationId, setPickupLocationId] = React.useState("");
    const [rowInputs, setRowInputs] = React.useState<Record<string, Record<string, string>>>({});
    const [shipments, setShipments] = React.useState<any[]>([]);
    const [checked, setChecked] = React.useState<Record<string, boolean>>({});
@@ -72,6 +74,7 @@ export default function BulkCourierModal({ orders, onClose, onDone }: {
             recipientZip: rowVal(o.id, "zip") || null,
             packageCode: rowVal(o.id, "packageCode") || null,
             note: note.trim() || null,
+            pickupLocationId: pickupLocationId || null,
          }));
          const res = await fetch("/api/courier/book/bulk", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -128,6 +131,7 @@ export default function BulkCourierModal({ orders, onClose, onDone }: {
                   <TextField select label="API courier" value={provider} onChange={(e) => setProvider(e.target.value)} size="small" fullWidth>
                      {bookable.map((p) => <MenuItem key={p.provider} value={p.provider}>{p.label}</MenuItem>)}
                   </TextField>
+                  <PickupLocationSelect value={pickupLocationId} onChange={setPickupLocationId} />
                   {(provider === "pathao" || provider === "redx") && (
                      <TextField label="Parcel weight (kg, all orders)" type="number" value={weightKg}
                         onChange={(e) => setWeightKg(e.target.value)} size="small" fullWidth />

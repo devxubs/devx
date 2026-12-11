@@ -4,7 +4,14 @@ import { loadEffectiveStatusDefs } from "@src/lib/orderStatusServer";
 import { prisma } from "@src/lib/prisma";
 import { sanitizeCustomConfig } from "@src/lib/customConfig";
 import { validateCourierGeneralConfigInConfig, validateDefaultCourierNameInConfig, validateDefaultCourierStatusInConfig } from "@src/lib/courierSubmission";
-import { COURIER_BOOKING_SETTING_KEYS } from "@src/lib/courier/config";
+import {
+   COURIER_BOOKING_SETTING_KEYS,
+   COURIER_PROVIDER_BOOKING_KEYS,
+   COURIER_PROVIDER_IDS,
+   evaluateLiveBookingEligibility,
+} from "@src/lib/courier/config";
+import { getAllProviderHealth } from "@src/lib/courier/credentials";
+import { getProviderVerificationState } from "@src/lib/courier/verificationState";
 import { COURIER_AUTOMATION_KEY, validateAutomationConfig } from "@src/lib/courier/automationConfig";
 import { validateDecreaseStockOnInConfig } from "@src/lib/productSettings";
 import { validateOrderCreateDefaultsInConfig } from "@src/lib/orderStatusDisplay";
@@ -14,6 +21,7 @@ import { validateCustomInvoiceTemplatesInConfig } from "@src/lib/customInvoiceTe
 import { validateNotificationPrefsInConfig } from "@src/lib/notificationPrefs";
 import { validateQuickRepliesInConfig } from "@src/lib/quickReplies";
 import { preserveCourierCustomConfig } from "@src/lib/courier/settingsGuard";
+import { logCourierSwitchChanges } from "@src/lib/courier/activityAudit";
 import {
    logAudit,
    auditActorFromContext,
@@ -417,6 +425,56 @@ export async function PUT(request: NextRequest) {
                      );
                   }
                }
+               // Rule 9.3 (Batch D): newly enabling a provider's
+               // live booking requires configured + active +
+               // currently connection-verified, rechecked
+               // server-side at save (UI state is not security).
+               // Already-enabled switches are not re-rejected
+               // here (an unrelated save must not brick); the
+               // booking gate blocks stale verification at use.
+               const stored = await prisma.storeSetting.findUnique({
+                  where: { id: "default" },
+                  select: { customConfig: true },
+               }).catch(() => null);
+               const storedCfg = (
+                  stored?.customConfig &&
+                  typeof stored.customConfig === "object" &&
+                  !Array.isArray(stored.customConfig)
+                     ? stored.customConfig
+                     : {}
+               ) as Record<string, unknown>;
+               const newlyEnabling = COURIER_PROVIDER_IDS.filter(
+                  (provider) =>
+                     cfg[COURIER_PROVIDER_BOOKING_KEYS[provider]] === true &&
+                     storedCfg[COURIER_PROVIDER_BOOKING_KEYS[provider]] !== true,
+               );
+               if (newlyEnabling.length > 0) {
+                  const health = await getAllProviderHealth(prisma)
+                     .catch(() => []);
+                  for (const provider of newlyEnabling) {
+                     const state = await getProviderVerificationState(
+                        prisma, provider,
+                     );
+                     const eligibility = evaluateLiveBookingEligibility({
+                        configured: health.find(
+                           (h) => h.provider === provider,
+                        )?.effectiveConfigured === true,
+                        active: state.active,
+                        verified: state.verified,
+                     });
+                     if (!eligibility.eligible) {
+                        return NextResponse.json(
+                           {
+                              error: "Validation error",
+                              message:
+                                 `Cannot enable live booking for ${provider}: ` +
+                                 `${eligibility.missing.join("; ")}.`,
+                           },
+                           { status: 400 },
+                        );
+                     }
+                  }
+               }
             }
          }
          // Phase 6: courier automation config is ADMIN-ONLY
@@ -696,6 +754,20 @@ export async function PUT(request: NextRequest) {
                }
             }
          }
+
+         // Deferred Batch 1: dedicated courier switch activity
+         // row, only when a live-booking/module/automation
+         // switch actually changed in this save (compared
+         // against the stored config, after preservation, so a
+         // stale-tab save that merely carries the switches
+         // writes nothing). Same transaction as the save.
+         await logCourierSwitchChanges(
+            tx,
+            auditActorFromContext(gate),
+            before?.customConfig,
+            result.customConfig,
+            auditCtx,
+         );
 
          // Phase 1C: move the Warehouse.isDefault flag to the
          // warehouse named by the saved defaultWarehouseId, in the

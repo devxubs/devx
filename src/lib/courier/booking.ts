@@ -50,8 +50,16 @@ import {
    resolvePathaoWeightKg,
 } from "./shipmentState";
 import type { CreateConsignmentInput } from "./types";
-import { applyInvoicePrefix, hasActiveApiProvider } from "./providers";
+import { applyInvoicePrefix } from "./providers";
+import { getProviderVerificationState } from "./verificationState";
+import { resolvePickupForBooking } from "./pickupLocations";
 import { shipmentExceptionReasons } from "./shipmentView";
+import {
+   courierEventForShipmentState,
+   createCourierNotifier,
+   type CourierNotificationEvent,
+   type CourierNotifier,
+} from "./courierNotifications";
 import {
    resolveCourierModuleEnabled,
    resolveDefaultCourierNote,
@@ -64,6 +72,10 @@ export interface BookingDeps {
    providerFactory?: (id: CourierProviderId) => Promise<AnyCourierProvider>;
    switches?: CourierBookingSwitches;
    configuredProviders?: CourierProviderId[];
+   verifiedProviders?: CourierProviderId[];
+   /** Notification producer override (tests); false suppresses
+    * per-item producers (bulk aggregation emits summaries). */
+   notify?: CourierNotifier | false;
 }
 
 export interface BookShipmentInput {
@@ -83,6 +95,9 @@ export interface BookShipmentInput {
    recipientArea?: string | null;
    recipientZip?: string | null;
    packageCode?: string | null;
+   /** Explicit pickup location (Batch 3). Missing required
+    * provider IDs hard-fail; omit for legacy booking. */
+   pickupLocationId?: string | null;
    note?: string | null;
    /** Required when rebooking after a Delivered shipment. */
    adminConfirmedRebook?: boolean;
@@ -114,6 +129,27 @@ const ADDRESS_MAX: Record<CourierProviderId, number> = {
 
 function bookingError(code: string, message: string): CourierError {
    return new CourierError(code, message, "unknown", false);
+}
+
+/** After-commit courier notification (Batch 2). Runs only for
+ * the caller that won the CAS transition; failures are
+ * swallowed inside the notifier. */
+async function emitCourierNotification(
+   db: any,
+   deps: BookingDeps,
+   event: CourierNotificationEvent,
+   provider: CourierProviderId,
+   merchantRef?: string | null,
+   count?: number,
+): Promise<void> {
+   if (deps.notify === false) return;
+   const notify = deps.notify ?? createCourierNotifier(db);
+   await notify({
+      event,
+      providerLabel: PROVIDER_LABELS[provider],
+      merchantRef: merchantRef ?? null,
+      count,
+   }).catch(() => { /* never break booking */ });
 }
 
 async function loadSwitches(db: any): Promise<CourierBookingSwitches> {
@@ -181,13 +217,26 @@ async function assertBookable(
    // An active API CourierProvider row is required: env-only
    // credentials (never added in Settings) or a deactivated
    // provider must not book, even with switches on.
-   if (!(await hasActiveApiProvider(db, provider))) {
+   const verification = await getProviderVerificationState(db, provider);
+   if (!verification.active) {
       throw bookingError(
          "COURIER_PROVIDER_NOT_ACTIVE",
          `${PROVIDER_LABELS[provider]} is not an active API courier. Add and activate it in Settings \u2192 Courier before booking.`,
       );
    }
-   if (!isProviderBookable(provider, configured, switches)) {
+   // Rule 9.3 at the booking gate too: a provider enabled
+   // earlier whose verification went stale (credential/base-URL
+   // change clears lastTestOk) must not book until re-verified.
+   const verified = deps.verifiedProviders
+      ? deps.verifiedProviders.includes(provider)
+      : verification.verified;
+   if (!verified) {
+      throw bookingError(
+         "COURIER_NOT_VERIFIED",
+         `${PROVIDER_LABELS[provider]} connection is not verified. Run Test Connection successfully in Settings \u2192 Courier before booking.`,
+      );
+   }
+   if (!isProviderBookable(provider, configured, switches, verified)) {
       throw bookingError(
          "COURIER_BOOKING_DISABLED",
          `Live booking with ${PROVIDER_LABELS[provider]} is not enabled. An administrator must configure credentials and enable live booking first.`,
@@ -517,6 +566,9 @@ async function executeBooking(
       recipientArea: input.recipientArea ?? undefined,
       recipientZip: input.recipientZip ?? undefined,
       packageCode: input.packageCode ?? undefined,
+      // Snapshot wins: retry sends the exact store ID of the
+      // original attempt, never a re-resolved current value.
+      storeId: shipment.pickupProviderStoreId ?? undefined,
    };
 
    let result;
@@ -552,6 +604,7 @@ async function executeBooking(
             );
             return row;
          });
+         await emitCourierNotification(db, deps, "courier.booking_ambiguous", provider, shipment.merchantRef);
          return updated;
       }
       // Definitive rejection: FAILED, release activeOrderKey atomically.
@@ -583,6 +636,7 @@ async function executeBooking(
          );
          return row;
       });
+      await emitCourierNotification(db, deps, "courier.booking_failed", provider, shipment.merchantRef);
       return updated;
    }
 
@@ -625,6 +679,7 @@ async function executeBooking(
       );
       return row;
    });
+   await emitCourierNotification(db, deps, "courier.booked", provider, shipment.merchantRef);
    return updated;
 }
 
@@ -671,6 +726,7 @@ export async function bookShipment(
       input.note = defaults.providerNote ?? defaults.generalNote;
    }
    const validated = validateOrderForBooking(order, input.provider, input);
+   const pickup = await resolvePickupForBooking(db, input.provider, input.pickupLocationId);
 
    const prior = await db.courierShipment.findMany({
       where: { orderId: input.orderId },
@@ -714,6 +770,9 @@ export async function bookShipment(
                recipientCityId: input.recipientCityId ?? null,
                recipientZoneId: input.recipientZoneId ?? null,
                recipientAreaId: input.recipientAreaId ?? null,
+               pickupLocationId: pickup?.pickupLocationId ?? null,
+               pickupNameSnapshot: pickup?.pickupNameSnapshot ?? null,
+               pickupProviderStoreId: pickup?.pickupProviderStoreId ?? null,
                idempotencyKey: input.idempotencyKey,
                activeOrderKey: input.orderId,
                attemptCount: 1,
@@ -831,6 +890,7 @@ export async function retryShipment(
       recipientArea: ecourierDetail.recipientArea ?? null,
       recipientZip: ecourierDetail.recipientZip ?? null,
       packageCode: ecourierDetail.packageCode ?? null,
+      pickupLocationId: shipment.pickupLocationId ?? null,
       actor,
       actorIsAdmin: false,
    };
@@ -887,6 +947,7 @@ export async function applyProviderStatus(
    rawStatus: string,
    actor: AuditActor,
    eventType = "STATUS_CHANGED",
+   deps: BookingDeps = {},
 ): Promise<any> {
    const provider = shipment.provider as CourierProviderId;
    const status = String(rawStatus ?? "").slice(0, 100);
@@ -895,7 +956,7 @@ export async function applyProviderStatus(
       ? nextShipmentState(shipment.shipmentState, mapped)
       : null;
    const now = new Date();
-   return db.$transaction(async (tx: any) => {
+   const result = await db.$transaction(async (tx: any) => {
       let row: any;
       if (next) {
          const data: Record<string, unknown> = {
@@ -973,6 +1034,16 @@ export async function applyProviderStatus(
       }
       return row;
    });
+   // After-commit: only an applied, changed, notifiable state
+   // notifies. Replays/same-state/unknown observations have
+   // next === null or unchanged and stay silent.
+   const notifyEvent = next
+      ? courierEventForShipmentState(next, shipment.shipmentState)
+      : null;
+   if (notifyEvent) {
+      await emitCourierNotification(db, deps, notifyEvent, provider, shipment.merchantRef);
+   }
+   return result;
 }
 
 export async function refreshShipment(
@@ -1337,6 +1408,7 @@ export async function cancelShipment(
       result.providerStatus,
       actor,
       "CANCELLED",
+      deps,
    );
 }
 
@@ -1675,7 +1747,7 @@ export async function confirmManualReturn(
       throw bookingError("COURIER_RETURN_ALREADY_REQUESTED", "This return has already been recorded as received.");
    if (isTerminalShipment(shipment.bookingState, shipment.shipmentState))
       throw bookingError("COURIER_RETURN_NOT_ELIGIBLE", "This shipment is already terminal; return receipt cannot be recorded.");
-   return db.$transaction(async (tx: any) => {
+   const result = await db.$transaction(async (tx: any) => {
       const row = await transitionShipment(tx, shipmentId,
          { bookingState: "BOOKED", shipmentState: shipment.shipmentState ?? null },
          { shipmentState: "Returned", activeOrderKey: null, lastSyncAt: new Date() });
@@ -1688,6 +1760,8 @@ export async function confirmManualReturn(
          `Manual return received confirmed in provider panel for ${shipment.merchantRef}: ${reason.trim()}`);
       return tx.courierShipment.findUnique({ where: { id: shipmentId }, include: { events: { orderBy: { createdAt: "asc" } } } });
    });
+   await emitCourierNotification(db, deps, "courier.returned", shipment.provider, shipment.merchantRef);
+   return result;
 }
 
 /**
@@ -1720,6 +1794,7 @@ export async function bookExchangeShipment(
       recipientArea?: string | null;
       recipientZip?: string | null;
       packageCode?: string | null;
+      pickupLocationId?: string | null;
    },
    deps: BookingDeps = {},
 ): Promise<any> {
@@ -1760,6 +1835,10 @@ export async function bookExchangeShipment(
       recipientArea: input.recipientArea ?? null,
       recipientZip: input.recipientZip ?? null,
       packageCode: input.packageCode ?? null,
+      // Explicit selection wins; otherwise re-resolve the
+      // parent location for the exchange provider (hard-fails
+      // if that provider's ID is missing on the location).
+      pickupLocationId: input.pickupLocationId ?? parent.pickupLocationId ?? null,
    }, deps);
    // Link both directions in event detail; idempotent on resubmit.
    await db.$transaction(async (tx: any) => {
@@ -1852,6 +1931,7 @@ export async function preflightBulkBooking(
          };
          const order = await loadOrder(db, item.orderId);
          validateOrderForBooking(order, provider, input);
+         await resolvePickupForBooking(db, provider, item.pickupLocationId);
          const prior = await db.courierShipment.findMany({ where: { orderId: item.orderId }, orderBy: { createdAt: "desc" } });
          const active = prior.find((r: any) => !isTerminalShipment(r.bookingState, r.shipmentState));
          if (active) throw bookingError("COURIER_ALREADY_ACTIVE", `Order already has an active ${PROVIDER_LABELS[active.provider as CourierProviderId]} shipment (${active.merchantRef}).`);
@@ -1865,6 +1945,31 @@ export async function preflightBulkBooking(
    return results;
 }
 
+/** One aggregated summary per outcome instead of per-item
+ * notifications (bulk flood prevention). Resubmitted originals
+ * are excluded by the caller via freshResults. */
+async function emitBulkSummary(
+   db: any,
+   deps: BookingDeps,
+   provider: CourierProviderId,
+   freshResults: BulkResult[],
+): Promise<void> {
+   if (deps.notify === false) return;
+   const counts: Partial<Record<CourierNotificationEvent, number>> = {};
+   for (const r of freshResults) {
+      const event: CourierNotificationEvent | null =
+         r.outcome === "booked" || r.outcome === "retried" || r.outcome === "cancelled" || r.outcome === "manual_confirmed"
+            ? r.outcome === "cancelled" || r.outcome === "manual_confirmed" ? "courier.cancelled" : "courier.booked"
+            : r.outcome === "ambiguous" ? "courier.booking_ambiguous"
+            : r.outcome === "failed" ? "courier.booking_failed"
+            : null;
+      if (event) counts[event] = (counts[event] ?? 0) + 1;
+   }
+   for (const [event, count] of Object.entries(counts)) {
+      await emitCourierNotification(db, deps, event as CourierNotificationEvent, provider, null, count);
+   }
+}
+
 export async function bulkBookShipments(
    input: { provider: CourierProviderId; batchKey: string; items: BulkBookItem[]; actor: AuditActor; actorIsAdmin: boolean },
    deps: BookingDeps = {},
@@ -1876,6 +1981,7 @@ export async function bulkBookShipments(
    // Duplicate orderIds keep only the first occurrence eligible.
    const preflight = await preflightBulkBooking(input.provider, input.items, input.actor, input.actorIsAdmin, deps);
    const results: BulkResult[] = [];
+   const freshResults: BulkResult[] = [];
    const seen = new Set<string>();
    for (const item of input.items) {
       if (seen.has(item.orderId)) {
@@ -1911,18 +2017,21 @@ export async function bulkBookShipments(
             idempotencyKey: `${input.batchKey}:${item.orderId}`,
             actor: input.actor,
             actorIsAdmin: input.actorIsAdmin,
-         }, deps);
-         results.push({
+         }, { ...deps, notify: false });
+         const fresh: BulkResult = {
             orderId: item.orderId, shipmentId: shipment.id,
             ok: shipment.bookingState === "BOOKED",
             outcome: shipment.bookingState === "BOOKED" ? "booked" : shipment.bookingState === "BOOKING" ? "ambiguous" : "failed",
             ...(shipment.bookingState !== "BOOKED" ? { error: shipment.failureReason || undefined } : {}),
             shipment: serializeShipment(shipment),
-         });
+         };
+         results.push(fresh);
+         freshResults.push(fresh);
       } catch (err) {
          results.push(bulkErrorResult({ orderId: item.orderId }, err));
       }
    }
+   await emitBulkSummary(deps.db ?? prisma, deps, input.provider, freshResults);
    return { results, summary: summarizeBulk(results) };
 }
 
@@ -1940,23 +2049,29 @@ export async function bulkRetryShipments(
 ): Promise<{ results: BulkResult[]; summary: Record<string, number> }> {
    assertBulkSize(shipmentIds, "shipment");
    const results: BulkResult[] = [];
+   const freshResults: BulkResult[] = [];
+   let bulkProvider: CourierProviderId | null = null;
    for (const id of [...new Set(shipmentIds)]) {
       try {
          // retryShipment enforces FAILED-only (ambiguous BOOKING
          // stays blocked), preserves persisted COD, CAS-claims.
          // Staff-initiated only; nothing auto-retries here.
-         const shipment = await retryShipment(id, actor, deps);
-         results.push({
+         const shipment = await retryShipment(id, actor, { ...deps, notify: false });
+         bulkProvider = shipment.provider;
+         const fresh: BulkResult = {
             shipmentId: id, orderId: shipment.orderId,
             ok: shipment.bookingState === "BOOKED",
             outcome: shipment.bookingState === "BOOKED" ? "retried" : shipment.bookingState === "BOOKING" ? "ambiguous" : "failed",
             ...(shipment.bookingState !== "BOOKED" ? { error: shipment.failureReason || undefined } : {}),
             shipment: serializeShipment(shipment),
-         });
+         };
+         results.push(fresh);
+         freshResults.push(fresh);
       } catch (err) {
          results.push(bulkErrorResult({ shipmentId: id }, err));
       }
    }
+   if (bulkProvider) await emitBulkSummary(deps.db ?? prisma, deps, bulkProvider, freshResults);
    return { results, summary: summarizeBulk(results) };
 }
 
@@ -1978,7 +2093,7 @@ export async function confirmManualCancellation(
       throw bookingError("COURIER_CANCEL_API_REQUIRED", `${PROVIDER_LABELS[shipment.provider as CourierProviderId]} supports API cancellation; use Cancel instead of manual confirmation.`);
    if (shipment.bookingState !== "BOOKED" || isTerminalShipment(shipment.bookingState, shipment.shipmentState))
       throw bookingError("COURIER_CANCEL_NOT_ELIGIBLE", "Only a booked, non-terminal shipment can be manually confirmed cancelled.");
-   return db.$transaction(async (tx: any) => {
+   const result = await db.$transaction(async (tx: any) => {
       const row = await transitionShipment(tx, shipmentId,
          { bookingState: "BOOKED", shipmentState: shipment.shipmentState ?? null },
          { shipmentState: "Cancelled", activeOrderKey: null, lastSyncAt: new Date() });
@@ -1988,6 +2103,8 @@ export async function confirmManualCancellation(
       await auditShipment(tx, actor, row, "cancel_confirmed_manual", `Manual cancellation confirmed in provider panel for ${shipment.merchantRef}: ${reason.trim()}`);
       return row;
    });
+   await emitCourierNotification(db, deps, "courier.cancelled", shipment.provider, shipment.merchantRef);
+   return result;
 }
 
 export async function bulkCancelShipments(
@@ -1997,22 +2114,29 @@ export async function bulkCancelShipments(
 ): Promise<{ results: BulkResult[]; summary: Record<string, number> }> {
    assertBulkSize(shipmentIds, "shipment");
    const results: BulkResult[] = [];
+   const freshResults: BulkResult[] = [];
+   let bulkProvider: CourierProviderId | null = null;
    for (const id of [...new Set(shipmentIds)]) {
       try {
          if (opts.manualConfirmed) {
-            const shipment = await confirmManualCancellation(id, opts.reason ?? null, actor, deps);
-            results.push({ shipmentId: id, orderId: shipment.orderId, ok: true, outcome: "manual_confirmed", shipment: serializeShipment(shipment) });
+            const shipment = await confirmManualCancellation(id, opts.reason ?? null, actor, { ...deps, notify: false });
+            bulkProvider = shipment.provider;
+            const fresh: BulkResult = { shipmentId: id, orderId: shipment.orderId, ok: true, outcome: "manual_confirmed", shipment: serializeShipment(shipment) };
+            results.push(fresh); freshResults.push(fresh);
          } else {
             // cancelShipment: capability-gated, provider-confirmed
             // state only (REDX; eCourier Initiated-only enforced
             // by provider rejection). Unsupported -> manual_required.
-            const shipment = await cancelShipment(id, opts.reason ?? null, actor, deps);
-            results.push({ shipmentId: id, orderId: shipment.orderId, ok: shipment.shipmentState === "Cancelled", outcome: shipment.shipmentState === "Cancelled" ? "cancelled" : "failed", shipment: serializeShipment(shipment) });
+            const shipment = await cancelShipment(id, opts.reason ?? null, actor, { ...deps, notify: false });
+            bulkProvider = shipment.provider;
+            const fresh: BulkResult = { shipmentId: id, orderId: shipment.orderId, ok: shipment.shipmentState === "Cancelled", outcome: shipment.shipmentState === "Cancelled" ? "cancelled" : "failed", shipment: serializeShipment(shipment) };
+            results.push(fresh); freshResults.push(fresh);
          }
       } catch (err) {
          results.push(bulkErrorResult({ shipmentId: id }, err));
       }
    }
+   if (bulkProvider) await emitBulkSummary(deps.db ?? prisma, deps, bulkProvider, freshResults);
    return { results, summary: summarizeBulk(results) };
 }
 

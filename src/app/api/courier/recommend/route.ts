@@ -27,6 +27,8 @@ export async function POST(request: NextRequest) {
       weightKg: num(body.weightKg), codAmount: num(body.codAmount),
       recipientCityId: num(body.recipientCityId), recipientZoneId: num(body.recipientZoneId),
       recipientArea: str(body.recipientArea), recipientCity: str(body.recipientCity),
+      recipientAreaId: num(body.recipientAreaId),
+      pickupLocationId: typeof body.pickupLocationId === "string" ? body.pickupLocationId : null,
       recipientThana: str(body.recipientThana), recipientZip: str(body.recipientZip),
    }, auditActorFromContext(gate));
    return NextResponse.json(result);

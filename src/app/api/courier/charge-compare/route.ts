@@ -18,6 +18,8 @@ export async function POST(request: NextRequest) {
    const { charges } = await recommendForOrder({
       weightKg: num(body.weightKg), codAmount: num(body.codAmount),
       recipientCityId: num(body.recipientCityId), recipientZoneId: num(body.recipientZoneId),
+      recipientAreaId: num(body.recipientAreaId),
+      pickupLocationId: typeof body.pickupLocationId === "string" ? body.pickupLocationId : null,
    }, auditActorFromContext(gate));
    return NextResponse.json({ charges });
 }

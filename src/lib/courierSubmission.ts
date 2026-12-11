@@ -459,6 +459,22 @@ export const API_REGISTRY_ADAPTER_IDS: Record<string, string> = {
    "Taratari Express": "taratari",
 };
 
+/**
+ * Client-safe capability labels for Settings display (Batch B).
+ * Mirrors COURIER_CAPABILITY_DECLARATIONS in
+ * src/lib/courier/capabilities.ts (server source of truth);
+ * tests/courier-capabilities.test.ts asserts they never drift.
+ * Only supported capabilities are listed — absence means
+ * unsupported, never implied.
+ */
+export const API_PROVIDER_CAPABILITY_LABELS: Record<string, string[]> = {
+   steadfast: ["Create", "Tracking", "Return", "Test connection"],
+   redx: ["Create", "Tracking", "Cancel", "Area lookup", "Charge quote", "Test connection"],
+   pathao: ["Create", "Tracking", "Area lookup", "Charge quote", "Test connection"],
+   ecourier: ["Create", "Tracking", "Cancel (Initiated only)", "Area lookup", "Test connection"],
+   taratari: ["Create only", "Area lookup", "Test connection"],
+};
+
 export function registryAdapterId(name: string): string | null {
    return API_REGISTRY_ADAPTER_IDS[name] ?? null;
 }
@@ -548,4 +564,86 @@ export function validateCourierGeneralConfigInConfig(customConfig: unknown): Cou
       }
    }
    return { ok: true };
+}
+
+/** Batch E: warehouse pickup display — only fields the Warehouse
+ * model actually stores. District/city/area/postcode/contact are
+ * NOT stored; they are reported missing, never invented. */
+export interface WarehousePickupView {
+   id: string; name: string; code: string | null;
+   address: string | null; phone: string | null; isDefault: boolean;
+   missingPickupFields: string[];
+}
+export function warehousePickupView(w: any): WarehousePickupView {
+   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
+   return {
+      id: String(w?.id ?? ""), name: str(w?.name) ?? "—",
+      code: str(w?.code) ?? str(w?.customId), address: str(w?.address),
+      phone: str(w?.phone), isDefault: w?.isDefault === true,
+      missingPickupFields: ["Contact person", "District", "City", "Area", "Postcode"],
+   };
+}
+/** Provider charge-quote capability from metadata labels.
+ * Unavailable is explicit — never a zero charge. */
+export function providerChargeQuoteView(): { adapterId: string; chargeQuote: "supported" | "unavailable" }[] {
+   return Object.entries(API_PROVIDER_CAPABILITY_LABELS).map(([adapterId, labels]) => ({
+      adapterId, chargeQuote: labels.includes("Charge quote") ? "supported" as const : "unavailable" as const,
+   }));
+}
+
+/** Batch F tracking view — mirrors SYNC_CHANNELS in
+ * src/lib/courier/syncHealth.ts (drift-tested). Polling-only is
+ * partial sync support; Taratari tracking is unsupported.
+ * ETA is unavailable for every provider — never fabricated. */
+export interface ProviderTrackingView {
+   adapterId: string;
+   tracking: "supported" | "unsupported";
+   sync: "webhook+polling" | "polling-only" | "unsupported";
+   eta: "unavailable";
+}
+const TRACKING_CHANNELS: Record<string, { tracking: boolean; webhook: boolean; polling: boolean }> = {
+   steadfast: { tracking: true, webhook: true, polling: true },
+   pathao: { tracking: true, webhook: false, polling: true },
+   redx: { tracking: true, webhook: true, polling: true },
+   ecourier: { tracking: true, webhook: false, polling: true },
+   taratari: { tracking: false, webhook: false, polling: false },
+};
+export function providerTrackingView(): ProviderTrackingView[] {
+   return Object.entries(TRACKING_CHANNELS).map(([adapterId, c]) => ({
+      adapterId,
+      tracking: c.tracking ? "supported" as const : "unsupported" as const,
+      sync: c.webhook && c.polling ? "webhook+polling" as const
+         : c.polling ? "polling-only" as const : "unsupported" as const,
+      eta: "unavailable" as const,
+   }));
+}
+
+/** Courier notification events (Deferred Batch 2): real
+ * producers exist for booking outcomes, persisted shipment
+ * transitions and connection-test failures. Preferences live
+ * in Notifications & System under the registry keys and
+ * default OFF (opt-in) — shown here read-only, never
+ * duplicated as toggles. */
+export const COURIER_RELATED_NOTIFICATION_EVENTS = [
+   { key: "courier.booked", label: "Courier Booking Confirmed" },
+   { key: "courier.booking_failed", label: "Courier Booking Failed" },
+   { key: "courier.booking_ambiguous", label: "Courier Booking Needs Reconciliation" },
+   { key: "courier.delivered", label: "Shipment Delivered" },
+   { key: "courier.returned", label: "Shipment Returned" },
+   { key: "courier.cancelled", label: "Shipment Cancelled" },
+   { key: "courier.exception", label: "Shipment Exception" },
+   { key: "courier.connection_failed", label: "Courier Connection Test Failed" },
+] as const;
+export function courierNotificationView(
+   resolvedEvents: Record<string, { toast?: boolean; browser?: boolean }> | null | undefined,
+): { key: string; label: string; toastEnabled: boolean; browserEnabled: boolean }[] {
+   return COURIER_RELATED_NOTIFICATION_EVENTS.map(({ key, label }) => {
+      const pref = resolvedEvents?.[key];
+      return {
+         key, label,
+         // Courier events default OFF until explicitly enabled.
+         toastEnabled: pref?.toast === true,
+         browserEnabled: pref?.browser === true,
+      };
+   });
 }

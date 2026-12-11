@@ -16,6 +16,7 @@ import { COURIER_CAPABILITY_DECLARATIONS } from "@src/lib/courier/capabilities";
 import { COURIER_PROVIDER_IDS, type CourierProviderId } from "@src/lib/courier/config";
 import { courierErrorToHttp } from "@src/lib/courier/errors";
 import { courierRateLimit } from "@src/lib/courier/rateLimit";
+import { courierSwitchChanges } from "@src/lib/courier/activityLog";
 
 // Automation Control Center API (Phase 6). Config writes and
 // automation execution are admin-only; assignment actions use
@@ -56,17 +57,30 @@ export async function PUT(request: NextRequest) {
          update: { customConfig: cfg },
          create: { id: "default", customConfig: cfg },
       });
-      await logAudit(tx, {
-         actor, action: "UPDATE", entityType: "SETTING", entityId: "courier-automation",
-         summary: "Courier automation settings updated",
-         changes: {
-            operation: "automation_settings",
-            recommendationEnabled: config.recommendationEnabled,
-            assignmentEnabled: config.assignmentEnabled,
-            autoRetryEnabled: config.autoRetryEnabled,
-            trackingSyncEnabled: config.trackingSyncEnabled,
-         },
-      });
+      // Audit only actual changes: re-saving the identical
+      // automation config writes no activity row. Switch
+      // changes are recorded explicitly (booleans only).
+      const beforeConfig = resolveAutomationConfig(settings?.customConfig);
+      if (JSON.stringify(beforeConfig) !== JSON.stringify(config)) {
+         const changedSwitches = courierSwitchChanges(
+            { courierAutomation: beforeConfig },
+            { courierAutomation: config },
+         );
+         await logAudit(tx, {
+            actor, action: "UPDATE", entityType: "SETTING", entityId: "courier-automation",
+            summary: "Courier automation settings updated",
+            changes: {
+               operation: "automation_settings",
+               recommendationEnabled: config.recommendationEnabled,
+               assignmentEnabled: config.assignmentEnabled,
+               autoRetryEnabled: config.autoRetryEnabled,
+               trackingSyncEnabled: config.trackingSyncEnabled,
+               ...(Object.keys(changedSwitches).length
+                  ? { changedSwitches }
+                  : {}),
+            },
+         });
+      }
    });
    return NextResponse.json({ config });
 }

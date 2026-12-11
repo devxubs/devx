@@ -14,7 +14,8 @@ import {
    supportsCapability,
 } from "@src/lib/courier/capabilities";
 import { NO_COURIER_CAPABILITIES } from "@src/lib/courier/types";
-import { COURIER_REGISTRY_NAMES } from "@src/lib/courierSubmission";
+import { API_PROVIDER_CAPABILITY_LABELS, COURIER_REGISTRY_NAMES } from "@src/lib/courierSubmission";
+import { COURIER_CAPABILITY_DECLARATIONS } from "@src/lib/courier/capabilities";
 
 // Phase 3 Step 1: generalized adapter contract. Hermetic only —
 // injected transport, no live provider calls.
@@ -231,5 +232,23 @@ describe("generic capability methods delegate to existing adapters", () => {
          p.calculateDeliveryCharge({ weightKg: 1 }),
       ).rejects.toMatchObject({ code: "COURIER_CHARGE_INPUT_INCOMPLETE" });
       expect(fetchImpl).not.toHaveBeenCalled();
+   });
+});
+
+describe("client capability labels mirror server declarations (Batch B)", () => {
+   it("lists exactly the supported capabilities per adapter", () => {
+      const labelFor: Record<string, string> = {
+         createBooking: "Create", tracking: "Tracking",
+         cancelShipment: "Cancel", returnRequest: "Return",
+         areaLookup: "Area lookup", deliveryCharge: "Charge quote",
+         connectionTest: "Test connection",
+      };
+      for (const [adapterId, declaration] of Object.entries(COURIER_CAPABILITY_DECLARATIONS)) {
+         const labels = API_PROVIDER_CAPABILITY_LABELS[adapterId] ?? [];
+         for (const [key, supported] of Object.entries(declaration)) {
+            const present = labels.some((l) => l.startsWith(labelFor[key]) || (key === "createBooking" && l.startsWith("Create")));
+            expect(present, `${adapterId}.${key}`).toBe(supported);
+         }
+      }
    });
 });

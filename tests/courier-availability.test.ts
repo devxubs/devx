@@ -170,7 +170,7 @@ describe("provider capabilities and bookable tier (Phase B/C1)", () => {
          courierLiveBookingEnabled: true,
          courierBookingEnabledSteadfast: true,
       });
-      expect(isProviderBookable("steadfast", true, both)).toBe(true);
+      expect(isProviderBookable("steadfast", true, both, true)).toBe(true);
       expect(isProviderBookable("pathao", true, both)).toBe(false);
       expect(isProviderBookable("steadfast", false, both)).toBe(false);
       // Non-boolean values never enable booking.

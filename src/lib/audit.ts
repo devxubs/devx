@@ -88,6 +88,17 @@ export const AUDIT_ENTITY_TYPES = [
    // carries { provider, operation, merchantRef, consignmentId }
    // metadata only — never credentials, tokens, or recipient PII.
    "COURIER_SHIPMENT",
+   // Deferred Batch 1 (Activity Logs): provider lifecycle /
+   // connection-test rows and webhook dead-letter rows (the
+   // latter already written by courier/webhook.ts). `changes`
+   // carries { provider, operation, ... } metadata only —
+   // never credential values, tokens, or contact details.
+   "COURIER_PROVIDER",
+   "COURIER_WEBHOOK",
+   // Batch 3: pickup-location lifecycle. `changes` carries
+   // { operation, changedFields } names only — never contact
+   // details or address contents.
+   "COURIER_PICKUP_LOCATION",
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

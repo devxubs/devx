@@ -161,6 +161,7 @@ export async function POST(
                recipientArea: body.recipientArea ?? null,
                recipientZip: body.recipientZip ?? null,
                packageCode: body.packageCode ?? null,
+               pickupLocationId: typeof body.pickupLocationId === "string" ? body.pickupLocationId : null,
             });
             break;
          case "return-request":

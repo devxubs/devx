@@ -48,6 +48,8 @@ import { verifyRedxCredentials } from "./redx";
 import { verifyEcourierCredentials } from "./ecourier";
 import { verifyTaratariCredentials } from "./taratari";
 import { CourierApiError } from "./errors";
+import { invalidateConnectionVerification } from "./providers";
+import { computeVerificationFingerprint } from "./verification";
 import {
    logAudit,
    logAuditStandalone,
@@ -447,6 +449,34 @@ export async function resolveProviderConfig(
    return { config: null, source: "none", storedHealth: stored.health };
 }
 
+/**
+ * Fingerprint of the provider's CURRENT effective configuration
+ * (Batch 2), or null when unconfigured or the verification
+ * HMAC key is missing/invalid (fail closed). Server-internal:
+ * the fingerprint must never leave the server — callers expose
+ * only the derived verified boolean.
+ */
+export async function resolveVerificationFingerprint(
+   provider: CourierProviderId,
+   db: DbLike = prisma,
+   env: EnvLike = process.env,
+): Promise<{ configured: boolean; source: EffectiveSource; fingerprint: string | null }> {
+   const resolved = await resolveProviderConfig(provider, db, env);
+   if (!resolved.config || resolved.source === "none") {
+      return { configured: false, source: resolved.source, fingerprint: null };
+   }
+   return {
+      configured: true,
+      source: resolved.source,
+      fingerprint: computeVerificationFingerprint(
+         provider,
+         resolved.source,
+         resolved.config as unknown as Record<string, unknown>,
+         env,
+      ),
+   };
+}
+
 // ---------------------------------------------------------------------------
 // Lazy re-encryption under the current key (rotation)
 // ---------------------------------------------------------------------------
@@ -544,6 +574,10 @@ export type SaveCredentialsResult =
            | "credentials_updated"
            | "credentials_replaced";
         updatedKeys: string[];
+        /** True when this save changed the effective credential /
+         * connection configuration and therefore cleared any prior
+         * connection verification. Saving never verifies. */
+        verificationInvalidated: boolean;
         health: ProviderCredentialHealth;
      }
    | {
@@ -732,6 +766,17 @@ export async function saveProviderCredentials(
       ...(baseUrlSubmitted ? [BASE_URL_VALUE_KEY] : []),
    ].sort();
 
+   // Stale-verification invalidation (Batch C): only an actual
+   // change to the effective credential set or base URL clears
+   // prior verification. Re-saving identical values, or a
+   // blank-only preserve save, leaves it intact. Every failure
+   // path above returns before this point, so a failed save can
+   // never clear a valid verification.
+   const verificationInvalidated =
+      Object.entries(submitted).some(([key, value]) => base[key] !== value) ||
+      (baseUrlSubmitted &&
+         (base[BASE_URL_VALUE_KEY] ?? null) !== baseUrlValue);
+
    await db.$transaction(async (tx: DbLike) => {
       await tx.courierCredential.upsert({
          where: { provider },
@@ -760,6 +805,11 @@ export async function saveProviderCredentials(
          ipAddress: auditCtx?.ipAddress ?? null,
          userAgent: auditCtx?.userAgent ?? null,
       });
+      // Same transaction: verification can never survive a
+      // credential change, and a rollback preserves both.
+      if (verificationInvalidated) {
+         await invalidateConnectionVerification(tx, provider);
+      }
    });
 
    if (provider === "pathao") {
@@ -772,6 +822,7 @@ export async function saveProviderCredentials(
       ok: true,
       operation,
       updatedKeys,
+      verificationInvalidated,
       health: await resolveProviderHealth(provider, db, env),
    };
 }

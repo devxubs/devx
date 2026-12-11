@@ -101,7 +101,7 @@ describe("eCourier config + allowlist", () => {
          courierLiveBookingEnabled: true,
          courierBookingEnabledEcourier: true,
       });
-      expect(isProviderBookable("ecourier", true, on)).toBe(true);
+      expect(isProviderBookable("ecourier", true, on, true)).toBe(true);
    });
 
    it("secrets are sensitive; user id + package code are not", () => {
@@ -337,7 +337,7 @@ function fakeDb() {
    const db: any = {
       _shipments: shipments, _events: events, _orders: orders,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null, lastTestOk: true }) },
       order: {
          findUnique: async ({ where }: any) => orders[where.id] ?? null,
          update: async ({ where, data }: any) => Object.assign(orders[where.id], data),
@@ -402,7 +402,7 @@ describe("eCourier booking service wiring", () => {
             : jsonResponse({ errors: [], response_code: 200, message: "Order Submitted", ID: "ECR999" }),
       );
       const deps = {
-         db, switches: switchesOn, configuredProviders: ["ecourier" as const],
+         db, switches: switchesOn, configuredProviders: ["ecourier" as const], verifiedProviders: ["ecourier" as const],
          providerFactory: async () => createEcourierProvider(config, fetchImpl),
       };
       const booked = await bookShipment(bookingInput, deps);
@@ -422,7 +422,7 @@ describe("eCourier booking service wiring", () => {
       const db = fakeDb();
       const { fetchImpl, calls } = stubFetch(() => jsonResponse({}));
       const deps = {
-         db, switches: switchesOn, configuredProviders: ["ecourier" as const],
+         db, switches: switchesOn, configuredProviders: ["ecourier" as const], verifiedProviders: ["ecourier" as const],
          providerFactory: async () => createEcourierProvider(config, fetchImpl),
       };
       await expect(
@@ -446,7 +446,7 @@ describe("eCourier booking service wiring", () => {
          });
       });
       const deps = {
-         db, switches: switchesOn, configuredProviders: ["ecourier" as const],
+         db, switches: switchesOn, configuredProviders: ["ecourier" as const], verifiedProviders: ["ecourier" as const],
          providerFactory: async () => createEcourierProvider(config, fetchImpl),
       };
       const result = await bookShipment(bookingInput, deps);

@@ -158,7 +158,7 @@ describe("Taratari config + allowlist", () => {
          courierLiveBookingEnabled: true,
          courierBookingEnabledTaratari: true,
       });
-      expect(isProviderBookable("taratari", true, on)).toBe(true);
+      expect(isProviderBookable("taratari", true, on, true)).toBe(true);
       expect(isProviderBookable("taratari", false, on)).toBe(false);
       expect(COURIER_PROVIDER_CAPABILITIES.taratari).toEqual({
          testSupported: true,
@@ -410,7 +410,7 @@ function fakeDb() {
       _events: events,
       _orders: orders,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null, lastTestOk: true }) },
       order: {
          findUnique: async ({ where }: any) => orders[where.id] ?? null,
          update: async ({ where, data }: any) =>
@@ -498,7 +498,7 @@ describe("Taratari booking service wiring", () => {
       const deps = {
          db,
          switches: switchesOn,
-         configuredProviders: ["taratari" as const],
+         configuredProviders: ["taratari" as const], verifiedProviders: ["taratari" as const],
          providerFactory: async () =>
             createTaratariProvider(config, fetchImpl),
       };
@@ -540,7 +540,7 @@ describe("Taratari booking service wiring", () => {
       const deps = {
          db,
          switches: switchesOn,
-         configuredProviders: ["taratari" as const],
+         configuredProviders: ["taratari" as const], verifiedProviders: ["taratari" as const],
          providerFactory: async () =>
             createTaratariProvider(config, fetchImpl),
       };
@@ -577,7 +577,7 @@ describe("Taratari booking service wiring", () => {
       const deps = {
          db,
          switches: switchesOn,
-         configuredProviders: ["taratari" as const],
+         configuredProviders: ["taratari" as const], verifiedProviders: ["taratari" as const],
          providerFactory: async () =>
             createTaratariProvider(config, fetchImpl),
       };
@@ -612,7 +612,7 @@ describe("Taratari booking service wiring", () => {
       const deps = {
          db,
          switches: switchesOn,
-         configuredProviders: ["taratari" as const],
+         configuredProviders: ["taratari" as const], verifiedProviders: ["taratari" as const],
          providerFactory: async () =>
             createTaratariProvider(config, fetchImpl),
       };
@@ -640,7 +640,7 @@ describe("Taratari booking service wiring", () => {
       const deps = {
          db,
          switches: switchesOn,
-         configuredProviders: ["taratari" as const],
+         configuredProviders: ["taratari" as const], verifiedProviders: ["taratari" as const],
          providerFactory: factory,
       };
       const booked = await bookShipment(
@@ -673,7 +673,7 @@ describe("Taratari booking service wiring", () => {
       const deps = {
          db,
          switches: switchesOn,
-         configuredProviders: ["taratari" as const],
+         configuredProviders: ["taratari" as const], verifiedProviders: ["taratari" as const],
          providerFactory: async () =>
             createTaratariProvider(config, fetchImpl),
       };

@@ -167,6 +167,49 @@ export function serializeProvider(p: any) {
    };
 }
 
+/**
+ * Connection-verification state (Batch C). `lastTestOk === true`
+ * is established ONLY by a successful Test Connection; saving
+ * credentials never sets it. Any successful credential /
+ * connection-configuration change clears all three fields in the
+ * same transaction as the credential write, so a stale "verified"
+ * can never describe credentials that were never tested.
+ */
+export async function invalidateConnectionVerification(
+   db: any,
+   adapterId: string,
+): Promise<void> {
+   if (typeof db?.courierProvider?.updateMany !== "function") return;
+   await db.courierProvider.updateMany({
+      where: { adapterId },
+      data: { lastTestAt: null, lastTestOk: null, lastTestMessage: null, lastTestFingerprint: null },
+   });
+}
+
+/** Persist a Test Connection outcome. Success verifies; failure
+ * leaves the provider unverified (lastTestOk = false). */
+export async function recordConnectionTestResult(
+   db: any,
+   adapterId: string,
+   verified: boolean,
+   message: string | null,
+   fingerprint: string | null = null,
+): Promise<void> {
+   await db.courierProvider.updateMany({
+      where: { adapterId },
+      data: {
+         lastTestAt: new Date(),
+         lastTestOk: verified,
+         // Batch 2: the fingerprint of the exact configuration
+         // tested is stored ONLY on success; a failed test
+         // clears it. Never exposed outside the server.
+         lastTestFingerprint: verified ? fingerprint : null,
+         lastTestMessage:
+            typeof message === "string" ? message.slice(0, 300) : null,
+      },
+   });
+}
+
 const SEED_PROVIDERS = [
    { name: "Steadfast", displayName: "Steadfast Courier", integrationType: "API", adapterId: "steadfast", credentialKey: "steadfast", sortOrder: 0 },
    { name: "Pathao", displayName: "Pathao Courier", integrationType: "API", adapterId: "pathao", credentialKey: "pathao", sortOrder: 1 },

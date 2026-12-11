@@ -19,6 +19,7 @@ const saveProviderCredentials: typeof saveWithValidation = (
    env,
 ) => saveWithValidation(db, provider, input, actor, auditCtx, env, async () => {});
 import { encryptCourierPayload } from "@src/lib/courier/crypto";
+import { recordConnectionTestResult } from "@src/lib/courier/providers";
 import type { PathaoConfig } from "@src/lib/courier/config";
 
 // Courier Phase 2: credential resolution, saving, rotation.
@@ -49,9 +50,19 @@ const ACTOR = { id: "admin-1", label: "Admin One" };
 function makeDb() {
    const rows = new Map<string, any>();
    const audits: any[] = [];
+   const providerRows = new Map<string, any>();
    const db: any = {
       rows,
       audits,
+      providerRows,
+      courierProvider: {
+         updateMany: async ({ where, data }: any) => {
+            const row = providerRows.get(where.adapterId);
+            if (!row) return { count: 0 };
+            Object.assign(row, data);
+            return { count: 1 };
+         },
+      },
       courierCredential: {
          findUnique: async ({ where }: any) => rows.get(where.provider) ?? null,
          upsert: async ({ where, create, update }: any) => {
@@ -540,5 +551,122 @@ describe("secret key protection (hardening)", () => {
       const resolved = await resolveProviderConfig("steadfast", db, ENC_ENV);
       expect(resolved?.config).toMatchObject({ secretKey: "brand-new-secret" });
       expect(JSON.stringify(db.audits)).not.toContain("brand-new-secret");
+   });
+});
+
+describe("connection verification invalidation (Batch C)", () => {
+   const seedVerified = (db: any, adapterId = "steadfast") => {
+      db.providerRows.set(adapterId, {
+         adapterId,
+         lastTestAt: new Date("2026-12-01T00:00:00Z"),
+         lastTestOk: true,
+         lastTestMessage: "ok",
+      });
+      return db.providerRows.get(adapterId);
+   };
+   const seedSteadfast = async (db: any) => {
+      await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-old-1234", STEADFAST_SECRET_KEY: "secret-old" } },
+         ACTOR, undefined, ENC_ENV);
+   };
+
+   it("1. successful credential update invalidates previous verification", async () => {
+      const db = makeDb();
+      await seedSteadfast(db);
+      const row = seedVerified(db);
+      const result = await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-new-5678" } }, ACTOR, undefined, ENC_ENV);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.verificationInvalidated).toBe(true);
+      expect(row.lastTestOk).toBeNull();
+      expect(row.lastTestAt).toBeNull();
+      expect(row.lastTestMessage).toBeNull();
+   });
+
+   it("1b. base URL change invalidates; identical/blank save preserves", async () => {
+      const db = makeDb();
+      await seedSteadfast(db);
+      const row = seedVerified(db);
+      const blank = await saveProviderCredentials(db, "steadfast",
+         { values: {} }, ACTOR, undefined, ENC_ENV);
+      expect(blank.ok && blank.verificationInvalidated).toBe(false);
+      expect(row.lastTestOk).toBe(true);
+      const same = await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-old-1234" } }, ACTOR, undefined, ENC_ENV);
+      expect(same.ok && same.verificationInvalidated).toBe(false);
+      expect(row.lastTestOk).toBe(true);
+      const moved = await saveProviderCredentials(db, "steadfast",
+         { values: {}, baseUrl: "https://portal.packzy.com/api/v1" },
+         ACTOR, undefined, ENC_ENV);
+      // Stored set had no explicit base URL, so setting one is a
+      // connection-configuration change.
+      expect(moved.ok && moved.verificationInvalidated).toBe(true);
+      expect(row.lastTestOk).toBeNull();
+   });
+
+   it("2. failed credential update preserves previous verification", async () => {
+      const db = makeDb();
+      await seedSteadfast(db);
+      const row = seedVerified(db);
+      const result = await saveWithValidation(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-rejected" } }, ACTOR, undefined, ENC_ENV,
+         async () => { throw new Error("provider said no"); });
+      expect(result.ok).toBe(false);
+      expect(row.lastTestOk).toBe(true);
+      expect(row.lastTestMessage).toBe("ok");
+      const resolved = await resolveProviderConfig("steadfast", db, ENC_ENV);
+      expect(resolved?.config).toMatchObject({ apiKey: "api-old-1234" });
+   });
+
+   it("3. saving credentials never marks a provider verified", async () => {
+      const db = makeDb();
+      db.providerRows.set("steadfast", {
+         adapterId: "steadfast", lastTestAt: null, lastTestOk: null, lastTestMessage: null,
+      });
+      const result = await saveProviderCredentials(db, "steadfast",
+         { values: { STEADFAST_API_KEY: "api-1", STEADFAST_SECRET_KEY: "secret-1" } },
+         ACTOR, undefined, ENC_ENV);
+      expect(result.ok).toBe(true);
+      expect(db.providerRows.get("steadfast").lastTestOk).toBeNull();
+   });
+
+   it("4. successful connection test establishes verification", async () => {
+      const db = makeDb();
+      const row = seedVerified(db);
+      row.lastTestOk = null; row.lastTestAt = null; row.lastTestMessage = null;
+      await recordConnectionTestResult(db, "steadfast", true, "accepted");
+      expect(row.lastTestOk).toBe(true);
+      expect(row.lastTestAt).toBeInstanceOf(Date);
+      expect(row.lastTestMessage).toBe("accepted");
+   });
+
+   it("5. failed connection test leaves provider unverified", async () => {
+      const db = makeDb();
+      const row = seedVerified(db);
+      await recordConnectionTestResult(db, "steadfast", false, "rejected (HTTP 401)");
+      expect(row.lastTestOk).toBe(false);
+      expect(row.lastTestMessage).toContain("401");
+   });
+
+   it("6. credential values never appear in responses, audits or logs", async () => {
+      const db = makeDb();
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+         const result = await saveProviderCredentials(db, "steadfast",
+            { values: { STEADFAST_API_KEY: "api-never-log-9999", STEADFAST_SECRET_KEY: "secret-never-log" } },
+            ACTOR, undefined, ENC_ENV);
+         expect(result.ok).toBe(true);
+         const surface = JSON.stringify(result) + JSON.stringify(db.audits);
+         expect(surface).not.toContain("api-never-log-9999");
+         expect(surface).not.toContain("secret-never-log");
+         const revealed = await getStoredCredentialValues("steadfast", db, ENC_ENV);
+         expect(JSON.stringify(revealed)).not.toContain("never-log");
+         expect(logSpy).not.toHaveBeenCalled();
+         expect(errSpy).not.toHaveBeenCalled();
+      } finally {
+         logSpy.mockRestore();
+         errSpy.mockRestore();
+      }
    });
 });

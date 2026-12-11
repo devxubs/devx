@@ -11,7 +11,7 @@ function fakeDb(orderIds = ["o1", "o2", "o3"]) {
    for (const id of orderIds) orders[id] = { id, orderId: `ORD_${id}`, isDeleted: false, dueAmount: 500, customer: { name: "Cust", phone: "01711111111", address: "House 1 Dhaka" } };
    const db: any = { _shipments: shipments, _events: events, _orders: orders,
       storeSetting: { findUnique: async () => ({ customConfig: {} }) },
-      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null }) },
+      courierProvider: { findFirst: async ({ where }: any) => ({ id: 'prov-1', adapterId: where?.adapterId, integrationType: 'API', isActive: true, deliveryConfig: null, lastTestOk: true }) },
       order: { findUnique: async ({ where }: any) => orders[where.id] ?? null,
                update: async ({ where, data }: any) => Object.assign(orders[where.id], data) },
       courierShipment: {
@@ -40,7 +40,7 @@ function fakeDb(orderIds = ["o1", "o2", "o3"]) {
    return db;
 }
 const actor = { id: "u1", label: "Admin" };
-const deps = (db: any, client: any) => ({ db, switches: { globalEnabled: true, providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true } }, configuredProviders: ["steadfast", "pathao", "redx", "ecourier", "taratari"] as any, providerFactory: async () => client });
+const deps = (db: any, client: any) => ({ db, switches: { globalEnabled: true, providerEnabled: { steadfast: true, pathao: true, redx: true, ecourier: true, taratari: true } }, configuredProviders: ["steadfast", "pathao", "redx", "ecourier", "taratari"] as any, verifiedProviders: ["steadfast", "pathao", "redx", "ecourier", "taratari"] as any, providerFactory: async () => client });
 const ok = (over: any = {}) => ({ capabilities: { cancelShipment: true }, createConsignment: vi.fn(async (i: any) => ({ consignmentId: `C-${i.invoice}`, trackingCode: "T", providerStatus: "pending", raw: {} })), cancelShipment: vi.fn(async () => ({ providerStatus: "cancelled", raw: {} })), ...over });
 
 describe("bulk booking", () => {

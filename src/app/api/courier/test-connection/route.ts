@@ -7,6 +7,8 @@ import {
    maybeReencryptStored,
    resolveProviderConfig,
 } from "@src/lib/courier/credentials";
+import { computeVerificationFingerprint } from "@src/lib/courier/verification";
+import { createCourierNotifier } from "@src/lib/courier/courierNotifications";
 import { getPathaoAccessToken, resetPathaoTokenCache } from "@src/lib/courier/pathao";
 import { verifySteadfastCredentials } from "@src/lib/courier/steadfast";
 import type {
@@ -20,6 +22,9 @@ import { verifyEcourierCredentials } from "@src/lib/courier/ecourier";
 import { verifyTaratariCredentials } from "@src/lib/courier/taratari";
 import { CourierApiError } from "@src/lib/courier/errors";
 import { courierRateLimit } from "@src/lib/courier/rateLimit";
+import { recordConnectionTestResult } from "@src/lib/courier/providers";
+import { logConnectionTestActivity } from "@src/lib/courier/activityAudit";
+import type { AuditActor } from "@src/lib/audit";
 
 // Courier connection test (Phase 2) — ADMINISTRATOR ONLY.
 //
@@ -47,9 +52,17 @@ import { courierRateLimit } from "@src/lib/courier/rateLimit";
 // non-mutating authenticated endpoint; creates nothing.
 // (Create-only provider: no status endpoint exists to test.)
 
-async function handlePost(request: NextRequest) {
+async function handlePost(
+   request: NextRequest,
+   capture: {
+      actor: AuditActor | null;
+      fingerprint: string | null;
+      previousLastTestOk: boolean | null;
+   },
+) {
    const gate = await requireAdmin(request);
    if (gate instanceof NextResponse) return gate;
+   capture.actor = auditActorFromContext(gate);
    const limited = courierRateLimit(
       request,
       "test-connection",
@@ -88,6 +101,14 @@ async function handlePost(request: NextRequest) {
       );
    }
 
+   try {
+      const row = await prisma.courierProvider.findFirst({
+         where: { adapterId: provider },
+         select: { lastTestOk: true },
+      });
+      capture.previousLastTestOk = row?.lastTestOk ?? null;
+   } catch { /* provider table may not exist yet */ }
+
    if (provider === "steadfast") {
       // Safe non-mutating check: GET /get_balance.
       const resolvedSf = await resolveProviderConfig("steadfast", prisma);
@@ -104,6 +125,7 @@ async function handlePost(request: NextRequest) {
          await verifySteadfastCredentials(
             resolvedSf.config as SteadfastConfig,
          );
+         capture.fingerprint = computeVerificationFingerprint("steadfast", resolvedSf.source as "database" | "environment", resolvedSf.config as unknown as Record<string, unknown>);
          return NextResponse.json({
             provider,
             verified: true,
@@ -137,6 +159,7 @@ async function handlePost(request: NextRequest) {
       }
       try {
          await verifyRedxCredentials(resolvedRx.config as RedxConfig);
+         capture.fingerprint = computeVerificationFingerprint("redx", resolvedRx.source as "database" | "environment", resolvedRx.config as unknown as Record<string, unknown>);
          return NextResponse.json({
             provider,
             verified: true,
@@ -169,6 +192,7 @@ async function handlePost(request: NextRequest) {
       }
       try {
          await verifyEcourierCredentials(resolvedEc.config as EcourierConfig);
+         capture.fingerprint = computeVerificationFingerprint("ecourier", resolvedEc.source as "database" | "environment", resolvedEc.config as unknown as Record<string, unknown>);
          return NextResponse.json({
             provider,
             verified: true,
@@ -204,6 +228,7 @@ async function handlePost(request: NextRequest) {
          await verifyTaratariCredentials(
             resolvedTt.config as TaratariConfig,
          );
+         capture.fingerprint = computeVerificationFingerprint("taratari", resolvedTt.source as "database" | "environment", resolvedTt.config as unknown as Record<string, unknown>);
          return NextResponse.json({
             provider,
             verified: true,
@@ -258,6 +283,7 @@ async function handlePost(request: NextRequest) {
 
    try {
       await getPathaoAccessToken(resolved.config as PathaoConfig);
+      capture.fingerprint = computeVerificationFingerprint("pathao", resolved.source as "database" | "environment", resolved.config as unknown as Record<string, unknown>);
       return NextResponse.json({
          provider,
          verified: true,
@@ -295,20 +321,53 @@ async function handlePost(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-   const response = await handlePost(request);
-   // Persist last test result on the provider row (best-effort).
+   const capture: {
+      actor: AuditActor | null;
+      fingerprint: string | null;
+      previousLastTestOk: boolean | null;
+   } = { actor: null, fingerprint: null, previousLastTestOk: null };
+   const response = await handlePost(request, capture);
+   // Persist last test result on the provider row (best-effort)
+   // and record the outcome in courier activity history. Only
+   // provider + verified + coarse code are audited — never the
+   // message body, credentials, or any issued token. Requests
+   // rejected before a test ran (auth/validation/rate limit)
+   // carry no provider+verified pair and write no row.
    try {
       const data = await response.clone().json().catch(() => null);
       if (data?.provider && typeof data.verified === "boolean") {
-         await prisma.courierProvider.updateMany({
-            where: { adapterId: data.provider },
-            data: {
-               lastTestAt: new Date(),
-               lastTestOk: data.verified,
-               lastTestMessage: typeof data.message === "string" ? data.message.slice(0, 300) : null,
-            },
-         });
+         await recordConnectionTestResult(
+            prisma,
+            data.provider,
+            data.verified,
+            typeof data.message === "string" ? data.message : null,
+            data.verified ? capture.fingerprint : null,
+         ).catch(() => { /* provider table may not exist yet */ });
+         if (
+            data.verified === false &&
+            capture.previousLastTestOk !== false &&
+            data.code !== "NOT_CONFIGURED" &&
+            data.code !== "CREDENTIALS_UNAVAILABLE"
+         ) {
+            const labels: Record<string, string> = {
+               steadfast: "Steadfast", pathao: "Pathao", redx: "REDX",
+               ecourier: "eCourier", taratari: "Taratari Express",
+            };
+            await createCourierNotifier(prisma)({
+               event: "courier.connection_failed",
+               providerLabel: labels[String(data.provider)] ?? String(data.provider),
+            }).catch(() => { /* never break the test response */ });
+         }
+         if (capture.actor) {
+            await logConnectionTestActivity(
+               capture.actor,
+               String(data.provider),
+               data.verified,
+               typeof data.code === "string" ? data.code : null,
+               requestAuditContext(request),
+            );
+         }
       }
-   } catch { /* provider table may not exist yet */ }
+   } catch { /* activity history is best-effort */ }
    return response;
 }

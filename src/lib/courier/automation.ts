@@ -16,6 +16,7 @@ import { resolveAutomationConfig, type CourierAutomationConfig } from "./automat
 import { compareDeliveryCharges } from "./chargeComparison";
 import { recommendCouriers, type RecommendationInput } from "./recommendation";
 import { assignCourierToOrder, matchAssignmentRule, PROVIDER_LABELS } from "./assignment";
+import { resolvePickupAreaForQuote } from "./pickupLocations";
 
 export async function loadAutomationConfig(db: any = prisma): Promise<CourierAutomationConfig> {
    const settings = await db.storeSetting.findUnique({
@@ -64,11 +65,17 @@ export async function recommendForOrder(
    const cacheScopes = Object.fromEntries(
       candidates.map((c) => [c.provider, c.cacheScope]),
    );
+   // Batch 3: REDX quote requires pickup_area_id — explicit
+   // location hard-fails without it, default location supplies
+   // it, otherwise the quote stays honestly unavailable.
+   const pickupAreaId = await resolvePickupAreaForQuote(db, input.pickupLocationId);
    const charges = await compareDeliveryCharges(
       {
          weightKg: input.weightKg ?? 1,
          recipientCityId: input.recipientCityId ?? undefined,
          recipientZoneId: input.recipientZoneId ?? undefined,
+         recipientAreaId: input.recipientAreaId ?? undefined,
+         pickupAreaId,
          codAmount: input.codAmount ?? undefined,
       },
       deps.quoter ?? (async (provider: CourierProviderId, q: any) => {

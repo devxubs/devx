@@ -18,6 +18,9 @@ vi.mock("@src/lib/auth", () => ({
 vi.mock("@src/lib/courier/credentials", () => ({
    getConfiguredApiProviders: (...args: any[]) =>
       getConfiguredApiProviders(...args),
+   resolveVerificationFingerprint: async () => ({
+      configured: true, source: "environment", fingerprint: "test-fingerprint",
+   }),
 }));
 vi.mock("@src/lib/prisma", () => ({
    prisma: {
@@ -42,7 +45,7 @@ beforeEach(() => {
    // Active API row for pathao; no manual rows.
    providerFindMany.mockImplementation(async ({ where }: any) =>
       where?.integrationType === "API"
-         ? [{ adapterId: "pathao" }]
+         ? [{ adapterId: "pathao", lastTestOk: true, lastTestFingerprint: "test-fingerprint" }]
          : []);
    findUnique.mockResolvedValue({
       customConfig: {

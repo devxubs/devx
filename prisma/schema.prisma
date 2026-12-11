@@ -147,6 +147,13 @@ model CourierShipment {
   recipientCityId Int?   // Pathao resolved location (null = auto-resolve)
   recipientZoneId Int?
   recipientAreaId Int?
+  // Batch 3 pickup snapshot: exact location/provider store ID
+  // used for this attempt. Retry reuses the snapshot and never
+  // re-resolves from current pickup configuration.
+  pickupLocationId       String?
+  pickupLocation         CourierPickupLocation? @relation(fields: [pickupLocationId], references: [id], onDelete: SetNull)
+  pickupNameSnapshot     String?
+  pickupProviderStoreId  String?
   idempotencyKey String  @unique
   activeOrderKey String? @unique // = orderId while non-terminal, null when terminal
   failureReason  String? @db.Text
@@ -217,6 +224,11 @@ model CourierProvider {
   lastTestAt          DateTime?
   lastTestOk          Boolean?
   lastTestMessage     String?
+  // HMAC-SHA256 fingerprint of the exact effective configuration that
+  // passed Test Connection (keyed by COURIER_VERIFICATION_HMAC_KEY).
+  // Server-only: never expose in API responses, UI, audit or logs.
+  // Null = legacy/unverified; verification requires a fresh test.
+  lastTestFingerprint String?
   createdById         String?
   createdBy           User?    @relation("CourierProviderCreator", fields: [createdById], references: [id], onDelete: SetNull)
   createdByLabel      String?
@@ -225,6 +237,35 @@ model CourierProvider {
 
   @@index([isActive, sortOrder])
   @@index([adapterId])
+}
+
+// Batch 3: courier pickup locations. Provider IDs are
+// non-secret operational identifiers (Pathao store / REDX
+// pickup store+area); no credentials are stored here.
+model CourierPickupLocation {
+  id                String   @id @default(cuid())
+  name              String
+  contactPerson     String?
+  phone             String?
+  address           String?
+  district          String?
+  city              String?
+  area              String?
+  postcode          String?
+  warehouseId       String?
+  warehouse         Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  pathaoStoreId     Int?
+  redxPickupStoreId Int?
+  redxPickupAreaId  Int?
+  isDefault         Boolean  @default(false)
+  isDeleted         Boolean  @default(false)
+  deletedAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  shipments         CourierShipment[]
+
+  @@index([isDeleted, isDefault])
+  @@index([warehouseId])
 }
 
 enum UserStatus {
@@ -463,6 +504,7 @@ model Warehouse {
   deletedAt      DateTime?
   stocks         ProductWarehouseStock[]
   batches        StockBatch[]
+  pickupLocations CourierPickupLocation[]
 
   createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt

@@ -42,6 +42,7 @@ export async function POST(request: NextRequest) {
          recipientThana: str(raw.recipientThana), recipientArea: str(raw.recipientArea),
          recipientZip: str(raw.recipientZip), packageCode: str(raw.packageCode),
          note: str(raw.note), adminConfirmedRebook: raw.adminConfirmedRebook === true,
+         pickupLocationId: str(raw.pickupLocationId),
       });
    }
    try {

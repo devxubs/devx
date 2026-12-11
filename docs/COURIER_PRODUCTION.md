@@ -177,3 +177,42 @@ reconcile ambiguous shipments from provider panels before re-enabling.
 
 Do not enable live booking until configuration + sandbox gates pass for
 that provider. Enable provider-by-provider, never all at once.
+
+## 11. Batch 3 — Pickup locations, sandbox prep, blocked providers
+
+Pickup locations (`CourierPickupLocation`, Settings → Courier →
+Pickup & Warehouse): admin CRUD, staff read for booking selectors,
+transaction-safe single default, soft-delete, audit (field names
+only). Provider IDs are non-secret identifiers; no credentials are
+stored on pickup records. Explicit selection hard-fails when the
+required ID is missing (Pathao Store ID; REDX pickup area for
+quotes) — never guessed. No selection keeps legacy behavior
+(Pathao credential Store ID, REDX store omitted); REDX quotes use
+the default location's pickup area when one exists. Shipments
+snapshot location id/name/provider store ID; retry reuses the
+snapshot. Steadfast/eCourier/Taratari have no pickup payload field
+— records are reference only there. Schema is additive; owner runs
+`prisma db push` on `devx_pos_local_test` first (backup before),
+production separately, never `--accept-data-loss`.
+
+Sandbox verification prep (REDX, eCourier, Pathao): sandbox/staging
+hosts are already allowlisted; environment follows the configured
+base URL. Sequence per provider with owner-supplied credentials via
+Settings/env (never chat): sandbox base URL → Test Connection
+(fingerprint binds sandbox config; switching back invalidates) →
+area/store/package lookups → charge quote (Pathao/REDX) → create →
+track → cancel (REDX/eCourier) → REDX webhook. Verify REDX
+weight-grams/COD composition/duplicate invoice/pickup semantics,
+eCourier package eligibility/COD composition/zero-COD refusal,
+Pathao Store ID validity/status vocabulary. Sandbox-verified is
+not live-approved; switches stay OFF until per-provider approval.
+
+Blocked providers remain blocked until owner-supplied official
+documentation/credentials: Paperfly/CarryBee/Bahok (panel/KAM docs),
+Courier Fast/S A Paribahan (corporate agreement + contract),
+Sundarban/RX Courier/Shodagor/USB/AJR/Karatoa (written confirmation
+an official API exists first), DigiBox (separate locker design),
+Janani (physical-office-only terms). Steadfast/Taratari are
+production-only: panel contract confirmation, non-mutating checks,
+then one watched owner-approved real order each, Taratari last
+(create-only manual close-out risk).

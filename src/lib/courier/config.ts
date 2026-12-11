@@ -129,9 +129,9 @@ export const COURIER_PROVIDER_IDS = Object.keys(
 //   1. Configured — effective credentials complete, decryptable
 //      when database-stored, trusted base URL (the Phase 2
 //      resolver's effectiveConfigured; see credentials.ts).
-//   2. Verified — a connection test succeeded, where the
-//      provider supports one. Informational only; never a
-//      selection gate.
+//   2. Verified — a connection test succeeded. Since Batch D
+//      (Rule 9.3) it IS a live-booking gate: enabling and
+//      booking both require current verification.
 //   3. Bookable — booking is implemented for the provider AND
 //      an explicit admin-controlled enable flag is active.
 //
@@ -250,18 +250,50 @@ export function resolveBookingSwitches(
    };
 }
 
+export interface LiveBookingEligibility {
+   eligible: boolean;
+   /** Human-readable missing requirements, in check order. */
+   missing: string[];
+}
+
+/**
+ * Rule 9.3 (Batch D): a provider may be enabled for live
+ * booking only when configured, active, and currently
+ * connection-verified (lastTestOk === true; credential/base-URL
+ * changes clear it in Batch C, so stale verification fails).
+ */
+export function evaluateLiveBookingEligibility(input: {
+   configured: boolean;
+   active: boolean;
+   verified: boolean;
+}): LiveBookingEligibility {
+   const missing: string[] = [];
+   if (!input.configured) missing.push("credentials are not configured");
+   if (!input.active) missing.push("provider is not active");
+   if (!input.verified) {
+      missing.push(
+         "connection is not verified — run Test Connection successfully first",
+      );
+   }
+   return { eligible: missing.length === 0, missing };
+}
+
 /**
  * Tier 3: may this provider receive a live API booking right
- * now? Requires configured credentials, an implemented booking
- * client, the global master switch, and the provider switch.
+ * now? Requires configured credentials, current connection
+ * verification (Rule 9.3, fail-closed default), an implemented
+ * booking client, the global master switch, and the provider
+ * switch.
  */
 export function isProviderBookable(
    provider: CourierProviderId,
    configured: boolean,
    switches: CourierBookingSwitches,
+   verified: boolean = false,
 ): boolean {
    return (
       configured &&
+      verified &&
       switches.globalEnabled &&
       switches.providerEnabled[provider] &&
       COURIER_PROVIDER_CAPABILITIES[provider].bookingImplemented

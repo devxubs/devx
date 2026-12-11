@@ -20,6 +20,8 @@ export interface CourierProviderView {
    trackingEnabled: boolean; trackingUrlTemplate: string | null;
    deliveryConfig: Record<string, any> | null; sortOrder: number;
    lastTestAt: string | null; lastTestOk: boolean | null; lastTestMessage: string | null;
+   /** Derived server-side (fingerprint match); never the fingerprint itself. */
+   verificationCurrent?: boolean;
    createdAt: string; updatedAt: string;
 }
 

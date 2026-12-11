@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
    Box,
    Button,
+   Chip,
    CircularProgress,
    Collapse,
    Divider,
+   MenuItem,
    Stack,
    TextField,
    Tooltip,
@@ -27,10 +29,18 @@ import {
    isApiRegistryName,
    registryAdapterId,
    isBlockedCourierName,
+   COURIER_REGISTRY_NAMES,
+   API_REGISTRY_ADAPTER_IDS,
+   API_PROVIDER_CAPABILITY_LABELS,
+   warehousePickupView,
+   providerChargeQuoteView,
+   providerTrackingView,
+   courierNotificationView,
 } from "@src/lib/courierSubmission";
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
 import CourierProviderModal, { type CourierProviderView } from "./CourierProviderModal";
+import { resolveNotificationPrefs } from "@src/lib/notificationPrefs";
 
 export interface CourierProviderEdit {
    invoicePrefix: string;
@@ -56,6 +66,7 @@ interface ProviderStatus {
    label: string;
    configured: boolean;
    source?: "database" | "environment" | "none";
+   bookingEnabled?: boolean;
 }
 
 interface CourierStatusResponse {
@@ -284,6 +295,37 @@ function ProviderSettingsForm({
    );
 }
 
+const ACTIVITY_CATEGORY_OPTIONS = [
+   { value: "all", name: "All categories" },
+   { value: "shipment", name: "Shipment" },
+   { value: "assignment", name: "Assignment" },
+   { value: "provider", name: "Provider" },
+   { value: "automation", name: "Automation" },
+   { value: "recommendation", name: "Recommendation" },
+   { value: "switch", name: "Switches" },
+   { value: "webhook", name: "Webhook" },
+   { value: "settings", name: "Settings" },
+   { value: "other", name: "Other" },
+];
+
+const COURIER_SECTIONS = [
+   ["overview", "Overview"], ["providers", "Providers"], ["general", "General"],
+   ["api-configuration", "API Configuration"], ["live-booking", "Live Booking"],
+   ["pickup-warehouse", "Pickup & Warehouse"], ["cod-charges", "COD & Charges"],
+   ["tracking-status", "Tracking & Status"], ["notifications", "Notifications"],
+   ["activity-logs", "Activity Logs"],
+] as const;
+
+/** Informational section with no editable controls of its own. */
+function InfoSection({ id, title, text }: { id: string; title: string; text: string }) {
+   return (
+      <Stack spacing={1} id={`courier-${id}`} sx={{ scrollMarginTop: 96 }}>
+         <SectionHeader title={title} />
+         <Typography variant="body2" color="text.secondary">{text}</Typography>
+      </Stack>
+   );
+}
+
 export default function CourierTab({ values, onConfigChange, providerEdits, onProviderEditChange }: CourierTabProps) {
    const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
@@ -295,10 +337,97 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
    const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
    const [testing, setTesting] = useState<string | null>(null);
    const [dynamicProviders, setDynamicProviders] = useState<CourierProviderView[]>([]);
+   const [warehouses, setWarehouses] = useState<any[] | null>(null);
+   const [pickupLocations, setPickupLocations] = useState<any[] | null>(null);
+   const [pickupUnavailable, setPickupUnavailable] = useState(false);
+   const [pickupForm, setPickupForm] = useState<any>(null);
+   const [pickupSaving, setPickupSaving] = useState(false);
    const [providerModal, setProviderModal] = useState<{ provider: CourierProviderView | null; readOnly: boolean } | null>(null);
    const [providerError, setProviderError] = useState<string | null>(null);
    const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
    const [togglingProvider, setTogglingProvider] = useState<string | null>(null);
+   const [activeSection, setActiveSection] = useState<string>("overview");
+   const [activity, setActivity] = useState<any[] | null>(null);
+   const [activityTotal, setActivityTotal] = useState(0);
+   const [activityTruncated, setActivityTruncated] = useState(false);
+   const [activityFailed, setActivityFailed] = useState(false);
+   const [activityLoading, setActivityLoading] = useState(false);
+   const [activityCategory, setActivityCategory] = useState("all");
+   const [activityProvider, setActivityProvider] = useState("");
+   const [activityFrom, setActivityFrom] = useState("");
+   const [activityTo, setActivityTo] = useState("");
+   const activityRequestRef = useRef(0);
+   const loadActivity = async (
+      offset = 0,
+      next?: { category?: string; provider?: string; from?: string; to?: string },
+   ) => {
+      const category = next?.category ?? activityCategory;
+      const provider = next?.provider ?? activityProvider;
+      const from = next?.from ?? activityFrom;
+      const to = next?.to ?? activityTo;
+      const requestId = ++activityRequestRef.current;
+      setActivityLoading(true);
+      try {
+         const params = new URLSearchParams({ limit: "20", offset: String(offset) });
+         if (category && category !== "all") params.set("category", category);
+         if (provider) params.set("provider", provider);
+         if (from) params.set("from", new Date(`${from}T00:00:00`).toISOString());
+         if (to) params.set("to", new Date(`${to}T23:59:59.999`).toISOString());
+         const res = await fetch(`/api/courier/activity?${params.toString()}`);
+         if (!res.ok) throw new Error("activity failed");
+         const data = await res.json();
+         if (activityRequestRef.current !== requestId) return;
+         setActivity((prev) => offset === 0 ? data.entries : [...(prev ?? []), ...data.entries]);
+         setActivityTotal(data.total ?? 0);
+         setActivityTruncated(data.truncated === true);
+         setActivityFailed(false);
+      } catch {
+         if (activityRequestRef.current === requestId) setActivityFailed(true);
+      } finally {
+         if (activityRequestRef.current === requestId) setActivityLoading(false);
+      }
+   };
+   const activityFiltersActive =
+      activityCategory !== "all" || !!activityProvider || !!activityFrom || !!activityTo;
+   const activityProviderOptions = [
+      { value: "", name: "All providers" },
+      ...[...new Set([
+         "steadfast", "pathao", "redx", "ecourier", "taratari",
+         ...dynamicProviders.map((p: any) => p.adapterId || p.name).filter(Boolean),
+      ])].map((value) => ({ value, name: value })),
+   ];
+
+
+   const loadPickupLocations = async () => {
+      const r = await fetch("/api/courier/pickup-locations");
+      const d = await r.json().catch(() => null);
+      setPickupUnavailable(!r.ok);
+      setPickupLocations(Array.isArray(d?.pickupLocations) ? d.pickupLocations : []);
+   };
+   const savePickupLocation = async () => {
+      if (!pickupForm || pickupSaving) return;
+      setPickupSaving(true);
+      try {
+         const num = (v: any) => v === "" || v === null || v === undefined ? null : Number(v);
+         const payload = { ...pickupForm, pathaoStoreId: num(pickupForm.pathaoStoreId), redxPickupStoreId: num(pickupForm.redxPickupStoreId), redxPickupAreaId: num(pickupForm.redxPickupAreaId), warehouseId: pickupForm.warehouseId || null };
+         const res = await fetch(pickupForm.id ? `/api/courier/pickup-locations/${pickupForm.id}` : "/api/courier/pickup-locations", {
+            method: pickupForm.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+         });
+         const d = await res.json().catch(() => ({}));
+         if (!res.ok) throw new Error(d?.error || "Could not save pickup location.");
+         toast.success("Pickup location saved.");
+         setPickupForm(null);
+         await loadPickupLocations();
+      } catch (err) { toast.error(err instanceof Error ? err.message : "Could not save pickup location."); }
+      finally { setPickupSaving(false); }
+   };
+   const deletePickupLocation = async (loc: any) => {
+      const res = await fetch(`/api/courier/pickup-locations/${loc.id}`, { method: "DELETE" });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); toast.error(d?.error || "Could not delete pickup location."); return; }
+      toast.success("Pickup location deleted.");
+      if (pickupForm?.id === loc.id) setPickupForm(null);
+      await loadPickupLocations();
+   };
 
    const loadStatus = async () => {
       try {
@@ -339,6 +468,15 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
       void loadStatus();
       void loadCredentials();
       void loadProviders();
+      void loadActivity(0);
+      fetch("/api/courier/pickup-locations").then(async (r) => {
+         const d = await r.json().catch(() => null);
+         if (!r.ok) { setPickupUnavailable(true); setPickupLocations([]); return; }
+         setPickupLocations(Array.isArray(d?.pickupLocations) ? d.pickupLocations : []);
+      }).catch(() => { setPickupUnavailable(true); setPickupLocations([]); });
+      fetch("/api/warehouses").then((r) => r.ok ? r.json() : null)
+         .then((d) => setWarehouses(Array.isArray(d) ? d.filter((w: any) => !w.isDeleted) : []))
+         .catch(() => setWarehouses([]));
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, []);
 
@@ -460,14 +598,52 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
       (credentials?.providers ?? []).map((entry) => [entry.provider, entry]),
    );
    const encryptionReady = credentials?.encryption.keyValid === true;
+   const overview = [
+      { label: "Registered providers", value: COURIER_REGISTRY_NAMES.length, caption: "Names in the provider registry" },
+      { label: "Supported API providers", value: Object.keys(API_REGISTRY_ADAPTER_IDS).length, caption: "With a verified adapter" },
+      { label: "Configured", value: status ? providers.filter((x) => x.configured).length : null, caption: "Complete credential set present" },
+      { label: "Connection verified", value: visibleProviders.filter((x) => x.verificationCurrent === true).length, caption: "Verified for current configuration" },
+      { label: "Enabled for booking", value: status ? providers.filter((x) => x.bookingEnabled && status.liveBookingEnabled).length : null, caption: status?.liveBookingEnabled ? "Global + provider switch on" : "Global live booking is off" },
+   ];
    const activeHealth = configureProvider
       ? (healthByProvider.get(configureProvider) ?? null)
       : null;
 
    return (
       <Stack spacing={2.5}>
+         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap
+            sx={{ position: "sticky", top: 0, zIndex: 2, py: 1, bgcolor: "background.paper" }}>
+            {COURIER_SECTIONS.map(([id, label]) => (
+               <Chip key={id} label={label} size="small" clickable
+                  color={activeSection === id ? "primary" : "default"}
+                  variant={activeSection === id ? "filled" : "outlined"}
+                  onClick={() => {
+                     setActiveSection(id);
+                     document.getElementById(`courier-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }} />
+            ))}
+         </Stack>
+
+         <Stack spacing={1.5} id="courier-overview" sx={{ scrollMarginTop: 96 }}>
+            <SectionHeader title="Overview" description="Registered, supported, configured, verified and booking-enabled are separate states." />
+            {statusFailed && (
+               <Typography variant="caption" color="error.main">Provider status could not be loaded — counts below may be incomplete.</Typography>
+            )}
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
+               {overview.map((card) => (
+                  <Box key={card.label} sx={{ flex: "1 1 150px", maxWidth: 220, border: "1px solid", borderColor: "divider", borderRadius: 1, px: 1.75, py: 1.5 }}>
+                     <Typography variant="caption" color="text.secondary" fontWeight={600}>{card.label}</Typography>
+                     <Typography variant="h5" fontWeight={700} lineHeight={1.2}>{card.value ?? "—"}</Typography>
+                     <Typography variant="caption" color="text.secondary">{card.caption}</Typography>
+                  </Box>
+               ))}
+            </Box>
+         </Stack>
+
+         <Divider />
+
          {/* ── Dynamic Courier Providers ─────────────────────── */}
-         <Stack spacing={1.5}>
+         <Stack spacing={1.5} id="courier-providers" sx={{ scrollMarginTop: 96 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
                <SectionHeader title="Courier Providers" description="Manage your courier integrations." />
                {credentials && (
@@ -509,6 +685,14 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                               <Typography variant="caption" color={configured ? "success.main" : "text.secondary"} fontWeight={600}>
                                  {isApi ? (configured ? "Configured" : "Not Configured") : "No API"}
                               </Typography>
+                              <Chip size="small" variant="outlined"
+                                 color={provider.isActive ? "success" : "default"}
+                                 label={provider.isActive ? "Active" : "Inactive"} />
+                              {isApi && (
+                                 <Chip size="small" variant="outlined"
+                                    color={provider.verificationCurrent ? "success" : provider.lastTestAt ? "warning" : "default"}
+                                    label={provider.verificationCurrent ? "Connection verified" : provider.lastTestOk ? "Verification stale — retest" : provider.lastTestAt ? "Last test failed" : "Not verified"} />
+                              )}
                            </Stack>
                            <Stack direction="row" spacing={1} alignItems="center">
                               {credentials && (
@@ -527,9 +711,16 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                            <Stack spacing={1} sx={{ px: 1.75, pb: 1.5 }}>
                               <Typography variant="caption" color="text.secondary">
                                  {isApi ? "API courier" : "No API integration — assignment only"}
-                                 {provider.lastTestAt ? ` · Last test ${provider.lastTestOk ? "passed" : "failed"}` : ""}
+                                 {provider.lastTestAt ? ` · Last test ${provider.lastTestOk ? "passed" : "failed"} ${new Date(provider.lastTestAt).toLocaleString()}` : " · Never tested"}
                                  {dc.invoicePrefix ? ` · Prefix ${dc.invoicePrefix}` : ""}
                               </Typography>
+                              {isApi && provider.adapterId && (
+                                 <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                                    {(API_PROVIDER_CAPABILITY_LABELS[provider.adapterId] ?? []).map((cap) => (
+                                       <Chip key={cap} size="small" variant="outlined" label={cap} />
+                                    ))}
+                                 </Stack>
+                              )}
                               {isApi && !configured && (
                                  <Typography variant="caption" color="text.secondary">
                                     Complete the required configuration to enable activation.
@@ -545,6 +736,13 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                                     {provider.integrationType !== "API" && isApiRegistryName(provider.name) && (
                                        <Button size="small" variant="outlined" sx={actionButtonSx}
                                           onClick={() => void convertToApi(provider)}>Enable API</Button>
+                                    )}
+                                    {provider.integrationType === "API" && provider.adapterId && (
+                                       <Button size="small" variant="outlined" sx={actionButtonSx}
+                                          disabled={testing === provider.adapterId}
+                                          onClick={() => void runTest(provider.adapterId as string)}>
+                                          {testing === provider.adapterId ? "Testing…" : "Test Connection"}
+                                       </Button>
                                     )}
                                     {provider.integrationType === "API" && provider.adapterId && (
                                        <Button size="small" variant="outlined" sx={actionButtonSx}
@@ -569,11 +767,12 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Divider />
 
          {/* ── Delivery Defaults ─────────────────────────────── */}
-         <Stack spacing={1.5}>
+         <Stack spacing={1.5} id="courier-general" sx={{ scrollMarginTop: 96 }}>
             <SectionHeader
                title="General Courier Settings"
                description="Changes apply when Settings are saved."
             />
+            <Typography variant="caption" fontWeight={700} color="text.secondary">MODULE</Typography>
             <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" sx={{ maxWidth: 440 }}>
                <Box>
                   <Typography variant="body2" fontWeight={600}>Enable Courier Module</Typography>
@@ -586,6 +785,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   onChange={(e: any) => onConfigChange("courierModuleEnabled", e.target.checked)}
                />
             </Stack>
+            <Typography variant="caption" fontWeight={700} color="text.secondary">DEFAULTS</Typography>
             <SettingsField
                label="Default Courier"
                helper="Pre-selected in the bulk courier dialog. Leave empty for no pre-selection."
@@ -621,6 +821,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   }}
                />
             </SettingsField>
+            <Typography variant="caption" fontWeight={700} color="text.secondary">BOOKING DEFAULTS</Typography>
             <SettingsField label="Default Courier Note" helper="Pre-filled note when booking.">
                <TextField size="small" fullWidth value={values.customConfig?.defaultCourierNote ?? ""}
                   onChange={(e) => onConfigChange("defaultCourierNote", e.target.value)}
@@ -642,18 +843,17 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      onChange={(e: any) => onConfigChange("defaultSendItemDescription", e.target.checked)}
                   />
                </Stack>
-               <SettingsField label="Default COD Charge (%)" helper="Configuration reference only — does not change order totals.">
-                  <TextField size="small" fullWidth type="number"
-                     value={values.customConfig?.defaultCodChargePercent ?? ""}
-                     onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
-                     inputProps={{ min: 0, max: 100, step: 0.1 }} />
-               </SettingsField>
          </Stack>
 
          <Divider />
 
+         <InfoSection id="api-configuration" title="API Configuration"
+            text="Credentials are configured per provider under Providers above and stored encrypted; secret values are never shown. Changing credentials or base URL invalidates connection verification — run Test Connection afterwards. There are no separate API settings here." />
+
+         <Divider />
+
          {/* ── Live Booking switches (Phase C2, admin only) ── */}
-         <Stack spacing={1.5}>
+         <Stack spacing={1.5} id="courier-live-booking" sx={{ scrollMarginTop: 96 }}>
             <SectionHeader
                title="Live API Booking"
                description="Booking is manual per order. All switches default off and are admin-controlled."
@@ -665,14 +865,31 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                </Typography>
             ) : (
                <Stack spacing={1}>
-                  {[
-                     ["courierLiveBookingEnabled", "Global live booking", "Master switch for all API courier booking."],
-                     ["courierBookingEnabledSteadfast", "Steadfast booking", "Allow live Steadfast bookings (requires configured credentials)."],
-                     ["courierBookingEnabledPathao", "Pathao booking", "Allow live Pathao bookings (requires configured credentials)."],
-                     ["courierBookingEnabledRedx", "REDX booking", "Allow live REDX bookings (requires configured credentials)."],
-                     ["courierBookingEnabledEcourier", "eCourier booking", "Allow live eCourier bookings (requires configured credentials)."],
-                     ["courierBookingEnabledTaratari", "Taratari Express booking", "Allow live Taratari Express bookings (requires configured credentials). Create-only: no status sync — shipments stay active until manual resolution."],
-                  ].map(([key, label, helper]) => (
+                  {([
+                     ["courierLiveBookingEnabled", null, "Global live booking", "Master switch for all API courier booking."],
+                     ["courierBookingEnabledSteadfast", "steadfast", "Steadfast booking", "Allow live Steadfast bookings."],
+                     ["courierBookingEnabledPathao", "pathao", "Pathao booking", "Allow live Pathao bookings."],
+                     ["courierBookingEnabledRedx", "redx", "REDX booking", "Allow live REDX bookings."],
+                     ["courierBookingEnabledEcourier", "ecourier", "eCourier booking", "Allow live eCourier bookings."],
+                     ["courierBookingEnabledTaratari", "taratari", "Taratari Express booking", "Allow live Taratari Express bookings. Create-only: no status sync — shipments stay active until manual resolution."],
+                  ] as [string, string | null, string, string][]).map(([key, adapterId, label, helper]) => {
+                     const checked = values.customConfig?.[key] === true;
+                     // Rule 9.3 presentation: server enforces on
+                     // save + at booking; UI explains the missing
+                     // requirement and prevents enabling until met
+                     // (turning OFF is always allowed).
+                     let missing: string[] = [];
+                     if (adapterId) {
+                        const row = visibleProviders.find(
+                           (x) => x.adapterId === adapterId && x.integrationType === "API",
+                        );
+                        const health = healthByProvider.get(adapterId);
+                        if (health?.effectiveConfigured !== true) missing.push("credentials not configured");
+                        if (!row || row.isActive !== true) missing.push("provider not active");
+                        if (row?.verificationCurrent !== true) missing.push("connection not verified for current configuration — run Test Connection");
+                     }
+                     const blocked = adapterId !== null && !checked && missing.length > 0;
+                     return (
                      <Stack
                         key={key}
                         direction="row"
@@ -687,17 +904,253 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                            </Typography>
                            <Typography variant="caption" color="text.secondary">
                               {helper}
+                              {adapterId && missing.length > 0
+                                 ? ` Cannot enable yet: ${missing.join("; ")}.`
+                                 : adapterId
+                                   ? " Configured, active and connection-verified."
+                                   : ""}
                            </Typography>
                         </Box>
                         <CustomSwitch
-                           checked={values.customConfig?.[key] === true}
+                           checked={checked}
+                           disabled={blocked}
                            onChange={(e: any) =>
                               onConfigChange(key, e.target.checked)
                            }
                         />
                      </Stack>
-                  ))}
+                     );
+                  })}
                </Stack>
+            )}
+         </Stack>
+
+         <Divider />
+
+         <Stack spacing={1.5} id="courier-pickup-warehouse" sx={{ scrollMarginTop: 96 }}>
+            <SectionHeader title="Pickup & Warehouse" description="Pickup locations supply the Pathao Store ID and REDX pickup store/area IDs sent at booking. Other providers have no pickup field — the record is reference only. Selecting a location without the required provider ID fails booking clearly; no location keeps legacy behavior." />
+            {pickupUnavailable && <Typography variant="caption" color="warning.main">Pickup locations are not available yet — the approved database update has not been applied.</Typography>}
+            {pickupLocations === null ? (
+               <Typography variant="caption" color="text.secondary">Loading pickup locations…</Typography>
+            ) : pickupLocations.length === 0 ? (
+               <Typography variant="caption" color="text.secondary">No pickup locations yet.</Typography>
+            ) : pickupLocations.map((loc: any) => (
+               <Box key={loc.id} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5, maxWidth: 640 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                     <Typography variant="body2" fontWeight={600}>{loc.name}</Typography>
+                     {loc.isDefault && <Chip size="small" label="Default pickup" />}
+                     <Chip size="small" variant="outlined" label={loc.pathaoStoreId ? `Pathao store ${loc.pathaoStoreId}` : "Pathao store —"} />
+                     <Chip size="small" variant="outlined" label={loc.redxPickupStoreId ? `REDX store ${loc.redxPickupStoreId}` : "REDX store —"} />
+                     <Chip size="small" variant="outlined" label={loc.redxPickupAreaId ? `REDX area ${loc.redxPickupAreaId}` : "REDX area —"} />
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" component="p">
+                     {[loc.contactPerson, loc.phone, loc.address, loc.area, loc.city, loc.district, loc.postcode].filter(Boolean).join(" · ") || "No contact/address details recorded."}
+                  </Typography>
+                  {credentials && (
+                     <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                        <Button size="small" variant="outlined" sx={actionButtonSx} onClick={() => setPickupForm({ ...loc })}>Edit</Button>
+                        <Button size="small" variant="outlined" color="error" sx={actionButtonSx} onClick={() => void deletePickupLocation(loc)}>Delete</Button>
+                     </Stack>
+                  )}
+               </Box>
+            ))}
+            {credentials && !pickupForm && (
+               <Box><Button size="small" variant="outlined" sx={actionButtonSx} onClick={() => setPickupForm({ name: "", contactPerson: "", phone: "", address: "", district: "", city: "", area: "", postcode: "", warehouseId: "", pathaoStoreId: "", redxPickupStoreId: "", redxPickupAreaId: "", isDefault: false })}>Add pickup location</Button></Box>
+            )}
+            {credentials && pickupForm && (
+               <Stack spacing={1.5} sx={{ maxWidth: 440 }}>
+                  {([["name","Name *"],["contactPerson","Contact person"],["phone","Phone"],["address","Address"],["district","District"],["city","City"],["area","Area"],["postcode","Postcode"],["pathaoStoreId","Pathao Store ID"],["redxPickupStoreId","REDX pickup store ID"],["redxPickupAreaId","REDX pickup area ID"]] as const).map(([field,label]) => (
+                     <SettingsField key={field} label={label}>
+                        <TextField size="small" fullWidth value={pickupForm[field] ?? ""} onChange={(e) => setPickupForm({ ...pickupForm, [field]: e.target.value })} />
+                     </SettingsField>
+                  ))}
+                  <SettingsField label="Linked warehouse (optional)">
+                     <TextField select size="small" fullWidth value={pickupForm.warehouseId ?? ""} onChange={(e) => setPickupForm({ ...pickupForm, warehouseId: e.target.value })}>
+                        <MenuItem value="">— None —</MenuItem>
+                        {(warehouses ?? []).map((w: any) => <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>)}
+                     </TextField>
+                  </SettingsField>
+                  <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between">
+                     <Typography variant="body2" fontWeight={600}>Default pickup location</Typography>
+                     <CustomSwitch checked={pickupForm.isDefault === true} onChange={(e: any) => setPickupForm({ ...pickupForm, isDefault: e.target.checked })} />
+                  </Stack>
+                  <Stack direction="row" spacing={1}>
+                     <Button size="small" variant="contained" sx={actionButtonSx} disabled={pickupSaving || !String(pickupForm.name || "").trim()} onClick={() => void savePickupLocation()}>{pickupSaving ? "Saving…" : "Save pickup location"}</Button>
+                     <Button size="small" variant="outlined" sx={actionButtonSx} disabled={pickupSaving} onClick={() => setPickupForm(null)}>Cancel</Button>
+                  </Stack>
+               </Stack>
+            )}
+            <Typography variant="caption" color="text.secondary">Existing warehouses (read-only reference): {(warehouses ?? []).map((w: any) => w.name).join(", ") || "none recorded"}.</Typography>
+         </Stack>
+
+         <Divider />
+
+         <Stack spacing={1.5} id="courier-cod-charges" sx={{ scrollMarginTop: 96 }}>
+            <SectionHeader title="COD & Charges" description="Reference settings only — these never change order totals." />
+               <SettingsField label="Default COD Charge (%)" helper="Configuration reference only — does not change order totals.">
+                  <TextField size="small" fullWidth type="number"
+                     value={values.customConfig?.defaultCodChargePercent ?? ""}
+                     onChange={(e) => onConfigChange("defaultCodChargePercent", e.target.value === "" ? null : Number(e.target.value))}
+                     inputProps={{ min: 0, max: 100, step: 0.1 }} />
+               </SettingsField>
+               <Typography variant="caption" color="text.secondary">
+                  Provider delivery charges are quoted by the provider where supported; the COD percentage above is an informational reference only. Neither is applied to order totals, invoices or balances here.
+               </Typography>
+               {providerChargeQuoteView().map((row) => (
+                  <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" sx={{ maxWidth: 440 }}>
+                     <Typography variant="body2" sx={{ flex: 1, textTransform: "capitalize" }}>{row.adapterId}</Typography>
+                     <Chip size="small" variant="outlined" label={row.chargeQuote === "supported" ? "Charge quote supported" : "Charge quote unavailable"} />
+                  </Stack>
+               ))}
+               <Typography variant="caption" color="text.secondary">
+                  Inside/outside-Dhaka, return and exchange charges are not configured — unavailable, never shown as zero.
+               </Typography>
+         </Stack>
+
+         <Divider />
+
+         <Stack spacing={1.5} id="courier-tracking-status" sx={{ scrollMarginTop: 96 }}>
+            <SectionHeader title="Tracking & Status" description="Per-provider tracking support from verified capability metadata. Status mapping is fixed — not configurable." />
+            {providerTrackingView().map((row) => (
+               <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: 640 }}>
+                  <Typography variant="body2" sx={{ flex: 1, minWidth: 110, textTransform: "capitalize" }}>{row.adapterId}</Typography>
+                  <Chip size="small" variant="outlined" label={row.tracking === "supported" ? "Tracking supported" : "Tracking unsupported"} />
+                  <Chip size="small" variant="outlined" label={row.sync === "webhook+polling" ? "Webhook + polling sync" : row.sync === "polling-only" ? "Polling sync only (partial)" : "Sync unsupported"} />
+                  <Chip size="small" variant="outlined" label="ETA unavailable" />
+               </Stack>
+            ))}
+            <Typography variant="caption" color="text.secondary">
+               Taratari Express is create-only — tracking and synchronization are unsupported. No provider has verified ETA support.
+            </Typography>
+         </Stack>
+
+         <Divider />
+
+         <Stack spacing={1.5} id="courier-notifications" sx={{ scrollMarginTop: 96 }}>
+            <SectionHeader title="Notifications" description="Courier booking, shipment and connection events notify staff (broadcast). Preferences default OFF — enable them under Notifications & System." />
+            {courierNotificationView(resolveNotificationPrefs(values.customConfig).events).map((row) => (
+               <Stack key={row.key} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: 640 }}>
+                  <Typography variant="body2" sx={{ flex: 1, minWidth: 140 }}>{row.label}</Typography>
+                  <Chip size="small" variant="outlined" label={row.toastEnabled ? "Toast enabled" : "Toast disabled"} />
+                  <Chip size="small" variant="outlined" label={row.browserEnabled ? "Browser enabled" : "Browser disabled"} />
+               </Stack>
+            ))}
+            <Typography variant="caption" color="text.secondary">
+               Edit these under Notifications &amp; System. Courier events are opt-in and stay off until enabled.
+            </Typography>
+         </Stack>
+
+         <Divider />
+
+         <Stack spacing={1.5} id="courier-activity-logs" sx={{ scrollMarginTop: 96 }}>
+            <SectionHeader title="Activity Logs" description="Persisted shipment events and courier audit records, including assignment, provider, automation and switch history. Coverage is partial — history from before activity auditing, or beyond the scanned window, may have no rows." />
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ maxWidth: 720 }}>
+               <Box sx={{ width: 170 }}>
+                  <Typography variant="caption" color="text.secondary" component="p">Category</Typography>
+                  <CustomAutocomplete
+                     arrow size="small"
+                     options={ACTIVITY_CATEGORY_OPTIONS}
+                     getOptionLabel={(o: any) => o?.name || ""}
+                     isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+                     value={ACTIVITY_CATEGORY_OPTIONS.find((o) => o.value === activityCategory) || ACTIVITY_CATEGORY_OPTIONS[0]}
+                     onChange={(next: any) => {
+                        const category = next?.value ?? "all";
+                        setActivityCategory(category);
+                        void loadActivity(0, { category });
+                     }}
+                  />
+               </Box>
+               <Box sx={{ width: 170 }}>
+                  <Typography variant="caption" color="text.secondary" component="p">Provider</Typography>
+                  <CustomAutocomplete
+                     arrow size="small"
+                     options={activityProviderOptions}
+                     getOptionLabel={(o: any) => o?.name || ""}
+                     isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+                     value={activityProviderOptions.find((o) => o.value === activityProvider) || activityProviderOptions[0]}
+                     onChange={(next: any) => {
+                        const provider = next?.value ?? "";
+                        setActivityProvider(provider);
+                        void loadActivity(0, { provider });
+                     }}
+                  />
+               </Box>
+               <Box sx={{ width: 160 }}>
+                  <Typography variant="caption" color="text.secondary" component="p">From</Typography>
+                  <TextField size="small" fullWidth type="date" value={activityFrom}
+                     onChange={(e) => {
+                        setActivityFrom(e.target.value);
+                        void loadActivity(0, { from: e.target.value });
+                     }} />
+               </Box>
+               <Box sx={{ width: 160 }}>
+                  <Typography variant="caption" color="text.secondary" component="p">To</Typography>
+                  <TextField size="small" fullWidth type="date" value={activityTo}
+                     onChange={(e) => {
+                        setActivityTo(e.target.value);
+                        void loadActivity(0, { to: e.target.value });
+                     }} />
+               </Box>
+               {activityFiltersActive && (
+                  <Box sx={{ alignSelf: "flex-end" }}>
+                     <Button size="small" variant="outlined" sx={actionButtonSx}
+                        onClick={() => {
+                           setActivityCategory("all");
+                           setActivityProvider("");
+                           setActivityFrom("");
+                           setActivityTo("");
+                           void loadActivity(0, { category: "all", provider: "", from: "", to: "" });
+                        }}>
+                        Clear filters
+                     </Button>
+                  </Box>
+               )}
+            </Stack>
+            {activity === null && !activityFailed && (
+               <Typography variant="body2" color="text.secondary">Loading activity…</Typography>
+            )}
+            {activity !== null && activityLoading && (
+               <Typography variant="caption" color="text.secondary">Loading activity…</Typography>
+            )}
+            {activityFailed && (
+               <Stack direction="row" spacing={1} alignItems="center">
+                  <Typography variant="body2" color="error">Could not load activity (admin access required).</Typography>
+                  <Button size="small" variant="outlined" sx={actionButtonSx} onClick={() => void loadActivity(0)}>Retry</Button>
+               </Stack>
+            )}
+            {activity !== null && activity.length === 0 && !activityFailed && !activityLoading && (
+               <Typography variant="body2" color="text.secondary">
+                  {activityFiltersActive
+                     ? "No courier activity matches these filters."
+                     : "No courier activity recorded yet."}
+               </Typography>
+            )}
+            {(activity ?? []).map((entry: any) => (
+               <Stack key={entry.id} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: 720 }}>
+                  <Typography variant="body2" sx={{ flex: 1, minWidth: 180 }}>{entry.label}</Typography>
+                  {entry.category && <Chip size="small" variant="outlined" label={entry.category} />}
+                  {entry.provider && <Chip size="small" variant="outlined" label={entry.provider} />}
+                  {entry.reference && <Chip size="small" variant="outlined" label={entry.reference} />}
+                  {entry.providerStatus && <Chip size="small" variant="outlined" label={entry.providerStatus} />}
+                  <Chip size="small" variant="outlined" label={entry.result} />
+                  {entry.actor && (
+                     <Typography variant="caption" color="text.secondary">by {entry.actor}</Typography>
+                  )}
+                  <Typography variant="caption" color="text.secondary">{new Date(entry.createdAt).toLocaleString()}</Typography>
+               </Stack>
+            ))}
+            {activity !== null && activity.length > 0 && (
+               <Typography variant="caption" color="text.secondary">
+                  Showing {activity.length} of {activityTotal}{activityTruncated ? " in the scanned window — older activity may exist beyond it" : ""}.
+               </Typography>
+            )}
+            {activity !== null && activity.length < activityTotal && (
+               <Box>
+                  <Button size="small" variant="outlined" sx={actionButtonSx} disabled={activityLoading}
+                     onClick={() => void loadActivity(activity.length)}>
+                     {activityLoading ? "Loading…" : "Load more"}
+                  </Button>
+               </Box>
             )}
          </Stack>
 

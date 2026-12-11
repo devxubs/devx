@@ -256,6 +256,9 @@ export interface NotificationEventDef {
    available: boolean;
    unavailableReason?: string;
    defaultSoundId: string;
+   /** New-event opt-in: toast/sound/browser all default OFF
+    * until staff explicitly enable them (courier events). */
+   defaultOff?: boolean;
 }
 
 export const NOTIFICATION_EVENT_GROUPS = [
@@ -265,6 +268,7 @@ export const NOTIFICATION_EVENT_GROUPS = [
    "Purchases & Suppliers",
    "Customers & Employees",
    "Chat & Communication",
+   "Courier",
    "System",
    "Security",
 ] as const;
@@ -311,6 +315,19 @@ export const NOTIFICATION_EVENTS: NotificationEventDef[] = [
    // Chat & Communication — producer: POST /api/chat/messages.
    { key: "chat.new_message", label: "New Chat Message", desc: "Notify when a new message arrives in a team conversation.", group: "Chat & Communication", available: true, defaultSoundId: "pop" },
    { key: "chat.mention", label: "New Mention", desc: "Notify when someone mentions you in chat.", group: "Chat & Communication", available: false, unavailableReason: "The chat system has no mentions feature.", defaultSoundId: "ding" },
+   // Courier (Deferred Batch 2) — producers: booking outcomes
+   // and persisted shipment transitions in
+   // src/lib/courier/booking.ts, connection-test failures in
+   // the test-connection route. Broadcast to all staff;
+   // preferences default OFF (opt-in).
+   { key: "courier.booked", label: "Courier Booking Confirmed", desc: "Notify when a courier booking is confirmed by the provider.", group: "Courier", available: true, defaultSoundId: "success", defaultOff: true },
+   { key: "courier.booking_failed", label: "Courier Booking Failed", desc: "Notify when a courier booking is definitively rejected.", group: "Courier", available: true, defaultSoundId: "alert", defaultOff: true },
+   { key: "courier.booking_ambiguous", label: "Courier Booking Needs Reconciliation", desc: "Notify when a booking outcome is ambiguous and locked for reconciliation.", group: "Courier", available: true, defaultSoundId: "alert", defaultOff: true },
+   { key: "courier.delivered", label: "Shipment Delivered", desc: "Notify when courier tracking confirms delivery.", group: "Courier", available: true, defaultSoundId: "success", defaultOff: true },
+   { key: "courier.returned", label: "Shipment Returned", desc: "Notify when a shipment is confirmed returned.", group: "Courier", available: true, defaultSoundId: "alert", defaultOff: true },
+   { key: "courier.cancelled", label: "Shipment Cancelled", desc: "Notify when a shipment is confirmed cancelled.", group: "Courier", available: true, defaultSoundId: "alert", defaultOff: true },
+   { key: "courier.exception", label: "Shipment Exception", desc: "Notify when courier tracking reports an exception.", group: "Courier", available: true, defaultSoundId: "urgent", defaultOff: true },
+   { key: "courier.connection_failed", label: "Courier Connection Test Failed", desc: "Notify when a provider connection test newly fails.", group: "Courier", available: true, defaultSoundId: "alert", defaultOff: true },
    // System — producer: the notifications API (manual/admin
    // creation) and the fallback bucket for any other category.
    { key: "system.alerts", label: "System Alerts", desc: "General system notifications, including ones created through the notifications API.", group: "System", available: true, defaultSoundId: "chime" },
@@ -502,13 +519,14 @@ function asConfigObject(customConfig: unknown): Record<string, unknown> {
 function resolveEventPref(
    raw: unknown,
    defaultSoundId: string = DEFAULT_EVENT_PREF.soundId,
+   defaultOff = false,
 ): NotificationEventPref {
    const e =
       raw && typeof raw === "object" && !Array.isArray(raw)
          ? (raw as Record<string, unknown>)
          : {};
    return {
-      toast: typeof e.toast === "boolean" ? e.toast : DEFAULT_EVENT_PREF.toast,
+      toast: typeof e.toast === "boolean" ? e.toast : defaultOff ? false : DEFAULT_EVENT_PREF.toast,
       sound: typeof e.sound === "boolean" ? e.sound : DEFAULT_EVENT_PREF.sound,
       soundId: isKnownSoundId(e.soundId)
          ? (e.soundId as string)
@@ -638,7 +656,7 @@ export function resolveNotificationPrefs(
             }
          }
       }
-      events[def.key] = resolveEventPref(rawEvent, def.defaultSoundId);
+      events[def.key] = resolveEventPref(rawEvent, def.defaultSoundId, def.defaultOff === true);
    }
    // Preserve any additional stored categories (forward-compat).
    for (const [key, value] of Object.entries(rawEvents)) {
