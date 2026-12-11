@@ -510,6 +510,16 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).not.toContain('id="courier-notifications"');
       expect(tab).toContain("DateRangePickerCustom");
       expect(tab).not.toContain('type="date"');
+      // Horizontal-scroll modal: flex track, snap panels, no outer
+      // vertical scroll, subtle prev/next navigation (no chip row).
+      expect(tab).toContain('overflowX: "auto"');
+      expect(tab).toContain('overflowY: "hidden"');
+      expect(tab).toContain('scrollSnapType: "x mandatory"');
+      expect(tab).toContain("flexShrink: 0");
+      expect(tab).not.toContain('maxHeight: "78vh"');
+      for (const panel of ["Activity Overview", "Activity Breakdown", "Activity Filters", "Activity Records"])
+         expect(tab).toContain(`aria-label="${panel}"`);
+      expect(tab).toContain("scrollActivityPanels");
       expect(tab).not.toContain("COURIER_SECTIONS");
       expect(tab).not.toContain("scrollIntoView");
       for (const id of ["overview","providers","general","live-booking","pickup-warehouse","cod-charges","tracking-status"])
