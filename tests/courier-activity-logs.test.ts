@@ -510,16 +510,23 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).not.toContain('id="courier-notifications"');
       expect(tab).toContain("DateRangePickerCustom");
       expect(tab).not.toContain('type="date"');
-      // Horizontal-scroll modal: flex track, snap panels, no outer
-      // vertical scroll, subtle prev/next navigation (no chip row).
-      expect(tab).toContain('overflowX: "auto"');
-      expect(tab).toContain('overflowY: "hidden"');
-      expect(tab).toContain('scrollSnapType: "x mandatory"');
-      expect(tab).toContain("flexShrink: 0");
-      expect(tab).not.toContain('maxHeight: "78vh"');
-      for (const panel of ["Activity Overview", "Activity Breakdown", "Activity Filters", "Activity Records"])
-         expect(tab).toContain(`aria-label="${panel}"`);
-      expect(tab).toContain("scrollActivityPanels");
+      // Vertical-scroll modal: stacked content in one overflow-y
+      // container, no horizontal track/snap/panel navigation.
+      expect(tab).toContain('overflowY: "auto"');
+      expect(tab).toContain('overflowX: "hidden"');
+      expect(tab).not.toContain('overflowX: "auto"');
+      expect(tab).not.toContain("scrollSnapType");
+      expect(tab).not.toContain("scrollActivityPanels");
+      expect(tab).not.toContain("activityPanelSx");
+      expect(tab).toContain('maxHeight: "92dvh"');
+      // Category/provider/date filters live in CustomTable's
+      // built-in filter slot, not a separate filter panel.
+      expect(tab).toContain("filter={() => (");
+      expect(tab).not.toContain("Activity Filters");
+      // Icon buttons use MUI startIcon with shared spacing.
+      expect(tab).toContain('startIcon={<Icon icon="solar:history-bold-duotone" size="18px" />}');
+      expect(tab).toContain('startIcon={<Icon icon="solar:add-circle-bold" size="18px"');
+      expect(tab).toContain("iconActionButtonSx");
       expect(tab).not.toContain("COURIER_SECTIONS");
       expect(tab).not.toContain("scrollIntoView");
       for (const id of ["overview","providers","general","live-booking","pickup-warehouse","cod-charges","tracking-status"])
