@@ -510,26 +510,41 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).not.toContain('id="courier-notifications"');
       expect(tab).toContain("DateRangePickerCustom");
       expect(tab).not.toContain('type="date"');
-      // Vertical-scroll modal: stacked content in one overflow-y
-      // container, no horizontal track/snap/panel navigation.
-      expect(tab).toContain('overflowY: "auto"');
-      expect(tab).toContain('overflowX: "hidden"');
+      // Courier Report: Overview summary + Activity Logs inline
+      // in one section — no modal, no Activity Logs button, no
+      // horizontal track/snap/panel navigation.
+      expect(tab).toContain('id="courier-report"');
+      expect(tab).toContain('<SectionHeader title="Courier Report" />');
+      expect(tab).not.toContain('id="courier-overview"');
+      expect(tab).not.toContain('title="Overview"');
+      expect(tab).not.toContain("activityOpen");
+      expect(tab).not.toContain("Courier Activity Logs");
       expect(tab).not.toContain('overflowX: "auto"');
       expect(tab).not.toContain("scrollSnapType");
       expect(tab).not.toContain("scrollActivityPanels");
       expect(tab).not.toContain("activityPanelSx");
-      expect(tab).toContain('maxHeight: "92dvh"');
+      // Summary cards render before Activity Logs, which renders
+      // before the Activity Records table, all inside the report.
+      const report = tab.slice(tab.indexOf('id="courier-report"'),
+         tab.indexOf('id="courier-providers"'));
+      expect(report.indexOf("overview.map")).toBeLessThan(report.indexOf(">Activity Logs<"));
+      expect(report.indexOf(">Activity Logs<")).toBeLessThan(report.indexOf("Activity Records"));
+      expect(report).toContain("Graph filters");
+      expect(report).toContain("<CustomTable");
+      // Loaded once on mount, not on a modal-open click.
+      expect(tab).toContain("void loadActivity(0);\n      void loadGraphActivity();");
       // Category/provider/date filters live in CustomTable's
       // built-in filter slot, not a separate filter panel.
       expect(tab).toContain("filter={() => activityFilterControls({");
       expect(tab).not.toContain("Activity Filters");
-      // Icon buttons use MUI startIcon with shared spacing.
-      expect(tab).toContain('startIcon={<Icon icon="solar:history-bold-duotone" size="18px" />}');
+      // Add Courier icon button uses MUI startIcon shared spacing;
+      // the Activity Logs button is gone (inline in Courier Report).
+      expect(tab).not.toContain("solar:history-bold-duotone");
       expect(tab).toContain('startIcon={<Icon icon="solar:add-circle-bold" size="18px"');
       expect(tab).toContain("iconActionButtonSx");
       expect(tab).not.toContain("COURIER_SECTIONS");
       expect(tab).not.toContain("scrollIntoView");
-      for (const id of ["overview","providers","general","live-booking","pickup-warehouse","cod-charges","tracking-status"])
+      for (const id of ["report","providers","general","live-booking","pickup-warehouse","cod-charges","tracking-status"])
          expect(tab).toContain(`id="courier-${id}"`);
    });
 });

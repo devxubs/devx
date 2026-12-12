@@ -96,7 +96,7 @@ export default function CourierProviderModal({ open, existingProviders, onSelect
          sx={{ display: "flex", flexDirection: "column", maxHeight: "94vh" }}>
          <Stack spacing={2} sx={{ overflowY: "auto", py: 1, pr: 0.5 }}>
             {(
-               <SettingsField width="full" label="Select Courier" helper="Steadfast, Pathao, REDX, eCourier and Taratari Express (create-only — no status sync) have API integrations.">
+               <SettingsField label="Select Courier" helper="Steadfast, Pathao, REDX, eCourier and Taratari Express (create-only — no status sync) have API integrations.">
                   <CustomAutocomplete arrow size="small"
                      options={[...ACTIVE_COURIER_REGISTRY_NAMES]}
                      value={selection}
@@ -122,7 +122,7 @@ export default function CourierProviderModal({ open, existingProviders, onSelect
             {credFields.length > 0 ? (<>
                <Typography variant="subtitle2" fontWeight={700}>API Credentials</Typography>
                {credFields.map((f) => (
-                  <SettingsField key={f.key} width="full" label={`${f.label} *`} helper="Validated with the provider and stored encrypted.">
+                  <SettingsField key={f.key} label={`${f.label} *`} helper="Validated with the provider and stored encrypted.">
                      <TextField size="small" fullWidth type="password" autoComplete="off"
                         value={credValues[f.key] ?? ""}
                         onChange={(e) => setCredValues((v) => ({ ...v, [f.key]: e.target.value }))} />

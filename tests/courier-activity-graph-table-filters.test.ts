@@ -23,13 +23,21 @@ const tableSlot = segment("filter={() => activityFilterControls({", "columns={["
 const deleteFn = segment("const deleteProvider", "// A registry courier");
 
 describe("courier activity graph/table filters + unconfigured delete", () => {
-   it("1 Activity Logs icon uses theme primary, button otherwise unchanged", () => {
-      expect(tab).toContain("const activityLogsButtonSx");
-      expect(tab).toContain('color: "primary.main"');
-      expect(tab).toContain("...iconActionButtonSx");
-      expect(tab).toContain('sx={activityLogsButtonSx}');
-      expect(tab).toContain('startIcon={<Icon icon="solar:history-bold-duotone" size="18px" />}');
-      // Add Courier keeps the shared style (no primary icon override).
+   it("1 Courier Report merges Overview + Activity Logs inline, no modal/button", () => {
+      expect(tab).toContain('id="courier-report"');
+      expect(tab).toContain('<SectionHeader title="Courier Report" />');
+      expect(tab).not.toContain('id="courier-overview"');
+      expect(tab).not.toContain('title="Overview"');
+      expect(tab).not.toContain("activityOpen");
+      expect(tab).not.toContain("activityLogsButtonSx");
+      expect(tab).not.toContain("solar:history-bold-duotone");
+      expect(tab).not.toContain("Courier Activity Logs");
+      // Other sections unchanged; no chip navigation reintroduced.
+      for (const id of ["providers","general","live-booking","pickup-warehouse","cod-charges","tracking-status"])
+         expect(tab).toContain(`id="courier-${id}"`);
+      expect(tab).not.toContain("COURIER_SECTIONS");
+      expect(tab).not.toContain("scrollIntoView");
+      // Add Courier keeps the shared icon-button style.
       expect(tab).toContain('startIcon={<Icon icon="solar:add-circle-bold" size="18px"');
    });
 

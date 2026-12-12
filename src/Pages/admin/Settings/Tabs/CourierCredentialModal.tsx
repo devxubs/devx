@@ -316,7 +316,6 @@ export default function CourierCredentialModal({
                {fields.map((field) => (
                   <SettingsField
                      key={field.key}
-                     width="full"
                      label={field.label}
                      helper={
                         field.secret
@@ -403,7 +402,6 @@ export default function CourierCredentialModal({
                   <Collapse in={advancedOpen}>
                      <Box sx={{ pt: 1 }}>
                         <SettingsField
-                           width="full"
                            label="API Base URL (optional)"
                            helper={`Official hosts only: ${hosts.join(", ")}. Current: ${health.effectiveBaseUrl}. Blank keeps it.`}
                         >
