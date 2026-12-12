@@ -106,7 +106,7 @@ describe("courier provider visibility + activity filter fix", () => {
       expect(tab).toContain("activityProviderOptions");
       expect(tab).toContain("DateRangePickerCustom");
       expect(tab).toContain("Clear filters");
-      expect(tab).toContain("filter={() => (");
+      expect(tab).toContain("filter={() => activityFilterControls({");
       const rows = [
          { id: "1", type: "BOOKED", createdAt: "2026-12-10T10:00:00Z", shipment: { provider: "pathao", merchantRef: "A" } },
          { id: "2", type: "BOOKED", createdAt: "2026-12-10T11:00:00Z", shipment: { provider: "redx", merchantRef: "B" } },

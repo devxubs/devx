@@ -6,6 +6,8 @@ import { auditActorFromContext, requestAuditContext } from "@src/lib/audit";
 import {
    logProviderActivity, logProviderDeleteBlocked, providerChangedFields,
 } from "@src/lib/courier/activityAudit";
+import { COURIER_PROVIDER_IDS, type CourierProviderId } from "@src/lib/courier/config";
+import { resolveProviderHealth } from "@src/lib/courier/credentials";
 
 async function find(id: string) {
    return prisma.courierProvider.findUnique({ where: { id } }).catch(() => null);
@@ -75,6 +77,25 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
    const existing = await find(id);
    if (!existing) return NextResponse.json({ error: "Courier provider not found." }, { status: 404 });
    try {
+      // Only genuinely unconfigured providers may be deleted.
+      // A configured API provider (stored or environment
+      // credentials effective) is blocked server-side too, not
+      // just hidden in the UI; credentials/history stay intact.
+      if (
+         existing.integrationType === "API" &&
+         existing.adapterId &&
+         (COURIER_PROVIDER_IDS as string[]).includes(existing.adapterId)
+      ) {
+         const health = await resolveProviderHealth(
+            existing.adapterId as CourierProviderId,
+         );
+         if (health.effectiveConfigured) {
+            return NextResponse.json(
+               { error: "This courier is configured and cannot be deleted. Deactivate it instead.", code: "COURIER_PROVIDER_CONFIGURED" },
+               { status: 409 },
+            );
+         }
+      }
       const refs = await providerReferenceCount(prisma, existing);
       if (refs > 0) {
          await logProviderDeleteBlocked(

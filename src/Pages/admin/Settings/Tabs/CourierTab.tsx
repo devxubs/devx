@@ -38,6 +38,7 @@ import {
    providerChargeQuoteView,
    providerTrackingView,
    eligibleActiveConfiguredProviders,
+   canDeleteUnconfiguredProvider,
 } from "@src/lib/courierSubmission";
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
@@ -148,6 +149,16 @@ const iconActionButtonSx = {
       outline: "2px solid",
       outlineColor: "primary.main",
       outlineOffset: 2,
+   },
+} as const;
+
+/** Activity Logs header action: same shared button style, with
+ *  only the leading icon in the theme primary color. */
+const activityLogsButtonSx = {
+   ...iconActionButtonSx,
+   "& .MuiButton-startIcon": {
+      ...iconActionButtonSx["& .MuiButton-startIcon"],
+      color: "primary.main",
    },
 } as const;
 
@@ -341,7 +352,8 @@ const ACTIVITY_CATEGORY_OPTIONS = [
 
 export default function CourierTab({ values, onConfigChange, providerEdits, onProviderEditChange }: CourierTabProps) {
    const theme = useTheme();
-   const [deleteTarget, setDeleteTarget] = useState<CourierProviderView | null>(null);
+   const [deletingProvider, setDeletingProvider] = useState<string | null>(null);
+   const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null);
    const [status, setStatus] = useState<CourierStatusResponse | null>(null);
    const [statusFailed, setStatusFailed] = useState(false);
    const [credentials, setCredentials] =
@@ -360,42 +372,61 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
    const [providerError, setProviderError] = useState<string | null>(null);
    const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
    const [togglingProvider, setTogglingProvider] = useState<string | null>(null);
+   // Table records and graph summary have fully independent
+   // filter state, requests, loading and pagination: changing
+   // one area never touches the other. Both reuse the existing
+   // admin-only /api/courier/activity endpoint (its summary is
+   // computed over the full filtered list, so the graph request
+   // only needs limit=1 and ignores the returned entries).
    const [activity, setActivity] = useState<any[] | null>(null);
    const [activityTotal, setActivityTotal] = useState(0);
    const [activityTruncated, setActivityTruncated] = useState(false);
    const [activityFailed, setActivityFailed] = useState(false);
    const [activityLoading, setActivityLoading] = useState(false);
    const [activityOpen, setActivityOpen] = useState(false);
-   const [activitySummary, setActivitySummary] = useState<any>(null);
    const [activityCategory, setActivityCategory] = useState("all");
    const [activityProvider, setActivityProvider] = useState("");
    const [activityFrom, setActivityFrom] = useState("");
    const [activityTo, setActivityTo] = useState("");
    const activityRequestRef = useRef(0);
+   const [graphSummary, setGraphSummary] = useState<any>(null);
+   const [graphTotal, setGraphTotal] = useState(0);
+   const [graphFailed, setGraphFailed] = useState(false);
+   const [graphLoading, setGraphLoading] = useState(false);
+   const [graphCategory, setGraphCategory] = useState("all");
+   const [graphProvider, setGraphProvider] = useState("");
+   const [graphFrom, setGraphFrom] = useState("");
+   const [graphTo, setGraphTo] = useState("");
+   const graphRequestRef = useRef(0);
    const activitySmallScreen = useMediaQuery(theme.breakpoints.down("sm"));
-   const loadActivity = async (
-      offset = 0,
-      next?: { category?: string; provider?: string; from?: string; to?: string },
+   type ActivityFilterNext = { category?: string; provider?: string; from?: string; to?: string };
+   const activityParams = (
+      filters: Required<ActivityFilterNext>, limit: number, offset: number,
    ) => {
-      const category = next?.category ?? activityCategory;
-      const provider = next?.provider ?? activityProvider;
-      const from = next?.from ?? activityFrom;
-      const to = next?.to ?? activityTo;
+      const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+      if (filters.category && filters.category !== "all") params.set("category", filters.category);
+      if (filters.provider) params.set("provider", filters.provider);
+      if (filters.from) params.set("from", new Date(`${filters.from}T00:00:00`).toISOString());
+      if (filters.to) params.set("to", new Date(`${filters.to}T23:59:59.999`).toISOString());
+      return params;
+   };
+   // Table only: records + pagination, never the graph summary.
+   const loadActivity = async (offset = 0, next?: ActivityFilterNext) => {
+      const filters = {
+         category: next?.category ?? activityCategory,
+         provider: next?.provider ?? activityProvider,
+         from: next?.from ?? activityFrom,
+         to: next?.to ?? activityTo,
+      };
       const requestId = ++activityRequestRef.current;
       setActivityLoading(true);
       try {
-         const params = new URLSearchParams({ limit: "20", offset: String(offset) });
-         if (category && category !== "all") params.set("category", category);
-         if (provider) params.set("provider", provider);
-         if (from) params.set("from", new Date(`${from}T00:00:00`).toISOString());
-         if (to) params.set("to", new Date(`${to}T23:59:59.999`).toISOString());
-         const res = await fetch(`/api/courier/activity?${params.toString()}`);
+         const res = await fetch(`/api/courier/activity?${activityParams(filters, 20, offset).toString()}`);
          if (!res.ok) throw new Error("activity failed");
          const data = await res.json();
          if (activityRequestRef.current !== requestId) return;
          setActivity((prev) => offset === 0 ? data.entries : [...(prev ?? []), ...data.entries]);
          setActivityTotal(data.total ?? 0);
-         if (data.summary) setActivitySummary(data.summary);
          setActivityTruncated(data.truncated === true);
          setActivityFailed(false);
       } catch {
@@ -404,8 +435,34 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          if (activityRequestRef.current === requestId) setActivityLoading(false);
       }
    };
+   // Graphs only: summary + graph total, never table records.
+   const loadGraphActivity = async (next?: ActivityFilterNext) => {
+      const filters = {
+         category: next?.category ?? graphCategory,
+         provider: next?.provider ?? graphProvider,
+         from: next?.from ?? graphFrom,
+         to: next?.to ?? graphTo,
+      };
+      const requestId = ++graphRequestRef.current;
+      setGraphLoading(true);
+      try {
+         const res = await fetch(`/api/courier/activity?${activityParams(filters, 1, 0).toString()}`);
+         if (!res.ok) throw new Error("activity graph failed");
+         const data = await res.json();
+         if (graphRequestRef.current !== requestId) return;
+         setGraphSummary(data.summary ?? null);
+         setGraphTotal(data.total ?? 0);
+         setGraphFailed(false);
+      } catch {
+         if (graphRequestRef.current === requestId) setGraphFailed(true);
+      } finally {
+         if (graphRequestRef.current === requestId) setGraphLoading(false);
+      }
+   };
    const activityFiltersActive =
       activityCategory !== "all" || !!activityProvider || !!activityFrom || !!activityTo;
+   const graphFiltersActive =
+      graphCategory !== "all" || !!graphProvider || !!graphFrom || !!graphTo;
    const activityProviderOptions = [
       { value: "", name: "All providers" },
       ...[...new Set([
@@ -413,6 +470,64 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          ...dynamicProviders.map((p: any) => p.adapterId || p.name).filter(Boolean),
       ])].map((value) => ({ value, name: value })),
    ];
+   // Shared control rendering only — state, requests and Clear
+   // stay scoped to whichever area (graph or table) renders it.
+   const activityFilterControls = (scope: {
+      category: string; provider: string; from: string; to: string;
+      filtersActive: boolean;
+      onChange: (next: Required<ActivityFilterNext>) => void;
+      onClear: () => void;
+   }) => (
+      <Stack direction="row" spacing={1} alignItems="center"
+         flexWrap="wrap" useFlexGap justifyContent="flex-end">
+         <Box sx={{ width: { xs: "100%", sm: 180 } }}>
+            <CustomAutocomplete
+               arrow size="small"
+               options={ACTIVITY_CATEGORY_OPTIONS}
+               getOptionLabel={(o: any) => o?.name || ""}
+               isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+               value={ACTIVITY_CATEGORY_OPTIONS.find((o) => o.value === scope.category) || ACTIVITY_CATEGORY_OPTIONS[0]}
+               onChange={(next: any) => scope.onChange({
+                  category: next?.value ?? "all", provider: scope.provider,
+                  from: scope.from, to: scope.to,
+               })}
+            />
+         </Box>
+         <Box sx={{ width: { xs: "100%", sm: 180 } }}>
+            <CustomAutocomplete
+               arrow size="small"
+               options={activityProviderOptions}
+               getOptionLabel={(o: any) => o?.name || ""}
+               isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
+               value={activityProviderOptions.find((o) => o.value === scope.provider) || activityProviderOptions[0]}
+               onChange={(next: any) => scope.onChange({
+                  category: scope.category, provider: next?.value ?? "",
+                  from: scope.from, to: scope.to,
+               })}
+            />
+         </Box>
+         <DateRangePickerCustom size="small" title="Select date range"
+            value={[
+               scope.from ? new Date(`${scope.from}T00:00:00`) : null,
+               scope.to ? new Date(`${scope.to}T00:00:00`) : null,
+            ]}
+            onChange={([start, end]) => {
+               const fmt = (d: Date | null) => d
+                  ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+                  : "";
+               scope.onChange({
+                  category: scope.category, provider: scope.provider,
+                  from: fmt(start), to: fmt(end),
+               });
+            }} />
+         {scope.filtersActive && (
+            <Button size="small" variant="outlined" sx={actionButtonSx}
+               onClick={scope.onClear}>
+               Clear filters
+            </Button>
+         )}
+      </Stack>
+   );
 
 
    const loadPickupLocations = async () => {
@@ -529,12 +644,30 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
       }
    };
 
+   // Unconfigured providers only (button hidden otherwise and
+   // the API blocks configured/referenced providers). No
+   // confirmation modal and no success toast: the row simply
+   // disappears; failures stay visible inline on the provider.
    const deleteProvider = async (provider: CourierProviderView) => {
-      const res = await fetch(`/api/courier/providers/${provider.id}`, { method: "DELETE" });
-      setDeleteTarget(null);
-      if (!res.ok) { const d = await res.json().catch(() => ({})); toast.error(d?.error || "Could not delete courier."); return; }
-      toast.success(`${provider.name} deleted.`);
-      void loadProviders();
+      if (deletingProvider) return;
+      setDeletingProvider(provider.id);
+      setDeleteError(null);
+      try {
+         const res = await fetch(`/api/courier/providers/${provider.id}`, { method: "DELETE" });
+         if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            setDeleteError({ id: provider.id, message: d?.error || "Could not delete courier." });
+            return;
+         }
+         setDynamicProviders((prev) => prev.filter((x) => x.id !== provider.id));
+         if (expandedProvider === provider.id) setExpandedProvider(null);
+         void loadProviders();
+         void loadStatus();
+      } catch {
+         setDeleteError({ id: provider.id, message: "Could not delete courier." });
+      } finally {
+         setDeletingProvider(null);
+      }
    };
 
    // A registry courier added before its API adapter existed
@@ -636,9 +769,9 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Stack spacing={1.5} id="courier-overview">
             <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
                <SectionHeader title="Overview" />
-               <Button size="small" variant="outlined" sx={iconActionButtonSx}
+               <Button size="small" variant="outlined" sx={activityLogsButtonSx}
                   startIcon={<Icon icon="solar:history-bold-duotone" size="18px" />}
-                  onClick={() => { setActivityOpen(true); void loadActivity(0); }}>
+                  onClick={() => { setActivityOpen(true); void loadActivity(0); void loadGraphActivity(); }}>
                   Activity Logs
                </Button>
             </Stack>
@@ -748,6 +881,9 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                                     provider={provider} edit={providerEdits[provider.id]}
                                     onEditChange={onProviderEditChange} />
                               )}
+                              {deleteError?.id === provider.id && (
+                                 <Typography variant="caption" color="error.main">{deleteError.message}</Typography>
+                              )}
                               {credentials && (
                                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap justifyContent="flex-end">
                                     {provider.integrationType !== "API" && isApiRegistryName(provider.name) && (
@@ -768,8 +904,13 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                                              setConfigureProvider(provider.adapterId);
                                           }}>Configure</Button>
                                        )}
-                                    <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
-                                       onClick={() => setDeleteTarget(provider)}>Delete</Button>
+                                    {canDeleteUnconfiguredProvider(provider, status ? providers : null) && (
+                                       <Button size="small" variant="outlined" color="error" sx={actionButtonSx}
+                                          disabled={deletingProvider === provider.id}
+                                          onClick={() => void deleteProvider(provider)}>
+                                          {deletingProvider === provider.id ? "Deleting…" : "Delete"}
+                                       </Button>
+                                    )}
                                  </Stack>
                               )}
                            </Stack>
@@ -1082,9 +1223,37 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
             <Stack spacing={2} sx={{ minWidth: 0 }}>
                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                   <Typography variant="subtitle1" fontWeight={700}>Activity Overview</Typography>
-                  <Chip size="small" variant="outlined" label={`${activityTotal} records`} />
+                  <Chip size="small" variant="outlined" label={`${graphTotal} records`} />
                   <Chip size="small" variant="outlined" label="Partial coverage" />
                </Stack>
+               <Stack spacing={0.75} sx={{ minWidth: 0 }}>
+                  <Typography variant="caption" fontWeight={700} color="text.secondary">Graph filters</Typography>
+                  {activityFilterControls({
+                     category: graphCategory, provider: graphProvider,
+                     from: graphFrom, to: graphTo,
+                     filtersActive: graphFiltersActive,
+                     onChange: (next) => {
+                        setGraphCategory(next.category);
+                        setGraphProvider(next.provider);
+                        setGraphFrom(next.from);
+                        setGraphTo(next.to);
+                        void loadGraphActivity(next);
+                     },
+                     onClear: () => {
+                        setGraphCategory("all");
+                        setGraphProvider("");
+                        setGraphFrom("");
+                        setGraphTo("");
+                        void loadGraphActivity({ category: "all", provider: "", from: "", to: "" });
+                     },
+                  })}
+               </Stack>
+               {graphFailed && (
+                  <Stack direction="row" spacing={1} alignItems="center">
+                     <Typography variant="body2" color="error">Could not load activity graphs (admin access required).</Typography>
+                     <Button size="small" variant="outlined" sx={actionButtonSx} onClick={() => void loadGraphActivity()}>Retry</Button>
+                  </Stack>
+               )}
                {(() => {
                   const palette = [theme.palette.primary.main, theme.palette.warning.main, theme.palette.info.main, theme.palette.error.main, theme.palette.success.main];
                   const axis = { labels: { style: { colors: theme.palette.text.secondary, fontSize: "11px" } }, axisBorder: { show: false }, axisTicks: { show: false } };
@@ -1095,17 +1264,17 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                      legend: { show: false },
                      tooltip: { theme: theme.palette.mode },
                   };
-                  const byDay = activitySummary?.byDay ?? [];
-                  const byCategory = activitySummary?.byCategory ?? [];
-                  const byProvider = activitySummary?.byProvider ?? [];
-                  const hasSummary = !!activitySummary && activityTotal > 0;
+                  const byDay = graphSummary?.byDay ?? [];
+                  const byCategory = graphSummary?.byCategory ?? [];
+                  const byProvider = graphSummary?.byProvider ?? [];
+                  const hasSummary = !!graphSummary && graphTotal > 0;
                   const chartHeight = activitySmallScreen ? 170 : 230;
                   const breakdownHeight = activitySmallScreen ? 160 : 220;
                   if (!hasSummary) return (
                      <Typography variant="body2" color="text.secondary">
-                        {activityLoading ? "Loading activity…" : activityFailed
+                        {graphLoading ? "Loading activity…" : graphFailed
                            ? "Could not load activity (admin access required)."
-                           : activityFiltersActive
+                           : graphFiltersActive
                               ? "No courier activity matches these filters."
                               : "No courier activity recorded yet."}
                      </Typography>
@@ -1172,66 +1341,25 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                            // disabled, so these controls live in that slot and
                            // drive the existing server-side activity params via
                            // local state (never the shared order filter store).
-                           filter={() => (
-                              <Stack direction="row" spacing={1} alignItems="center"
-                                 flexWrap="wrap" useFlexGap justifyContent="flex-end">
-                                 <Box sx={{ width: { xs: "100%", sm: 180 } }}>
-                                    <CustomAutocomplete
-                                       arrow size="small"
-                                       options={ACTIVITY_CATEGORY_OPTIONS}
-                                       getOptionLabel={(o: any) => o?.name || ""}
-                                       isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
-                                       value={ACTIVITY_CATEGORY_OPTIONS.find((o) => o.value === activityCategory) || ACTIVITY_CATEGORY_OPTIONS[0]}
-                                       onChange={(next: any) => {
-                                          const category = next?.value ?? "all";
-                                          setActivityCategory(category);
-                                          void loadActivity(0, { category });
-                                       }}
-                                    />
-                                 </Box>
-                                 <Box sx={{ width: { xs: "100%", sm: 180 } }}>
-                                    <CustomAutocomplete
-                                       arrow size="small"
-                                       options={activityProviderOptions}
-                                       getOptionLabel={(o: any) => o?.name || ""}
-                                       isOptionEqualToValue={(a: any, b: any) => a?.value === b?.value}
-                                       value={activityProviderOptions.find((o) => o.value === activityProvider) || activityProviderOptions[0]}
-                                       onChange={(next: any) => {
-                                          const provider = next?.value ?? "";
-                                          setActivityProvider(provider);
-                                          void loadActivity(0, { provider });
-                                       }}
-                                    />
-                                 </Box>
-                                 <DateRangePickerCustom size="small" title="Select date range"
-                                    value={[
-                                       activityFrom ? new Date(`${activityFrom}T00:00:00`) : null,
-                                       activityTo ? new Date(`${activityTo}T00:00:00`) : null,
-                                    ]}
-                                    onChange={([start, end]) => {
-                                       const fmt = (d: Date | null) => d
-                                          ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-                                          : "";
-                                       const from = fmt(start);
-                                       const to = fmt(end);
-                                       setActivityFrom(from);
-                                       setActivityTo(to);
-                                       void loadActivity(0, { from, to });
-                                    }} />
-                                 {activityFiltersActive && (
-                                    <Button size="small" variant="outlined" sx={actionButtonSx}
-                                       onClick={() => {
-                                          setActivityCategory("all");
-                                          setActivityProvider("");
-                                          setActivityFrom("");
-                                          setActivityTo("");
-                                          void loadActivity(0, { category: "all", provider: "", from: "", to: "" });
-                                       }}>
-                                       Clear filters
-                                    </Button>
-                                 )}
-                              </Stack>
-                           )}
+                           filter={() => activityFilterControls({
+                              category: activityCategory, provider: activityProvider,
+                              from: activityFrom, to: activityTo,
+                              filtersActive: activityFiltersActive,
+                              onChange: (next) => {
+                                 setActivityCategory(next.category);
+                                 setActivityProvider(next.provider);
+                                 setActivityFrom(next.from);
+                                 setActivityTo(next.to);
+                                 void loadActivity(0, next);
+                              },
+                              onClear: () => {
+                                 setActivityCategory("all");
+                                 setActivityProvider("");
+                                 setActivityFrom("");
+                                 setActivityTo("");
+                                 void loadActivity(0, { category: "all", provider: "", from: "", to: "" });
+                              },
+                           })}
                            columns={[
                               { field: "createdAt", headerName: "Date", width: 150,
                                  valueFormatter: (v: any) => v ? new Date(v).toLocaleString() : "—" },
@@ -1278,19 +1406,6 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
             </Box>
          </CustomModal>
 
-         <CustomModal open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} closeIcon size="sm"
-            title="Delete Courier">
-            <Stack spacing={2} sx={{ py: 1 }}>
-               <Typography variant="body2">
-                  Delete {deleteTarget?.name}? Providers referenced by orders or shipments cannot be deleted.
-               </Typography>
-               <Stack direction="row" spacing={1.5} justifyContent="flex-end">
-                  <Button variant="outlined" size="small" onClick={() => setDeleteTarget(null)}>Cancel</Button>
-                  <Button variant="contained" color="error" size="small"
-                     onClick={() => deleteTarget && void deleteProvider(deleteTarget)}>Delete</Button>
-               </Stack>
-            </Stack>
-         </CustomModal>
          <CourierProviderModal
             open={providerModal !== null}
             existingProviders={visibleProviders}

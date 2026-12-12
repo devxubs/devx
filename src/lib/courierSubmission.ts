@@ -610,6 +610,24 @@ export function eligibleActiveConfiguredProviders(
    return eligible;
 }
 
+/**
+ * Delete is offered only for a genuinely unconfigured provider:
+ * an API provider whose effective configuration is incomplete,
+ * or an assignment-only provider with nothing to configure.
+ * Unknown configuration status (status not loaded) never shows
+ * Delete, so a configured provider cannot be removed by mistake.
+ */
+export function canDeleteUnconfiguredProvider(
+   provider: { adapterId?: string | null; integrationType?: string | null },
+   configurationStatus: readonly { provider: string; configured: boolean }[] | null | undefined,
+): boolean {
+   if (!configurationStatus) return false;
+   if (provider.integrationType !== "API" || !provider.adapterId) return true;
+   return !configurationStatus.some(
+      (x) => x.provider === provider.adapterId && x.configured,
+   );
+}
+
 /** Provider charge-quote capability from metadata labels.
  * Unavailable is explicit — never a zero charge. When
  * `eligible` is supplied only those providers are returned. */

@@ -521,7 +521,7 @@ describe("Deferred Batch 1 courier activity logs", () => {
       expect(tab).toContain('maxHeight: "92dvh"');
       // Category/provider/date filters live in CustomTable's
       // built-in filter slot, not a separate filter panel.
-      expect(tab).toContain("filter={() => (");
+      expect(tab).toContain("filter={() => activityFilterControls({");
       expect(tab).not.toContain("Activity Filters");
       // Icon buttons use MUI startIcon with shared spacing.
       expect(tab).toContain('startIcon={<Icon icon="solar:history-bold-duotone" size="18px" />}');
