@@ -37,6 +37,7 @@ import {
    warehousePickupView,
    providerChargeQuoteView,
    providerTrackingView,
+   eligibleActiveConfiguredProviders,
 } from "@src/lib/courierSubmission";
 import { toast } from "sonner";
 import CustomModal from "@src/components/Modal";
@@ -609,6 +610,12 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
       .filter((p) => p.isActive && (p.integrationType !== "API" ||
          Boolean(providers.find((sp) => sp.provider === p.adapterId)?.configured)))
       .map((p) => p.name);
+   // Quote/tracking sections present only providers that are
+   // added, active and configured (existing status state).
+   // Historical shipment/activity records stay untouched.
+   const eligibleProviders = eligibleActiveConfiguredProviders(visibleProviders, providers);
+   const chargeQuoteRows = providerChargeQuoteView(eligibleProviders);
+   const trackingRows = providerTrackingView(eligibleProviders);
    const healthByProvider = new Map(
       (credentials?.providers ?? []).map((entry) => [entry.provider, entry]),
    );
@@ -1009,11 +1016,16 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                   <Icon icon="solar:delivery-bold" size="18px" />
                   <Typography variant="subtitle2" fontWeight={700}>Provider delivery-charge quotes</Typography>
                </Stack>
-               {providerChargeQuoteView().map((row) => (
+               {chargeQuoteRows.length === 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 1.75, py: 1.25, borderTop: "1px solid", borderColor: "divider" }}>
+                     No active configured providers yet.
+                  </Typography>
+               )}
+               {chargeQuoteRows.map((row) => (
                   <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center"
                      sx={{ px: 1.75, py: 1, borderTop: "1px solid", borderColor: "divider" }}>
                      <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: row.chargeQuote === "supported" ? "success.main" : "text.disabled" }} />
-                     <Typography variant="body2" fontWeight={600} sx={{ flex: 1, textTransform: "capitalize" }}>{row.adapterId}</Typography>
+                     <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }}>{row.name}</Typography>
                      <Chip size="small" variant="outlined"
                         color={row.chargeQuote === "supported" ? "success" : "default"}
                         label={row.chargeQuote === "supported" ? "Quote supported" : "Unavailable"} />
@@ -1030,11 +1042,16 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
          <Stack spacing={1.5} id="courier-tracking-status">
             <SectionHeader title="Tracking & Status" />
             <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden", maxWidth: 720 }}>
-               {providerTrackingView().map((row, index) => (
+               {trackingRows.length === 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 1.75, py: 1.25 }}>
+                     No active configured providers yet.
+                  </Typography>
+               )}
+               {trackingRows.map((row, index) => (
                   <Stack key={row.adapterId} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
                      sx={{ px: 1.75, py: 1.25, ...(index > 0 && { borderTop: "1px solid", borderColor: "divider" }) }}>
                      <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: row.tracking === "supported" ? "success.main" : "text.disabled" }} />
-                     <Typography variant="body2" fontWeight={600} sx={{ flex: 1, minWidth: 110, textTransform: "capitalize" }}>{row.adapterId}</Typography>
+                     <Typography variant="body2" fontWeight={600} sx={{ flex: 1, minWidth: 110 }}>{row.name}</Typography>
                      <Chip size="small" variant="outlined"
                         color={row.tracking === "supported" ? "success" : "default"}
                         label={row.tracking === "supported" ? "Tracking" : "No tracking"} />
@@ -1145,6 +1162,7 @@ export default function CourierTab({ values, onConfigChange, providerEdits, onPr
                         border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
                         <CustomTable
                            hideSearch
+                           hideSharedFilterChips
                            loading={activityLoading}
                            rows={(activity ?? []).map((entry: any) => ({ ...entry }))}
                            // Built-in CustomTable filter slot (Filter.tsx

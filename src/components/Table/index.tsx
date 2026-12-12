@@ -75,6 +75,15 @@ interface DataTableProps {
    // term — see Filter's `hideSearch`. Default false: every existing
    // caller keeps the search box.
    hideSearch?: boolean;
+   /**
+    * Suppress active-filter chips inherited from the shared
+    * filter store (order/customer/report/stock/role). For
+    * tables whose filters are entirely local/server-side
+    * (e.g. Courier Activity Logs) so an Order Status filter
+    * set on the Orders page never appears here. Default
+    * false: existing tables (Orders included) keep chips.
+    */
+   hideSharedFilterChips?: boolean;
    serverPagination?: boolean;
    rowCount?: number;
    paginationModel?: { page: number; pageSize: number };
@@ -103,6 +112,7 @@ export default function CustomTable({
    hideSelectionActions = false,
    customSelectionToolbar,
    hideSearch = false,
+   hideSharedFilterChips = false,
    serverPagination = false,
    rowCount,
    paginationModel: controlledPaginationModel,
@@ -365,6 +375,7 @@ export default function CustomTable({
             canExport={canExport}
             printConfig={printConfig}
             hideSearch={hideSearch}
+            hideSharedFilterChips={hideSharedFilterChips}
             hideSelectionToolbar={hideSelectionToolbar}
             showSelectionIndicators={showSelectionIndicators}
             hideSelectionActions={hideSelectionActions}

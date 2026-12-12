@@ -583,12 +583,44 @@ export function warehousePickupView(w: any): WarehousePickupView {
       missingPickupFields: ["Contact person", "District", "City", "Area", "Postcode"],
    };
 }
+export interface EligibleCourierProvider { adapterId: string; name: string }
+/**
+ * Active-provider display rule for quote/tracking sections:
+ * a provider must be added (a CourierProvider row exists),
+ * enabled/active, API-integrated, and configured according to
+ * the existing effective-configuration status. Historical
+ * shipment/activity records are unaffected — this only gates
+ * which providers are presented as currently eligible.
+ */
+export function eligibleActiveConfiguredProviders(
+   addedProviders: readonly { name?: string | null; displayName?: string | null; adapterId?: string | null; integrationType?: string | null; isActive?: boolean | null }[],
+   configurationStatus: readonly { provider: string; configured: boolean }[],
+): EligibleCourierProvider[] {
+   const configured = new Set(configurationStatus.filter((x) => x.configured).map((x) => x.provider));
+   const seen = new Set<string>();
+   const eligible: EligibleCourierProvider[] = [];
+   for (const provider of addedProviders) {
+      const adapterId = provider.adapterId ?? "";
+      if (!adapterId || seen.has(adapterId)) continue;
+      if (provider.integrationType !== "API" || provider.isActive !== true) continue;
+      if (!configured.has(adapterId)) continue;
+      seen.add(adapterId);
+      eligible.push({ adapterId, name: provider.displayName || provider.name || adapterId });
+   }
+   return eligible;
+}
+
 /** Provider charge-quote capability from metadata labels.
- * Unavailable is explicit — never a zero charge. */
-export function providerChargeQuoteView(): { adapterId: string; chargeQuote: "supported" | "unavailable" }[] {
-   return Object.entries(API_PROVIDER_CAPABILITY_LABELS).map(([adapterId, labels]) => ({
-      adapterId, chargeQuote: labels.includes("Charge quote") ? "supported" as const : "unavailable" as const,
-   }));
+ * Unavailable is explicit — never a zero charge. When
+ * `eligible` is supplied only those providers are returned. */
+export function providerChargeQuoteView(eligible?: readonly EligibleCourierProvider[]): { adapterId: string; name: string; chargeQuote: "supported" | "unavailable" }[] {
+   const names = eligible ? new Map(eligible.map((x) => [x.adapterId, x.name])) : null;
+   return Object.entries(API_PROVIDER_CAPABILITY_LABELS)
+      .filter(([adapterId]) => !names || names.has(adapterId))
+      .map(([adapterId, labels]) => ({
+         adapterId, name: names?.get(adapterId) ?? adapterId,
+         chargeQuote: labels.includes("Charge quote") ? "supported" as const : "unavailable" as const,
+      }));
 }
 
 /** Batch F tracking view — mirrors SYNC_CHANNELS in
@@ -597,6 +629,7 @@ export function providerChargeQuoteView(): { adapterId: string; chargeQuote: "su
  * ETA is unavailable for every provider — never fabricated. */
 export interface ProviderTrackingView {
    adapterId: string;
+   name: string;
    tracking: "supported" | "unsupported";
    sync: "webhook+polling" | "polling-only" | "unsupported";
    eta: "unavailable";
@@ -608,9 +641,12 @@ const TRACKING_CHANNELS: Record<string, { tracking: boolean; webhook: boolean; p
    ecourier: { tracking: true, webhook: false, polling: true },
    taratari: { tracking: false, webhook: false, polling: false },
 };
-export function providerTrackingView(): ProviderTrackingView[] {
-   return Object.entries(TRACKING_CHANNELS).map(([adapterId, c]) => ({
-      adapterId,
+export function providerTrackingView(eligible?: readonly EligibleCourierProvider[]): ProviderTrackingView[] {
+   const names = eligible ? new Map(eligible.map((x) => [x.adapterId, x.name])) : null;
+   return Object.entries(TRACKING_CHANNELS)
+      .filter(([adapterId]) => !names || names.has(adapterId))
+      .map(([adapterId, c]) => ({
+      adapterId, name: names?.get(adapterId) ?? adapterId,
       tracking: c.tracking ? "supported" as const : "unsupported" as const,
       sync: c.webhook && c.polling ? "webhook+polling" as const
          : c.polling ? "polling-only" as const : "unsupported" as const,

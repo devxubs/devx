@@ -154,6 +154,13 @@ type FilterProps = {
     * false preserves the current behaviour on every other page.
     */
    hideSearch?: boolean;
+   /**
+    * Suppress chips for filters held in the shared store
+    * (orderData incl. Order Status, customerData, reportData,
+    * stock, role, keyword). Local customFilter controls are
+    * unaffected. Default false preserves every existing table.
+    */
+   hideSharedFilterChips?: boolean;
 };
 
 const Filter: React.FC<FilterProps> = ({
@@ -174,6 +181,7 @@ const Filter: React.FC<FilterProps> = ({
    hideSelectionActions = false,
    customSelectionToolbar,
    hideSearch = false,
+   hideSharedFilterChips = false,
 }) => {
    const theme = useTheme();
    const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -341,6 +349,7 @@ const Filter: React.FC<FilterProps> = ({
    const searchActive = !hideSearch && isActive(filterQueryData.searchText);
 
    const hasAnyFilter = useMemo(() => {
+      if (hideSharedFilterChips) return false;
       return (
          searchActive ||
          isActive(filterQueryData.userRole) ||
@@ -356,6 +365,7 @@ const Filter: React.FC<FilterProps> = ({
       activeOrderFilters,
       activeReportFilters,
       activeCustomerFilters,
+      hideSharedFilterChips,
    ]);
 
    const handleClearAll = () => {
@@ -625,7 +635,11 @@ const Filter: React.FC<FilterProps> = ({
                )}
             </Stack>
 
-            {/* ACTIVE FILTER CHIPS */}
+            {/* ACTIVE FILTER CHIPS — shared-store chips only;
+                suppressed on tables with purely local filters
+                (hideSharedFilterChips) so e.g. an Order Status
+                filter never leaks into Courier Activity Logs. */}
+            {!hideSharedFilterChips && (
             <Stack
                direction="row"
                alignItems="flex-start"
@@ -823,6 +837,7 @@ const Filter: React.FC<FilterProps> = ({
                   </Button>
                )}
             </Stack>
+            )}
          </Stack>
       </Stack>
    );
