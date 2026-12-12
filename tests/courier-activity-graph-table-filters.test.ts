@@ -5,6 +5,8 @@ import { canDeleteUnconfiguredProvider } from "../src/lib/courierSubmission";
 const tab = readFileSync("src/Pages/admin/Settings/Tabs/CourierTab.tsx", "utf8");
 const route = readFileSync("src/app/api/courier/providers/[id]/route.ts", "utf8");
 const orderTable = readFileSync("src/Pages/admin/Order/Table.tsx", "utf8");
+const customTable = readFileSync("src/components/Table/index.tsx", "utf8");
+const tableFilter = readFileSync("src/components/Table/Filter.tsx", "utf8");
 
 // Slice one loader/function body for scoped assertions.
 const segment = (from: string, to: string) => {
@@ -125,5 +127,102 @@ describe("courier activity graph/table filters + unconfigured delete", () => {
       expect(deleteFn).not.toContain("toast.error");
       expect(deleteFn).not.toContain("confirm(");
       expect(tab).not.toMatch(/toast\.success\(`\$\{provider\.name\} deleted/);
+   });
+});
+
+// Activity Records must use CustomTable's existing built-in filter
+// mechanism: the `filter` render prop (forwarded as `customFilter`
+// to Filter.tsx, which renders it in the table toolbar) — the same
+// pattern Orders/Audit Logs use. FilterData has no courier
+// category/provider fields and its data/onChange are the shared
+// filter store, so Activity passes `filter={() => ...}` with local
+// table state (precedent: CustomerTable, Stock MovementsTab) and
+// opts out of shared chips/search. No separate toolbar, no
+// duplicates, no shared-component change.
+describe("activity records built-in CustomTable filter props", () => {
+   const tableJsx = segment("<CustomTable", "columns={[");
+   const controls = segment(
+      "const activityFilterControls",
+      "const loadPickupLocations",
+   );
+
+   it("uses existing CustomTable only — no DataGrid or recreated table", () => {
+      expect(tab).toContain('import CustomTable from "@src/components/Table"');
+      expect(tab.match(/<CustomTable/g)).toHaveLength(1);
+      expect(tab).not.toContain("@mui/x-data-grid");
+      expect(tab).not.toContain("<DataGrid");
+   });
+
+   it("built-in mechanism: filter prop forwards to Filter toolbar slot", () => {
+      // CustomTable interface + forwarding.
+      expect(customTable).toContain("filter?: (");
+      expect(customTable).toContain("data: FilterData,");
+      expect(customTable).toContain("customFilter={filter}");
+      expect(customTable).toContain("hideSharedFilterChips={hideSharedFilterChips}");
+      // Filter renders the slot in its toolbar actions row.
+      expect(tableFilter).toContain("customFilter(filterQueryData, (updated) => {");
+      // FilterData carries no courier category/provider fields, so
+      // typed shared-store filtering cannot express these filters.
+      const filterData = tableFilter.slice(
+         tableFilter.indexOf("export type FilterData"),
+         tableFilter.indexOf("export type ExportTableConfig"),
+      );
+      expect(filterData).not.toContain("category");
+      expect(filterData).not.toContain("provider");
+   });
+
+   it("table filters pass through the filter prop with table-local state", () => {
+      expect(tableJsx).toContain("hideSearch");
+      expect(tableJsx).toContain("hideSharedFilterChips");
+      expect(tableJsx).toContain("loading={activityLoading}");
+      expect(tableJsx).toContain("filter={() => activityFilterControls({");
+      expect(tableJsx).toContain("category: activityCategory");
+      expect(tableJsx).toContain("provider: activityProvider");
+      expect(tableJsx).toContain("from: activityFrom");
+      expect(tableJsx).toContain("to: activityTo");
+      expect(tableJsx).toContain("filtersActive: activityFiltersActive");
+      expect(tableJsx).toContain("loadActivity(0, next)");
+      // Never the shared store / Order filter data.
+      expect(tab).not.toContain("useFilterQuery");
+      expect(tab).not.toContain("setFilterQueryData");
+      expect(tab).not.toContain("orderData");
+   });
+
+   it("slot renders category, provider, date range and clear — no duplicates", () => {
+      expect(controls).toContain("ACTIVITY_CATEGORY_OPTIONS");
+      expect(controls).toContain("activityProviderOptions");
+      expect(controls).toContain("<DateRangePickerCustom");
+      expect(controls).toContain("Clear filters");
+      // Exactly two renderings of the shared controls: the graph
+      // filter area and the table's built-in slot. No separate
+      // manually-placed table toolbar.
+      expect(tab.match(/activityFilterControls\(\{/g)).toHaveLength(2);
+      expect(tab).not.toContain("Activity Filters");
+   });
+
+   it("graph and table requests/pagination use only their own state", () => {
+      // Table loader defaults to table state, pages 20 at a time.
+      expect(tableLoader).toContain("next?.category ?? activityCategory");
+      expect(tableLoader).toContain("next?.provider ?? activityProvider");
+      expect(tableLoader).toContain("activityParams(filters, 20, offset)");
+      expect(tableLoader).not.toContain("graphCategory");
+      // Graph loader defaults to graph state, summary-only request.
+      expect(graphLoader).toContain("next?.category ?? graphCategory");
+      expect(graphLoader).toContain("next?.provider ?? graphProvider");
+      expect(graphLoader).toContain("activityParams(filters, 1, 0)");
+      expect(graphLoader).not.toContain("activityCategory");
+      // Load More paginates table records only.
+      expect(tab).toContain("loadActivity(activity.length)");
+      expect(tab).toContain("activity.length < activityTotal");
+   });
+
+   it("orders table keeps built-in filter pattern and Status filter", () => {
+      expect(orderTable).toContain("filter={(data, onChange) =>");
+      expect(orderTable).toContain("orderData: { status:");
+      expect(orderTable).not.toContain("hideSharedFilterChips");
+      // Opt-outs default off: shared behavior unchanged for others.
+      expect(customTable).toContain("hideSharedFilterChips = false");
+      expect(tableFilter).toContain("hideSharedFilterChips = false");
+      expect(tableFilter).toContain("{!hideSharedFilterChips && (");
    });
 });
